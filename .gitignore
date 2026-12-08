@@ -1,0 +1,33 @@
+# Environment & secrets
+.env
+.env.*
+
+# Documentation, specs & agent instructions
+docs/
+openspec/
+AGENTS.md
+**/AGENTS.md
+Agent.md
+**/Agent.md
+
+# Python / uv / tooling
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.pyright/
+.coverage
+htmlcov/
+
+# Node / Next.js (apps/web)
+node_modules/
+.next/
+out/
+dist/
+playwright-report/
+test-results/
+
+# OS & editor
+.DS_Store
+*.log
