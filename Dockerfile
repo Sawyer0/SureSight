@@ -6,6 +6,7 @@ WORKDIR /workspace
 
 COPY pyproject.toml ./
 COPY uv.lock ./
+COPY alembic.ini ./
 COPY packages/suresight_core/pyproject.toml packages/suresight_core/pyproject.toml
 COPY packages/suresight_core/__init__.py packages/suresight_core/__init__.py
 COPY packages/suresight_core/db/__init__.py packages/suresight_core/db/__init__.py
