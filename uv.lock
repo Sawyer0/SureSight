@@ -3,9 +3,9 @@ revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
+    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'win32'",
     "python_full_version == '3.14.*' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and platform_python_implementation == 'PyPy' and sys_platform == 'win32'",
-    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'win32'",
     "python_full_version == '3.14.*' and platform_python_implementation != 'PyPy' and sys_platform != 'win32'",
     "python_full_version >= '3.14' and platform_python_implementation == 'PyPy' and sys_platform != 'win32'",
     "python_full_version < '3.14' and sys_platform == 'win32'",
@@ -2344,11 +2344,15 @@ name = "suresight-core"
 version = "0.1.0"
 source = { editable = "packages/suresight_core" }
 dependencies = [
+    { name = "cryptography" },
     { name = "psycopg", extra = ["binary", "pool"] },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2,<4" }]
+requires-dist = [
+    { name = "cryptography", specifier = ">=44,<52" },
+    { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2,<4" },
+]
 
 [[package]]
 name = "tenacity"
