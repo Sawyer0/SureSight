@@ -40,6 +40,7 @@ services:
     environment:
       SURESIGHT_MCP_DATABASE_URL: postgresql://suresight_ro@postgres:5432/suresight
       SURESIGHT_MCP_APP_ALEMBIC_HEAD: 001_stage1_core
+      SURESIGHT_MCP_SESSION_SIGNING_KEY: ${SURESIGHT_MCP_SESSION_SIGNING_KEY:-}
       SURESIGHT_MCP_HEALTH_HOST: 0.0.0.0
       SURESIGHT_MCP_HEALTH_PORT: 8001
     depends_on:

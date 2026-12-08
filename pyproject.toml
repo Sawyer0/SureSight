@@ -33,7 +33,7 @@ package = false
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-pythonpath = ["packages"]
+pythonpath = [".", "packages"]
 
 [tool.ruff]
 line-length = 100
