@@ -23,7 +23,7 @@ services:
     command: ["uv", "run", "python", "-m", "services.api"]
     environment:
       SURESIGHT_API_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_API_APP_ALEMBIC_HEAD: 001_stage1_core
+      SURESIGHT_API_APP_ALEMBIC_HEAD: 002_confirmation_targets
       SURESIGHT_API_HEALTH_HOST: 0.0.0.0
       SURESIGHT_API_HEALTH_PORT: 8000
     depends_on:
@@ -40,7 +40,7 @@ services:
     environment:
       SURESIGHT_MCP_DATABASE_URL: postgresql://suresight_ro@postgres:5432/suresight
       SURESIGHT_MCP_WRITE_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_MCP_APP_ALEMBIC_HEAD: 001_stage1_core
+      SURESIGHT_MCP_APP_ALEMBIC_HEAD: 002_confirmation_targets
       SURESIGHT_MCP_SESSION_SIGNING_KEY: ${SURESIGHT_MCP_SESSION_SIGNING_KEY:-}
       SURESIGHT_MCP_HEALTH_HOST: 0.0.0.0
       SURESIGHT_MCP_HEALTH_PORT: 8001
@@ -72,7 +72,7 @@ services:
     command: ["uv", "run", "python", "-m", "services.worker"]
     environment:
       SURESIGHT_WORKER_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_WORKER_APP_ALEMBIC_HEAD: 001_stage1_core
+      SURESIGHT_WORKER_APP_ALEMBIC_HEAD: 002_confirmation_targets
       SURESIGHT_WORKER_HEALTH_HOST: 0.0.0.0
       SURESIGHT_WORKER_HEALTH_PORT: 8003
     depends_on:
