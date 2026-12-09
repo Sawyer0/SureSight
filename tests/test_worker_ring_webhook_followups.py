@@ -80,7 +80,7 @@ def _worker_settings(database_url: str) -> WorkerSettings:
     """Build worker settings with synthetic private-service credentials."""
     return WorkerSettings(
         database_url=database_url,
-        app_alembic_head="007_ring_media_sessions",
+        app_alembic_head="008_ring_integration_completion",
         agent_internal_url="http://agent.invalid",
         agent_internal_token=SecretStr("synthetic-agent-token-for-tests"),
     )

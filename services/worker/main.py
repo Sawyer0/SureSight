@@ -6,6 +6,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from services.worker.confirmation_expiry import Clock, run_confirmation_expiry_loop
+from services.worker.ring_integration_completions import (
+    run_ring_integration_completion_loop,
+)
 from services.worker.ring_webhook_followups import run_ring_webhook_followup_loop
 from services.worker.settings import Settings
 from services.worker.status import register_status_routes
@@ -36,6 +39,13 @@ def create_app(
             if ring_settings is not None
             else None
         )
+        ring_completion_task = (
+            asyncio.create_task(
+                run_ring_integration_completion_loop(configured, ring_settings, stop=stop)
+            )
+            if ring_settings is not None
+            else None
+        )
         try:
             yield
         finally:
@@ -43,6 +53,8 @@ def create_app(
             await expiry_task
             if ring_task is not None:
                 await ring_task
+            if ring_completion_task is not None:
+                await ring_completion_task
 
     app = FastAPI(title="SureSight Worker", lifespan=lifespan)
     register_status_routes(app, configured)

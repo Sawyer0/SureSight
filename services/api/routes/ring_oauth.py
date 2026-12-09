@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from psycopg import connect
@@ -12,7 +12,6 @@ from psycopg.errors import UniqueViolation
 from services.api.authentication import trusted_user_id
 from services.api.routes.ring_clients import (
     ring_client_with_access_token,
-    ring_client_with_persisted_link,
 )
 from services.api.routes.ring_oauth_contract import (
     LinkRequest,
@@ -28,6 +27,9 @@ from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.crypto import decrypt_token, encrypt_token
 from suresight_core.ring.device_discovery import discover_cameras
+from suresight_core.ring.integration_completion import (
+    process_ring_integration_completion,
+)
 from suresight_core.ring.link_claims import (
     RingLinkClaimContext,
     RingLinkClaimPersistence,
@@ -102,16 +104,23 @@ class RingOAuthRoutes:
                 client=None,
                 now=now,
             )
-            synced = _persist_claim(self.settings, claim)
-            complete_client = ring_client_with_persisted_link(
-                self.settings, self.ring_settings, context.link_id
-            )
             await run_in_threadpool(
-                _complete_ring_integration,
-                complete_client,
+                _verify_ring_integration,
+                discovery_client,
                 context.owner_email,
                 body.nonce,
             )
+            synced, completion_job_id = _persist_claim(self.settings, claim)
+            integration_status = await run_in_threadpool(
+                process_ring_integration_completion,
+                self.settings.database_url,
+                self.ring_settings,
+                str(uuid4()),
+                now,
+                job_id=completion_job_id,
+            )
+            if integration_status is None:
+                raise RuntimeError("Ring integration completion job was not claimable")
         except HTTPException:
             raise
         except SureSightError as error:
@@ -127,7 +136,7 @@ class RingOAuthRoutes:
         except Exception as error:
             logger.exception("ring_link_claim_failed")
             raise HTTPException(status_code=502, detail="Ring account linking failed") from error
-        return link_response(context.link_id, synced)
+        return link_response(context.link_id, synced, integration_status)
 
 
 def _load_claim_context(
@@ -174,21 +183,16 @@ def _encrypted_link_values(
 def _persist_claim(
     settings: Settings,
     claim: RingLinkClaimPersistence,
-) -> tuple[SyncedCamera, ...]:
-    """Persist the token claim, active link, and initial devices atomically."""
+) -> tuple[tuple[SyncedCamera, ...], int]:
+    """Persist the token claim, devices, and durable Ring completion job."""
     with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
         return persist_ring_link_claim(connection, claim)
 
 
-def _complete_ring_integration(client: RingClient, account_identifier: str, nonce: str) -> None:
-    """Finalize Ring app integration after durable local link and camera state."""
+def _verify_ring_integration(client: RingClient, account_identifier: str, nonce: str) -> None:
+    """Validate Ring's time-limited nonce before committing the local link."""
     client.request_json(
         "POST",
         "/v1/accounts/me/app-integrations",
         payload={"account_identifier": account_identifier, "nonce": nonce},
-    )
-    client.request_json(
-        "PATCH",
-        "/v1/accounts/me/app-integrations",
-        payload={"account_identifier": account_identifier, "status": "completed"},
     )

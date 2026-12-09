@@ -28,6 +28,9 @@ from starlette.responses import Response
 
 from database_settings import DatabaseSettings
 from suresight_core.ring.crypto import TokenKeyring, encrypt_token
+from suresight_core.ring.integration_completion import (
+    process_ring_integration_completion,
+)
 from suresight_core.ring.oauth import expected_ring_nonce, ring_account_hash
 from suresight_core.ring.settings import RingSettings
 
@@ -42,6 +45,7 @@ class LinkResponse(BaseModel):
     status: Literal["active"]
     link_id: str
     camera_ids: list[str]
+    integration_status: Literal["completed", "pending"]
 
 
 class RingServerState:
@@ -54,6 +58,7 @@ class RingServerState:
         self.user_error_status: int | None = None
         self.fail_camera_configuration = False
         self.integration_persistence_checks: list[bool] = []
+        self.patch_failures_remaining = 0
         self.link_persisted: Callable[[], bool] | None = None
         self.lock = threading.Lock()
 
@@ -131,7 +136,16 @@ def ring_server() -> Iterator[tuple[str, str, RingServerState]]:
                 state.integration_methods.append("PATCH")
                 if state.link_persisted is not None:
                     state.integration_persistence_checks.append(state.link_persisted())
-            self._send(200, {"data": {"type": "app-integrations", "id": "integration"}})
+                should_fail = state.patch_failures_remaining > 0
+                if should_fail:
+                    state.patch_failures_remaining -= 1
+            status = 503 if should_fail else 200
+            self._send(
+                status,
+                {"error": "temporary failure"}
+                if should_fail
+                else {"data": {"type": "app-integrations", "id": "integration"}},
+            )
 
         def do_GET(self) -> None:
             status, payload = state.get(self.path)
@@ -205,7 +219,7 @@ def _api_client(
 ) -> TestClient:
     """Create an app with only the test's verified session identity injected."""
     app = create_app(
-        ApiSettings(database_url=database_url, app_alembic_head="007_ring_media_sessions"),
+        ApiSettings(database_url=database_url, app_alembic_head="008_ring_integration_completion"),
         ring_settings=ring_settings,
     )
 
@@ -274,8 +288,9 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     result = LinkResponse.model_validate(response_body)
     assert result.status == "active"
     assert result.camera_ids
+    assert result.integration_status == "completed"
     assert state.integration_methods == ["POST", "PATCH"]
-    assert state.integration_persistence_checks == [True, True]
+    assert state.integration_persistence_checks == [False, True]
     assert state.device_inventory_requests == 1
     with connect(database_url) as connection:
         staged = connection.execute(
@@ -301,6 +316,58 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     assert staged[1] is not None
     assert link == (_ACCOUNT_ID, _LOCATION_ID, "active")
     assert camera == (_CAMERA_ID, "wired")
+
+
+def test_ring_integration_completion_retries_after_post_link_patch_failure(
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """A failed completion PATCH remains durable and succeeds on worker retry."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(token_endpoint, api_base_url)
+    state.link_persisted = lambda: _link_and_camera_are_persisted(database_url, home_id)
+    state.patch_failures_remaining = 3
+
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        response_status, response_text, response_body = _claim_link(client, settings, home_id)
+
+    assert response_status == 200, response_text
+    result = LinkResponse.model_validate(response_body)
+    assert result.integration_status == "pending"
+    assert state.integration_methods == ["POST", "PATCH", "PATCH", "PATCH"]
+    assert state.integration_persistence_checks == [False, True, True, True]
+    with connect(database_url) as connection:
+        row = connection.execute(
+            """
+            SELECT id, status, attempts, run_at FROM app.worker_jobs
+            WHERE kind = 'ring_integration_completion'
+              AND home_id = %s
+            ORDER BY id DESC LIMIT 1
+            """,
+            (home_id,),
+        ).fetchone()
+    assert row is not None
+    job_id, job_status, attempts, retry_at = row
+    assert job_status == "queued"
+    assert attempts == 1
+
+    retry_status = process_ring_integration_completion(
+        database_url,
+        settings,
+        "ring-recovery-test",
+        retry_at + timedelta(seconds=1),
+        job_id=job_id,
+    )
+    assert retry_status == "completed"
+    assert state.integration_methods == ["POST", "PATCH", "PATCH", "PATCH", "PATCH"]
+    with connect(database_url) as connection:
+        completed = connection.execute(
+            "SELECT status FROM app.worker_jobs WHERE id = %s", (job_id,)
+        ).fetchone()
+    assert completed == ("completed",)
 
 
 @pytest.mark.parametrize("existing_status", ["broken", "unlinked"])
@@ -581,7 +648,7 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
         )
     worker_settings = WorkerSettings(
         database_url=database_url,
-        app_alembic_head="007_ring_media_sessions",
+        app_alembic_head="008_ring_integration_completion",
         agent_internal_url="http://agent.invalid",
         agent_internal_token=SecretStr("synthetic-agent-token-for-tests"),
     )

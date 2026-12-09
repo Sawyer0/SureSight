@@ -48,10 +48,17 @@ def ring_link_http_error(error: SureSightError) -> HTTPException:
     return HTTPException(status_code=status_code, detail=str(error))
 
 
-def link_response(link_id: UUID, synced: tuple[SyncedCamera, ...]) -> dict[str, object]:
-    """Build the stable /link response without exposing Ring resource IDs."""
+def link_response(
+    link_id: UUID,
+    synced: tuple[SyncedCamera, ...],
+    integration_status: str,
+) -> dict[str, object]:
+    """Build the /link response without exposing Ring resource IDs."""
+    if integration_status not in {"completed", "pending"}:
+        raise ValueError("Ring integration status must be completed or pending")
     return {
         "status": "active",
         "link_id": str(link_id),
         "camera_ids": [str(camera.id) for camera in synced],
+        "integration_status": integration_status,
     }

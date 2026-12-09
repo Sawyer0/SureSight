@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from psycopg import Connection
 
 from suresight_core.domain.errors import SureSightError
+from suresight_core.jobs.worker_jobs import enqueue_worker_job
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.device_discovery import DiscoveredCamera
 from suresight_core.ring.linking import SyncedCamera, sync_devices
@@ -82,14 +83,14 @@ def load_ring_link_claim_context(
 def persist_ring_link_claim(
     connection: Connection[tuple[object, ...]],
     claim: RingLinkClaimPersistence,
-) -> tuple[SyncedCamera, ...]:
-    """Atomically claim staged tokens, reactivate/upsert the link, and sync cameras."""
+) -> tuple[tuple[SyncedCamera, ...], int]:
+    """Atomically claim tokens, sync cameras, and queue Ring completion."""
     with connection.transaction():
         _verify_owner(connection, claim.home_id, claim.user_id)
         _claim_token(connection, claim.context, claim.location_id, claim.now)
         _ensure_location_available(connection, claim.home_id, claim.location_id)
         _upsert_ring_link(connection, claim)
-        return sync_devices(
+        synced = sync_devices(
             connection,
             claim.context.link_id,
             claim.client,
@@ -97,6 +98,17 @@ def persist_ring_link_claim(
             claim.now,
             discovered_cameras=claim.cameras,
         )
+        job_id = enqueue_worker_job(
+            connection,
+            kind="ring_integration_completion",
+            payload={"ring_link_id": str(claim.context.link_id)},
+            run_at=claim.now,
+            home_id=claim.home_id,
+            idempotency_key=(
+                f"ring-integration-completion:{claim.context.link_id}:{claim.now.isoformat()}"
+            ),
+        )
+        return synced, job_id
 
 
 def _claim_token(
