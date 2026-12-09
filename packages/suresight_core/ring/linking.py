@@ -3,101 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
-from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from psycopg import Connection
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 from suresight_core.db.refs import allocate_short_ref
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
-
-
-class _RingDeviceAttributes(BaseModel):
-    """Name fields returned for one opaque Ring device resource."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    name: str
-
-
-class _RingDevice(BaseModel):
-    """A device resource from Ring's JSON:API collection."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    type: Literal["devices"]
-    id: str
-    attributes: _RingDeviceAttributes
-
-
-class _RingDeviceCollection(BaseModel):
-    """Validated Ring device collection response."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    data: list[_RingDevice]
-
-
-class _RingStatusAttributes(BaseModel):
-    """Status fields needed to update a camera record."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    online: bool | None
-    power_source: str | None = None
-
-
-class _RingStatusData(BaseModel):
-    """Validated device status resource."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    type: Literal["device-status"]
-    attributes: _RingStatusAttributes
-
-
-class _RingStatusResponse(BaseModel):
-    """Ring status response envelope."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    data: _RingStatusData
-
-
-class _EncryptionAttributes(BaseModel):
-    """Encryption configuration returned by Ring."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    enabled: bool
-
-
-class _RingConfigurationAttributes(BaseModel):
-    """Configuration fields needed to identify TAKE cameras."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    e2e_encryption: _EncryptionAttributes | None = None
-
-
-class _RingConfigurationData(BaseModel):
-    """Validated device configuration resource."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    type: Literal["device-configurations"]
-    attributes: _RingConfigurationAttributes
-
-
-class _RingConfigurationResponse(BaseModel):
-    """Ring configuration response envelope."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    data: _RingConfigurationData
+from suresight_core.ring.device_discovery import DiscoveredCamera, discover_cameras
 
 
 class SyncedCamera(BaseModel):
@@ -117,26 +31,18 @@ def sync_devices(
     client: RingClient,
     camera_device_ids: frozenset[str],
     now: datetime,
+    *,
+    discovered_cameras: tuple[DiscoveredCamera, ...] | None = None,
 ) -> tuple[SyncedCamera, ...]:
-    """Sync only Ring devices explicitly classified as cameras by a trusted caller."""
-    inventory = _validate(
-        _RingDeviceCollection,
-        client.request_json("GET", "/v1/devices"),
-        "Ring returned an invalid device inventory",
+    """Persist selected camera state, fetching it first when no snapshot is supplied."""
+    camera_data = (
+        discover_cameras(client, camera_device_ids)
+        if discovered_cameras is None
+        else discovered_cameras
     )
-    devices = {device.id: device for device in inventory.data}
-    if len(devices) != len(inventory.data):
-        raise SureSightError("RING_INVALID_RESPONSE", "Ring returned duplicate device IDs")
-    unavailable_ids = camera_device_ids.difference(devices)
-    if unavailable_ids:
-        raise SureSightError(
-            "RING_DEVICE_NOT_AVAILABLE",
-            "A selected camera is not available in the linked Ring account",
-        )
-
-    camera_data = [
-        _load_camera(client, devices[device_id]) for device_id in sorted(camera_device_ids)
-    ]
+    discovered_ids = {camera.ring_device_id for camera in camera_data}
+    if frozenset(discovered_ids) != camera_device_ids:
+        raise SureSightError("VALIDATION", "Discovered cameras do not match the selection")
     with connection.transaction():
         link = connection.execute(
             "SELECT home_id FROM app.ring_links WHERE id = %s AND status = 'active' FOR UPDATE",
@@ -148,39 +54,18 @@ def sync_devices(
         return tuple(_save_camera(connection, home_id, camera, now) for camera in camera_data)
 
 
-def _load_camera(client: RingClient, device: _RingDevice) -> tuple[str, str, str, bool, bool]:
-    """Read status and configuration only for a device explicitly mapped as a camera."""
-    escaped_id = quote(device.id, safe="")
-    status = _validate(
-        _RingStatusResponse,
-        client.request_json("GET", f"/v1/devices/{escaped_id}/status"),
-        "Ring returned invalid camera status",
-    )
-    configuration = _validate(
-        _RingConfigurationResponse,
-        client.request_json("GET", f"/v1/devices/{escaped_id}/configurations"),
-        "Ring returned invalid camera configuration",
-    )
-    power_source = status.data.attributes.power_source
-    return (
-        device.id,
-        device.attributes.name,
-        power_source if power_source in {"battery", "wired"} else "battery",
-        status.data.attributes.online is True,
-        configuration.data.attributes.e2e_encryption.enabled
-        if configuration.data.attributes.e2e_encryption is not None
-        else False,
-    )
-
-
 def _save_camera(
     connection: Connection[tuple[object, ...]],
     home_id: UUID,
-    camera: tuple[str, str, str, bool, bool],
+    camera: DiscoveredCamera,
     now: datetime,
 ) -> SyncedCamera:
     """Insert or update a camera while preserving its local ID and reference."""
-    ring_device_id, name, power_source, is_online, is_take = camera
+    ring_device_id = camera.ring_device_id
+    name = camera.name
+    power_source = camera.power_source
+    is_online = camera.is_online
+    is_take = camera.is_take
     existing = connection.execute(
         """
         SELECT id, short_ref FROM app.devices
@@ -236,11 +121,3 @@ def _save_camera(
             ),
         )
     return SyncedCamera(id=device_id, ring_device_id=ring_device_id, short_ref=short_ref, name=name)
-
-
-def _validate[T: BaseModel](model: type[T], payload: object, message: str) -> T:
-    """Validate one untrusted Ring response without exposing its contents."""
-    try:
-        return model.model_validate(payload)
-    except ValidationError as error:
-        raise SureSightError("RING_INVALID_RESPONSE", message) from error

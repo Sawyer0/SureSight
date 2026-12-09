@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import cast
 from urllib.parse import parse_qs
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from psycopg import Connection, connect
+from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, ConfigDict, Field
+from services.api.authentication import trusted_user_id
 from services.api.settings import Settings
 from starlette.concurrency import run_in_threadpool
 
+from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import (
     InvalidGrantError,
     RingClient,
@@ -21,6 +23,11 @@ from suresight_core.ring.client import (
     RingTokenRefreshError,
 )
 from suresight_core.ring.crypto import decrypt_token, encrypt_token
+from suresight_core.ring.device_discovery import (
+    DiscoveredCamera,
+    discover_cameras,
+    validate_ring_account,
+)
 from suresight_core.ring.linking import SyncedCamera, sync_devices
 from suresight_core.ring.oauth import (
     delete_expired_unclaimed_ring_tokens,
@@ -64,6 +71,7 @@ class RingOAuthRoutes:
         self.ring_settings = ring_settings
 
     async def token_exchange(self, request: Request) -> dict[str, str]:
+        """Exchange Ring's authorization code and durably stage its credentials."""
         token_id = uuid4()
         raw_form = await request.body()
         try:
@@ -83,12 +91,18 @@ class RingOAuthRoutes:
             )
             access_token = tokens.access_token.get_secret_value()
             ring_client = _ring_client(self.ring_settings, access_token, token_id)
-            account_id = _ring_account_id(
+            account_id = validate_ring_account(
                 await run_in_threadpool(ring_client.request_json, "GET", "/v1/users/me")
             )
         except InvalidGrantError as error:
             raise HTTPException(
                 status_code=400, detail="Ring authorization code expired"
+            ) from error
+        except SureSightError as error:
+            logger.exception("ring_token_exchange_api_failed")
+            raise HTTPException(
+                status_code=503 if error.code == "RING_UNAVAILABLE" else 502,
+                detail="Ring account could not be verified",
             ) from error
         except (RingTokenRefreshError, ValueError) as error:
             logger.exception("ring_token_exchange_failed")
@@ -152,12 +166,10 @@ class RingOAuthRoutes:
         return {"status": "received"}
 
     async def claim_ring_link(self, body: LinkRequest, request: Request) -> dict[str, object]:
-        user_id = _trusted_user_id(request)
+        """Claim the staged Ring account for a verified holder and map cameras."""
+        user_id = trusted_user_id(request)
         now = datetime.now(UTC)
-        if abs(int(now.timestamp() * 1000) - body.time) > _NONCE_WINDOW_MS:
-            raise HTTPException(status_code=400, detail="Ring link nonce has expired")
-        if len(set(body.camera_device_ids)) != len(body.camera_device_ids):
-            raise HTTPException(status_code=422, detail="Camera device IDs must be unique")
+        _validate_link_request(body, now)
 
         try:
             with connect(
@@ -191,11 +203,12 @@ class RingOAuthRoutes:
                     keyring, token.id, "refresh", token.key_version, token.refresh_token_enc
                 )
                 client = _ring_client(self.ring_settings, access_token, link_id)
-                location_id = await run_in_threadpool(
-                    _selected_camera_location,
+                discovered_cameras = await run_in_threadpool(
+                    discover_cameras,
                     client,
                     frozenset(body.camera_device_ids),
                 )
+                location_id = discovered_cameras[0].location_id
                 email = _home_owner_email(connection, body.home_id, user_id)
                 await run_in_threadpool(
                     _complete_ring_integration,
@@ -249,10 +262,21 @@ class RingOAuthRoutes:
                     link_id,
                     access_token,
                     frozenset(body.camera_device_ids),
+                    discovered_cameras,
                     now,
                 )
         except HTTPException:
             raise
+        except SureSightError as error:
+            logger.exception("ring_link_claim_rejected")
+            raise _ring_link_http_error(error) from error
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="Ring link selection is invalid") from error
+        except UniqueViolation as error:
+            raise HTTPException(
+                status_code=409,
+                detail="This Ring location is already linked to another home",
+            ) from error
         except Exception as error:
             logger.exception("ring_link_claim_failed")
             raise HTTPException(status_code=502, detail="Ring account linking failed") from error
@@ -268,68 +292,27 @@ def _ring_client(settings: RingSettings, access_token: str, link_id: UUID) -> Ri
     return RingClient(settings, link_id, lambda _: access_token)
 
 
-def _ring_account_id(payload: object) -> str:
-    """Read the opaque Ring account ID from the documented JSON:API resource."""
-    if not isinstance(payload, dict):
-        raise ValueError("Ring user response must be an object")
-    data = cast(dict[str, object], payload).get("data")
-    if not isinstance(data, dict):
-        raise ValueError("Ring user response is missing data")
-    attributes = cast(dict[str, object], data).get("attributes")
-    data_fields = cast(dict[str, object], data)
-    account_id = data_fields.get("id")
-    if isinstance(attributes, dict):
-        account_id = cast(dict[str, object], attributes).get("account_id", account_id)
-    if not isinstance(account_id, str) or not account_id:
-        raise ValueError("Ring user response is missing the account ID")
-    return account_id
+def _validate_link_request(body: LinkRequest, now: datetime) -> None:
+    """Reject expired nonce timestamps and duplicate explicit camera mappings."""
+    if abs(int(now.timestamp() * 1000) - body.time) > _NONCE_WINDOW_MS:
+        raise HTTPException(status_code=400, detail="Ring link nonce has expired")
+    if len(set(body.camera_device_ids)) != len(body.camera_device_ids):
+        raise HTTPException(status_code=422, detail="Camera device IDs must be unique")
 
 
-def _selected_camera_location(client: RingClient, selected_ids: frozenset[str]) -> str:
-    """Require selected devices to share one explicit JSON:API location."""
-    payload = client.request_json("GET", "/v1/devices")
-    if not isinstance(payload, dict):
-        raise ValueError("Ring returned an invalid device inventory")
-    inventory = cast(dict[str, object], payload)
-    data = inventory.get("data")
-    if not isinstance(data, list):
-        raise ValueError("Ring returned an invalid device inventory")
-    locations: set[str] = set()
-    available: set[str] = set()
-    for raw_device in cast(list[object], data):
-        if not isinstance(raw_device, dict):
-            raise ValueError("Ring returned an invalid device resource")
-        device = cast(dict[str, object], raw_device)
-        device_id = device.get("id")
-        if not isinstance(device_id, str):
-            raise ValueError("Ring returned a device without an ID")
-        if device_id not in selected_ids:
-            continue
-        available.add(device_id)
-        relationships = device.get("relationships")
-        location_id = _relationship_id(relationships, "location")
-        if location_id is None:
-            raise ValueError("A selected Ring camera has no location relationship")
-        locations.add(location_id)
-    if len(available) != len(selected_ids) or not available.issubset(selected_ids):
-        raise ValueError("A selected Ring camera is not available")
-    if len(locations) != 1:
-        raise ValueError("Selected Ring cameras must belong to one location")
-    return locations.pop()
-
-
-def _relationship_id(value: object, name: str) -> str | None:
-    """Read a JSON:API relationship's resource ID without assuming other fields."""
-    if not isinstance(value, dict):
-        return None
-    relationship = cast(dict[str, object], value).get(name)
-    if not isinstance(relationship, dict):
-        return None
-    data = cast(dict[str, object], relationship).get("data")
-    if not isinstance(data, dict):
-        return None
-    resource_id = cast(dict[str, object], data).get("id")
-    return resource_id if isinstance(resource_id, str) and resource_id else None
+def _ring_link_http_error(error: SureSightError) -> HTTPException:
+    """Map stable Ring domain codes to explicit HTTP response classes."""
+    if error.code in {"CONFLICT", "RING_LINK_BROKEN"}:
+        status_code = 409
+    elif error.code in {"VALIDATION", "RING_DEVICE_NOT_AVAILABLE"}:
+        status_code = 422
+    elif error.code == "FORBIDDEN_ROLE":
+        status_code = 403
+    elif error.code == "RING_UNAVAILABLE":
+        status_code = 503
+    else:
+        status_code = 502
+    return HTTPException(status_code=status_code, detail=str(error))
 
 
 def _complete_ring_integration(client: RingClient, account_identifier: str, nonce: str) -> None:
@@ -352,12 +335,20 @@ def _sync_selected_cameras(
     link_id: UUID,
     access_token: str,
     camera_ids: frozenset[str],
+    discovered_cameras: tuple[DiscoveredCamera, ...],
     now: datetime,
 ) -> tuple[SyncedCamera, ...]:
-    """Run initial camera sync after the active Ring link is durable."""
+    """Run initial camera sync with the already loaded Ring device state."""
     client = _ring_client(ring_settings, access_token, link_id)
     with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
-        return sync_devices(connection, link_id, client, camera_ids, now)
+        return sync_devices(
+            connection,
+            link_id,
+            client,
+            camera_ids,
+            now,
+            discovered_cameras=discovered_cameras,
+        )
 
 
 def _verify_home_owner(
@@ -387,16 +378,3 @@ def _home_owner_email(
     if row is None or not isinstance(row[0], str) or not row[0]:
         raise HTTPException(status_code=409, detail="The home owner needs a verified email address")
     return row[0]
-
-
-def _trusted_user_id(request: Request) -> UUID:
-    """Read the verified user identity attached by the authentication boundary."""
-    value = getattr(request.state, "user_id", None)
-    try:
-        if isinstance(value, UUID):
-            return value
-        if isinstance(value, str):
-            return UUID(value)
-    except ValueError:
-        pass
-    raise HTTPException(status_code=401, detail="A verified user session is required")

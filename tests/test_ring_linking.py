@@ -57,11 +57,13 @@ def ring_device_api() -> Iterator[tuple[str, RingDeviceState]]:
                             "type": "devices",
                             "id": _CAMERA_ID,
                             "attributes": {"name": "Front Door"},
+                            "relationships": {"location": {"data": {"id": "ring-location-test"}}},
                         },
                         {
                             "type": "devices",
                             "id": _SENSOR_ID,
                             "attributes": {"name": "Entry Contact"},
+                            "relationships": {"location": {"data": {"id": "ring-location-test"}}},
                         },
                     ]
                 }
