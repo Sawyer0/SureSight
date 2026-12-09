@@ -80,7 +80,7 @@ class _RingConfigurationAttributes(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="ignore")
 
-    e2e_encryption: _EncryptionAttributes
+    e2e_encryption: _EncryptionAttributes | None = None
 
 
 class _RingConfigurationData(BaseModel):
@@ -167,7 +167,9 @@ def _load_camera(client: RingClient, device: _RingDevice) -> tuple[str, str, str
         device.attributes.name,
         power_source if power_source in {"battery", "wired"} else "battery",
         status.data.attributes.online is True,
-        configuration.data.attributes.e2e_encryption.enabled,
+        configuration.data.attributes.e2e_encryption.enabled
+        if configuration.data.attributes.e2e_encryption is not None
+        else False,
     )
 
 

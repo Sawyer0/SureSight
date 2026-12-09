@@ -39,6 +39,7 @@ class RingDeviceState:
 
     def __init__(self) -> None:
         self.paths: list[str] = []
+        self.omit_encryption_configuration = False
 
 
 @pytest.fixture
@@ -72,12 +73,12 @@ def ring_device_api() -> Iterator[tuple[str, RingDeviceState]]:
                     }
                 }
             elif self.path == f"/v1/devices/{_CAMERA_ID}/configurations":
-                payload = {
-                    "data": {
-                        "type": "device-configurations",
-                        "attributes": {"e2e_encryption": {"enabled": True}},
-                    }
-                }
+                attributes = (
+                    {}
+                    if state.omit_encryption_configuration
+                    else {"e2e_encryption": {"enabled": True}}
+                )
+                payload = {"data": {"type": "device-configurations", "attributes": attributes}}
             else:
                 payload = {"error": "Unexpected Ring endpoint"}
                 self.send_response(404)
@@ -225,3 +226,27 @@ def test_sync_devices_rejects_unavailable_mapping_before_database_write(
             (home_id,),
         ).fetchone()
     assert count == (0,)
+
+
+def test_sync_devices_defaults_missing_encryption_configuration_to_disabled(
+    active_ring_link: RingLinkFixture,
+    ring_device_api: tuple[str, RingDeviceState],
+) -> None:
+    """A configuration without e2e_encryption syncs as a non-TAKE camera."""
+    endpoint, state = ring_device_api
+    state.omit_encryption_configuration = True
+
+    with connect(active_ring_link.dsn) as connection:
+        sync_devices(
+            connection,
+            active_ring_link.link_id,
+            _ring_client(endpoint, active_ring_link.link_id),
+            frozenset({_CAMERA_ID}),
+            datetime(2026, 12, 9, 12, 0, tzinfo=UTC),
+        )
+        row = connection.execute(
+            "SELECT encryption_mode FROM app.devices WHERE home_id = %s AND ring_device_id = %s",
+            (active_ring_link.home_id, _CAMERA_ID),
+        ).fetchone()
+
+    assert row == ("none",)
