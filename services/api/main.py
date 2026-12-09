@@ -20,6 +20,8 @@ def create_app(
     register_confirmation_routes(app, configured, resume_client)
     if ring_settings is not None:
         from services.api.routes.ring_oauth import register_ring_oauth_routes
+        from services.api.routes.ring_webhooks import register_ring_webhook_routes
 
         register_ring_oauth_routes(app, configured, ring_settings)
+        register_ring_webhook_routes(app, configured, ring_settings)
     return app

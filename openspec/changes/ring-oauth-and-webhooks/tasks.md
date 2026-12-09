@@ -13,5 +13,5 @@
 ## 3. Raw-Body HMAC Webhook Ingestion (`services/api/` & `services/worker/`)
 
 - [x] 3.1 Implement `verify_ring_signature(raw_body: bytes, signature_header: str, signing_key: str)` and `ingest_ring_webhook` in `packages/suresight_core/ring/webhooks.py` using constant-time comparison, `meta.request_id` (or `sha256(raw_body)`) `UNIQUE(dedupe_key)` insert into `app.ring_webhook_events`, and atomic `app.worker_jobs` enqueue.
-- [ ] 3.2 Wire `POST /webhooks/ring` in `services/api/routes/ring_webhooks.py` reading raw request bytes before JSON parsing, returning HTTP `200` within `<1s` (`<5s` budget) and HTTP `401` on invalid signatures.
+- [x] 3.2 Wire `POST /webhooks/ring` in `services/api/routes/ring_webhooks.py` reading raw request bytes before JSON parsing, returning HTTP `200` within `<1s` (`<5s` budget) and HTTP `401` on invalid signatures.
 - [ ] 3.3 Register webhook follow-up job handlers in `services/worker/` (device status refresh, `ring_link_lapsed` notification enqueue, and `app_integration_removed` immediate token wipe + job cancellation) and verify end-to-end with `pytest`, `ruff check .`, `ruff format --check .`, and `pyright`.

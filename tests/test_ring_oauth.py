@@ -163,6 +163,7 @@ def _test_settings(token_endpoint: str, api_base_url: str) -> RingSettings:
         oauth_client_id=SecretStr("synthetic-client-id"),
         oauth_client_secret=SecretStr("synthetic-client-secret"),
         appstore_hmac_key=SecretStr("synthetic-ring-hmac-key-material-32-bytes"),
+        webhook_signing_key=SecretStr("synthetic-ring-webhook-signing-key-32-bytes"),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),

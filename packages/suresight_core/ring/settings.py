@@ -23,6 +23,7 @@ class RingSettings(BaseSettings):
     oauth_client_id: SecretStr
     oauth_client_secret: SecretStr
     appstore_hmac_key: SecretStr
+    webhook_signing_key: SecretStr
     app_name: str
     app_version: str
     hardware_id: UUID
@@ -74,6 +75,14 @@ class RingSettings(BaseSettings):
         """Require a strong Ring-provisioned HMAC key without exposing its value."""
         if len(value.get_secret_value().encode("utf-8")) < 32:
             raise ValueError("SURESIGHT_RING_APPSTORE_HMAC_KEY must contain 32 bytes")
+        return value
+
+    @field_validator("webhook_signing_key")
+    @classmethod
+    def validate_webhook_signing_key(cls, value: SecretStr) -> SecretStr:
+        """Require Ring's independent webhook HMAC key without exposing it."""
+        if len(value.get_secret_value().encode("utf-8")) < 32:
+            raise ValueError("SURESIGHT_RING_WEBHOOK_SIGNING_KEY must contain 32 bytes")
         return value
 
     @classmethod
