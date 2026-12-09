@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type AuthMe } from "@/lib/api";
+import { PhoneVerificationPanel } from "@/components/PhoneVerificationPanel";
 import { PushNotificationsPanel } from "@/components/PushNotificationsPanel";
 import { strings } from "@/strings";
 
@@ -21,6 +22,7 @@ export function SettingsView() {
   if (member === null) return <section className="card mt-8 p-6"><p>{strings.authRequired}</p><Link className="button button-primary mt-4" href="/login">{strings.signIn}</Link></section>;
 
   return <div className="mt-8 grid gap-5 sm:grid-cols-2">
+    <PhoneVerificationPanel phoneE164={member.phone_e164} phoneVerified={member.phone_verified_at !== null} />
     <PushNotificationsPanel member={member} />
   </div>;
 }
