@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from services.api.confirmations import ConfirmationResumeClient, register_confirmation_routes
+from services.api.login_challenges import EmailCodeSender
 from services.api.settings import Settings
 from services.api.status import register_status_routes
 
@@ -15,6 +16,7 @@ def create_app(
     resume_client: ConfirmationResumeClient | None = None,
     ring_settings: RingSettings | None = None,
     provider_settings: DeliveryProviderSettings | None = None,
+    email_sender: EmailCodeSender | None = None,
 ) -> FastAPI:
     """Create the ingress application and validate its required settings."""
     configured = settings or Settings.load()
@@ -42,13 +44,11 @@ def create_app(
             if settings is None
             else DeliveryProviderSettings(environment="local")
         )
-    email_sender = (
-        ResendEmailProvider(configured_providers)
-        if configured_providers.email_provider == "resend"
-        else None
-    )
+    configured_email_sender = email_sender
+    if configured_email_sender is None and configured_providers.email_provider == "resend":
+        configured_email_sender = ResendEmailProvider(configured_providers)
     sms_sender = AwsSmsProvider(configured_providers) if configured_providers.text_enabled else None
-    register_auth_routes(app, configured, email_sender, sms_sender)
+    register_auth_routes(app, configured, configured_email_sender, sms_sender)
     register_account_routes(app, configured, ring_settings)
     register_checkin_routes(app, configured)
     register_sms_routes(app, configured, resume_client, sms_sender)
