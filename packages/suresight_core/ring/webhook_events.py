@@ -1,0 +1,78 @@
+"""Load and validate durable Ring webhook inbox records."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime
+from typing import cast
+from uuid import UUID
+
+from psycopg import Connection
+from pydantic import BaseModel, ConfigDict
+
+
+class RingWebhookEvent(BaseModel):
+    """Minimal durable event fields needed for worker dispatch."""
+
+    model_config = ConfigDict(strict=True, extra="ignore")
+
+    event_type: str
+    ring_account_id: str | None
+    payload: dict[str, object]
+
+
+def load_ring_webhook_event(
+    connection: Connection[tuple[object, ...]], event_id: UUID
+) -> RingWebhookEvent:
+    """Load a webhook inbox row by its validated identifier."""
+    row = connection.execute(
+        """
+        SELECT event_type, ring_account_id, payload
+        FROM app.ring_webhook_events WHERE id = %s
+        """,
+        (event_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError("Ring webhook event referenced by the job is missing")
+    return RingWebhookEvent.model_validate(
+        {"event_type": row[0], "ring_account_id": row[1], "payload": row[2]}
+    )
+
+
+def ring_webhook_event_id(value: object) -> UUID:
+    """Parse the inbox event ID from a leased job payload."""
+    if not isinstance(value, Mapping):
+        raise ValueError("Ring webhook job payload must be an object")
+    raw_id = cast(Mapping[str, object], value).get("event_id")
+    if not isinstance(raw_id, str):
+        raise ValueError("Ring webhook job is missing its event ID")
+    try:
+        return UUID(raw_id)
+    except ValueError as error:
+        raise ValueError("Ring webhook job has an invalid event ID") from error
+
+
+def ring_webhook_event_source(payload: Mapping[str, object]) -> str:
+    """Extract a Ring device ID from the verified webhook resource."""
+    data = payload.get("data")
+    if not isinstance(data, Mapping):
+        raise ValueError("Ring device event is missing data")
+    attributes = cast(Mapping[str, object], data).get("attributes")
+    if not isinstance(attributes, Mapping):
+        raise ValueError("Ring device event is missing attributes")
+    source = cast(Mapping[str, object], attributes).get("source")
+    if not isinstance(source, str) or not source:
+        raise ValueError("Ring device event is missing its source device ID")
+    return source
+
+
+def mark_ring_webhook_event_processed(
+    connection: Connection[tuple[object, ...]], event_id: UUID, now: datetime
+) -> None:
+    """Mark an event complete in the transaction that completes its job."""
+    updated = connection.execute(
+        "UPDATE app.ring_webhook_events SET processed_at = %s WHERE id = %s",
+        (now, event_id),
+    )
+    if updated.rowcount != 1:
+        raise RuntimeError("Ring webhook event disappeared before completion")

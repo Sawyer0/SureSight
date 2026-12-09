@@ -220,14 +220,23 @@ def test_app_integration_removed_wipes_tokens_cancels_jobs_and_ends_sessions() -
                 home_id=home_id,
                 idempotency_key=f"camera-look:{uuid4()}",
             )
-            connection.execute(
-                """
-                INSERT INTO app.watches (
-                    id, home_id, device_id, created_by_member_id, question, expires_at
-                ) VALUES (%s, %s, %s, %s, 'Check the entry', %s)
-                """,
-                (uuid4(), home_id, device_id, member_id, now + timedelta(days=1)),
+            enqueue_worker_job(
+                connection,
+                kind="sweep_aggregate",
+                payload={"home_id": str(home_id)},
+                run_at=now,
+                home_id=home_id,
+                idempotency_key=f"sweep-aggregate:{uuid4()}",
             )
+            for status in ("active", "paused"):
+                connection.execute(
+                    """
+                INSERT INTO app.watches (
+                    id, home_id, device_id, created_by_member_id, question, expires_at, status
+                ) VALUES (%s, %s, %s, %s, 'Check the entry', %s, %s)
+                """,
+                    (uuid4(), home_id, device_id, member_id, now + timedelta(days=1), status),
+                )
             assert ring_media_session_is_active(connection, session_id, now)
         worker_settings = _worker_settings(database_url)
         processed = process_one_ring_webhook_followup(
@@ -251,17 +260,25 @@ def test_app_integration_removed_wipes_tokens_cancels_jobs_and_ends_sessions() -
                 (session_id,),
             ).fetchone()
             jobs = connection.execute(
-                "SELECT status FROM app.worker_jobs WHERE home_id = %s AND kind = 'camera_look'",
+                """
+                SELECT kind, status FROM app.worker_jobs
+                WHERE home_id = %s AND kind IN ('camera_look', 'sweep_aggregate')
+                ORDER BY kind
+                """,
                 (home_id,),
             ).fetchall()
-            watch = connection.execute(
-                "SELECT status FROM app.watches WHERE home_id = %s", (home_id,)
+            watches = connection.execute(
+                "SELECT status FROM app.watches WHERE home_id = %s ORDER BY status", (home_id,)
+            ).fetchall()
+            event = connection.execute(
+                "SELECT processed_at FROM app.ring_webhook_events WHERE id = %s", (event_id,)
             ).fetchone()
             assert not ring_media_session_is_active(connection, session_id, now)
         assert link == ("unlinked", None, None)
         assert session is not None and session[0] == "terminated" and session[1] is not None
-        assert jobs == [("skipped",)]
-        assert watch == ("canceled",)
+        assert jobs == [("camera_look", "skipped"), ("sweep_aggregate", "skipped")]
+        assert watches == [("canceled",), ("canceled",)]
+        assert event is not None and event[0] == now
     finally:
         _cleanup(database_url, home_id, user_id, event_id, request_id)
 
@@ -300,6 +317,50 @@ def test_device_online_event_refreshes_camera_status_from_ring(
                 "SELECT is_online, last_seen_at FROM app.devices WHERE id = %s",
                 (device_id,),
             ).fetchone()
+            event = connection.execute(
+                "SELECT processed_at FROM app.ring_webhook_events WHERE id = %s", (event_id,)
+            ).fetchone()
         assert status is not None and status[0] is True and status[1] is not None
+        assert event is not None and event[0] == now
     finally:
         _cleanup(database_url, home_id, user_id, event_id, request_id)
+
+
+def test_malformed_followup_payload_releases_lease_for_retry() -> None:
+    """Malformed job payloads fail the claimed job instead of stranding its lease."""
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    idempotency_key = f"malformed-ring-followup-{uuid4()}"
+    with (
+        connect(database_url, autocommit=True, prepare_threshold=None) as connection,
+        connection.transaction(),
+    ):
+        enqueue_worker_job(
+            connection,
+            kind="ring_webhook_followup",
+            payload={},
+            run_at=now,
+            idempotency_key=idempotency_key,
+        )
+    try:
+        processed = process_one_ring_webhook_followup(
+            _worker_settings(database_url),
+            _ring_settings("https://ring.invalid"),
+            "ring-worker-test",
+            now,
+        )
+        with connect(database_url) as connection:
+            state = connection.execute(
+                """
+                SELECT status, locked_by, lease_until, last_error
+                FROM app.worker_jobs WHERE idempotency_key = %s
+                """,
+                (idempotency_key,),
+            ).fetchone()
+        assert processed
+        assert state == ("queued", None, None, "ring_webhook_followup_failed")
+    finally:
+        with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
+            connection.execute(
+                "DELETE FROM app.worker_jobs WHERE idempotency_key = %s", (idempotency_key,)
+            )
