@@ -181,7 +181,7 @@ def _api_client(
 ) -> TestClient:
     """Create an app with only the test's verified session identity injected."""
     app = create_app(
-        ApiSettings(database_url=database_url, app_alembic_head="006_unclaimed_ring_tokens"),
+        ApiSettings(database_url=database_url, app_alembic_head="007_ring_media_sessions"),
         ring_settings=ring_settings,
     )
 
@@ -321,7 +321,7 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
         )
     worker_settings = WorkerSettings(
         database_url=database_url,
-        app_alembic_head="006_unclaimed_ring_tokens",
+        app_alembic_head="007_ring_media_sessions",
         agent_internal_url="http://agent.invalid",
         agent_internal_token=SecretStr("synthetic-agent-token-for-tests"),
     )

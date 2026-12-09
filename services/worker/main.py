@@ -6,11 +6,19 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from services.worker.confirmation_expiry import Clock, run_confirmation_expiry_loop
+from services.worker.ring_webhook_followups import run_ring_webhook_followup_loop
 from services.worker.settings import Settings
 from services.worker.status import register_status_routes
 
+from suresight_core.ring.settings import RingSettings
 
-def create_app(settings: Settings | None = None, *, clock: Clock | None = None) -> FastAPI:
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    clock: Clock | None = None,
+    ring_settings: RingSettings | None = None,
+) -> FastAPI:
     """Create the worker's private health application."""
     configured = settings or Settings.load()
 
@@ -21,11 +29,20 @@ def create_app(settings: Settings | None = None, *, clock: Clock | None = None) 
         expiry_task = asyncio.create_task(
             run_confirmation_expiry_loop(configured, clock=clock, stop=stop)
         )
+        ring_task = (
+            asyncio.create_task(
+                run_ring_webhook_followup_loop(configured, ring_settings, stop=stop)
+            )
+            if ring_settings is not None
+            else None
+        )
         try:
             yield
         finally:
             stop.set()
             await expiry_task
+            if ring_task is not None:
+                await ring_task
 
     app = FastAPI(title="SureSight Worker", lifespan=lifespan)
     register_status_routes(app, configured)

@@ -42,7 +42,7 @@ def webhook_client() -> Iterator[tuple[TestClient, str]]:
     signing_key = "synthetic-ring-webhook-signing-key-material"
     api_settings = ApiSettings(
         database_url=database_url,
-        app_alembic_head="006_unclaimed_ring_tokens",
+        app_alembic_head="007_ring_media_sessions",
     )
     app = create_app(api_settings, ring_settings=_ring_settings(signing_key))
     with TestClient(app) as client:
