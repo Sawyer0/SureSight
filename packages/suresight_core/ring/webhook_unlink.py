@@ -23,6 +23,7 @@ _CAMERA_JOB_KINDS = (
     "nightly_sweep",
     "sweep_aggregate",
     "storm_check",
+    "ring_integration_completion",
 )
 
 

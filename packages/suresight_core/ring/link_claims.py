@@ -107,6 +107,7 @@ def persist_ring_link_claim(
             idempotency_key=(
                 f"ring-integration-completion:{claim.context.link_id}:{claim.now.isoformat()}"
             ),
+            max_attempts=5,
         )
         return synced, job_id
 
