@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import Field
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +15,16 @@ class Settings(BaseSettings):
     app_alembic_head: str = Field()
     health_host: str = "0.0.0.0"
     health_port: int = 8080
+    agent_internal_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("AGENT_INTERNAL_URL", "SURESIGHT_API_AGENT_INTERNAL_URL"),
+    )
+    agent_internal_token: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SURESIGHT_API_AGENT_INTERNAL_TOKEN", "SURESIGHT_AGENT_INTERNAL_TOKEN"
+        ),
+    )
 
     @classmethod
     def load(cls) -> Settings:

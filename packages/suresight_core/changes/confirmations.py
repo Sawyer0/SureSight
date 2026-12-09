@@ -100,7 +100,7 @@ def create_pending_confirmation(
                 approval_mode, channel, required_approver_ids, approved_by_ids,
                 changes, batch_hash, status, expires_at
             ) VALUES (
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, ARRAY[]::uuid[], %s, %s, 'pending', %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, ARRAY[]::uuid[], %s, %s, 'pending', %s
             )
             ON CONFLICT (home_id, actor_member_id, batch_hash) WHERE status = 'pending'
             DO NOTHING
@@ -141,6 +141,22 @@ def create_pending_confirmation(
             if row is None:
                 raise RuntimeError("A pending confirmation conflict had no matching row")
             return _confirmation_from_row(row), False
+        if approval_mode == "multi_party":
+            for approver_id in approvers:
+                if approver_id == actor_member_id:
+                    continue
+                enqueue_worker_job(
+                    connection,
+                    kind="change_confirmation",
+                    payload={
+                        "confirmation_id": str(confirmation_id),
+                        "member_id": str(approver_id),
+                        "actor_member_id": str(actor_member_id),
+                    },
+                    run_at=now,
+                    home_id=home_id,
+                    idempotency_key=f"change-confirmation:{confirmation_id}:{approver_id}",
+                )
         row = connection.execute(
             """
                 SELECT id, home_id, actor_member_id, actor_user_id, actor_role,

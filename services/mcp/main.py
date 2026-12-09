@@ -10,6 +10,7 @@ from services.mcp.authentication import (
     SessionAuthMiddleware,
     verify_authorization_header,
 )
+from services.mcp.change_tool import create_change_tool
 from services.mcp.database import ToolDatabasePools
 from services.mcp.settings import Settings
 from services.mcp.status import register_status_routes
@@ -36,6 +37,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     mcp_server = FastMCP(
         "SureSight",
         middleware=[session_middleware],
+    )
+    mcp_server.tool(name="change")(
+        create_change_tool(configured.app_origin, configured.invitation_keyring)
     )
     mcp_http_app = mcp_server.http_app(
         path="/",

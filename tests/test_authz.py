@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fastmcp import FastMCP
 from psycopg import connect
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 from services.mcp.authentication import SessionAuthMiddleware
 from services.mcp.main import create_app
 from services.mcp.settings import Settings
@@ -250,6 +250,7 @@ def test_signed_session_token_checks_signature_issuer_audience_and_expiry() -> N
         role="holder",
         can_look_in=False,
         channel="app",
+        thread_id="langgraph-thread-01",
     )
     token = _token(claims)
     assert (
@@ -262,6 +263,21 @@ def test_signed_session_token_checks_signature_issuer_audience_and_expiry() -> N
         )
         == claims
     )
+    with pytest.raises(ValidationError):
+        SessionClaims(
+            iss=_ISSUER,
+            aud=_AUDIENCE,
+            jti=new_ulid(),
+            iat=now,
+            exp=now + 120,
+            user_id=uuid4(),
+            member_id=uuid4(),
+            home_id=uuid4(),
+            role="holder",
+            can_look_in=False,
+            channel="app",
+            thread_id="t" * 255,
+        )
     with pytest.raises(SessionTokenError):
         verify_session_token(token, _SIGNING_KEY, issuer=_ISSUER, audience="other", now=now)
     with pytest.raises(SessionTokenError):
@@ -370,8 +386,13 @@ def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
     settings = Settings(
         database_url=DatabaseSettings.load().database_url,
         write_database_url=DatabaseSettings.load().database_url,
-        app_alembic_head="001_stage1_core",
+        app_alembic_head="005_confirmation_notice",
+        app_origin="https://app.example.test",
         session_signing_key=SecretStr(_SIGNING_KEY.decode("utf-8")),
+        invitation_token_encryption_keys={
+            1: SecretStr("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+        },
+        invitation_current_key_version=1,
     )
     with TestClient(create_app(settings)) as client:
         initialized = client.post(

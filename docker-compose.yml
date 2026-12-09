@@ -23,7 +23,9 @@ services:
     command: ["uv", "run", "python", "-m", "services.api"]
     environment:
       SURESIGHT_API_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_API_APP_ALEMBIC_HEAD: 004_invitation_delivery_secret
+      SURESIGHT_API_APP_ALEMBIC_HEAD: 005_confirmation_notice
+      SURESIGHT_API_AGENT_INTERNAL_URL: http://agent:8002
+      SURESIGHT_API_AGENT_INTERNAL_TOKEN: ${SURESIGHT_AGENT_INTERNAL_TOKEN:?Set SURESIGHT_AGENT_INTERNAL_TOKEN}
       SURESIGHT_API_HEALTH_HOST: 0.0.0.0
       SURESIGHT_API_HEALTH_PORT: 8000
     depends_on:
@@ -40,8 +42,11 @@ services:
     environment:
       SURESIGHT_MCP_DATABASE_URL: postgresql://suresight_ro@postgres:5432/suresight
       SURESIGHT_MCP_WRITE_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_MCP_APP_ALEMBIC_HEAD: 004_invitation_delivery_secret
-      SURESIGHT_MCP_SESSION_SIGNING_KEY: ${SURESIGHT_MCP_SESSION_SIGNING_KEY:-}
+      SURESIGHT_MCP_APP_ALEMBIC_HEAD: 005_confirmation_notice
+      SURESIGHT_MCP_APP_ORIGIN: ${SURESIGHT_API_APP_ORIGIN:?Set SURESIGHT_API_APP_ORIGIN}
+      SURESIGHT_MCP_SESSION_SIGNING_KEY: ${SURESIGHT_MCP_SESSION_SIGNING_KEY:?Set SURESIGHT_MCP_SESSION_SIGNING_KEY}
+      SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS: ${SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS:?Set SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS}
+      SURESIGHT_RING_CURRENT_KEY_VERSION: ${SURESIGHT_RING_CURRENT_KEY_VERSION:?Set SURESIGHT_RING_CURRENT_KEY_VERSION}
       SURESIGHT_MCP_HEALTH_HOST: 0.0.0.0
       SURESIGHT_MCP_HEALTH_PORT: 8001
     depends_on:
@@ -57,6 +62,10 @@ services:
     command: ["uv", "run", "python", "-m", "services.agent"]
     environment:
       SURESIGHT_AGENT_DATABASE_URL: postgresql://langgraph_rw@postgres:5432/suresight
+      SURESIGHT_AGENT_DATABASE_URL_DIRECT: postgresql://langgraph_rw@postgres:5432/suresight
+      SURESIGHT_AGENT_INTERNAL_TOKEN: ${SURESIGHT_AGENT_INTERNAL_TOKEN:?Set SURESIGHT_AGENT_INTERNAL_TOKEN}
+      SURESIGHT_AGENT_MCP_URL: http://mcp:8001/mcp/
+      SURESIGHT_MCP_SESSION_SIGNING_KEY: ${SURESIGHT_MCP_SESSION_SIGNING_KEY:?Set SURESIGHT_MCP_SESSION_SIGNING_KEY}
       SURESIGHT_AGENT_HEALTH_HOST: 0.0.0.0
       SURESIGHT_AGENT_HEALTH_PORT: 8002
     depends_on:
@@ -72,7 +81,9 @@ services:
     command: ["uv", "run", "python", "-m", "services.worker"]
     environment:
       SURESIGHT_WORKER_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_WORKER_APP_ALEMBIC_HEAD: 004_invitation_delivery_secret
+      SURESIGHT_WORKER_APP_ALEMBIC_HEAD: 005_confirmation_notice
+      SURESIGHT_WORKER_AGENT_INTERNAL_URL: http://agent:8002
+      SURESIGHT_WORKER_AGENT_INTERNAL_TOKEN: ${SURESIGHT_AGENT_INTERNAL_TOKEN:?Set SURESIGHT_AGENT_INTERNAL_TOKEN}
       SURESIGHT_WORKER_HEALTH_HOST: 0.0.0.0
       SURESIGHT_WORKER_HEALTH_PORT: 8003
     depends_on:

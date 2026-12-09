@@ -15,8 +15,12 @@ from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
 from database_settings import DatabaseSettings
 
 _BASE_REVISION = "001_stage1_core"
-_INTERMEDIATE_REVISIONS = {"002_confirmation_targets", "003_checkin_enabled"}
-_TARGET_REVISION = "004_invitation_delivery_secret"
+_INTERMEDIATE_REVISIONS = {
+    "002_confirmation_targets",
+    "003_checkin_enabled",
+    "004_invitation_delivery_secret",
+}
+_TARGET_REVISION = "005_confirmation_notice"
 
 
 def _alembic_config() -> Config:

@@ -22,7 +22,7 @@ from suresight_core.authz.session_tokens import (
 )
 
 _IDENTITY_ARGUMENTS = frozenset(
-    {"user_id", "member_id", "home_id", "role", "can_look_in", "channel"}
+    {"user_id", "member_id", "role", "can_look_in", "channel", "thread_id"}
 )
 
 

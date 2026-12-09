@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
+from threading import Barrier
 from typing import cast
 from uuid import UUID, uuid4
 
@@ -24,7 +26,9 @@ from suresight_core.changes.application import (
 from suresight_core.changes.confirmations import (
     ConfirmationError,
     PendingConfirmation,
+    create_pending_confirmation,
     record_confirmation_response,
+    supersede_pending_confirmation,
 )
 from suresight_core.changes.contracts import ValidatedChange, canonical_batch_hash
 from suresight_core.jobs.ids import new_ulid
@@ -623,3 +627,132 @@ def test_unrelated_member_cannot_trigger_expiry_side_effects(
             ).fetchone() == (0,)
         finally:
             connection.rollback()
+
+
+def test_confirmation_accept_and_no_answer_supersede_race_has_one_winner(
+    home_and_holder: tuple[UUID, UUID, UUID],
+) -> None:
+    """Concurrent /confirm and no_answer transitions serialize on Postgres."""
+    home_id, user_id, member_id = home_and_holder
+    now = datetime.now(UTC)
+    change = ValidatedChange("set_away", {"until": None})
+    database_url = DatabaseSettings.load().database_url
+    with connect(database_url) as connection:
+        approved = _approved_confirmation(
+            connection,
+            home_id=home_id,
+            user_id=user_id,
+            member_id=member_id,
+            changes=(change,),
+            now=now,
+        )
+        connection.execute(
+            """
+            UPDATE app.pending_confirmations
+            SET status = 'pending', approved_by_ids = ARRAY[]::uuid[],
+                langgraph_thread_id = 'race-thread'
+            WHERE id = %s
+            """,
+            (approved.id,),
+        )
+
+    barrier = Barrier(2)
+
+    def accept() -> bool:
+        with connect(database_url) as connection, connection.transaction():
+            barrier.wait()
+            transition = record_confirmation_response(
+                connection,
+                confirmation_id=approved.id,
+                member_id=member_id,
+                action="accept",
+                now=now,
+            )
+            return transition.changed
+
+    def supersede() -> bool:
+        with connect(database_url) as connection, connection.transaction():
+            barrier.wait()
+            transition = supersede_pending_confirmation(connection, approved.id, now)
+            return transition.changed
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        accept_result = executor.submit(accept)
+        supersede_result = executor.submit(supersede)
+        outcomes = (accept_result.result(), supersede_result.result())
+
+    assert sum(outcomes) == 1
+    with connect(database_url) as connection:
+        status = connection.execute(
+            "SELECT status FROM app.pending_confirmations WHERE id = %s",
+            (approved.id,),
+        ).fetchone()
+    assert status in {("approved",), ("superseded",)}
+
+
+def test_multi_party_confirmation_enqueues_one_durable_approver_notice(
+    home_and_holder: tuple[UUID, UUID, UUID],
+) -> None:
+    """Creating or retrying a multi-party confirmation queues one notice job."""
+    home_id, user_id, member_id = home_and_holder
+    person_user_id, person_member_id = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    claims = SessionClaims(
+        iss="suresight-host",
+        aud="suresight-mcp",
+        jti=new_ulid(),
+        iat=int(now.timestamp()),
+        exp=int(now.timestamp()) + 120,
+        user_id=user_id,
+        member_id=member_id,
+        home_id=home_id,
+        role="holder",
+        can_look_in=False,
+        channel="app",
+    )
+    changes = (ValidatedChange("set_media_sharing", {"photos": True, "clips": False}),)
+    try:
+        with connect(DatabaseSettings.load().database_url) as connection:
+            connection.execute("INSERT INTO app.users (id) VALUES (%s)", (person_user_id,))
+            connection.execute(
+                """
+                INSERT INTO app.members (
+                    id, home_id, user_id, short_ref, display_name, role, invite_status
+                ) VALUES (%s, %s, %s, %s, 'Person at home', 'person_at_home', 'accepted')
+                """,
+                (person_member_id, home_id, person_user_id, f"person-{new_ulid()}"),
+            )
+            confirmation, created = create_pending_confirmation(
+                connection,
+                claims=claims,
+                changes=changes,
+                approval_mode="multi_party",
+                channel="app",
+                required_approver_ids=(member_id, person_member_id),
+                now=now,
+            )
+            duplicate, duplicate_created = create_pending_confirmation(
+                connection,
+                claims=claims,
+                changes=changes,
+                approval_mode="multi_party",
+                channel="app",
+                required_approver_ids=(member_id, person_member_id),
+                now=now,
+            )
+
+            assert created is True
+            assert duplicate_created is False
+            assert duplicate.id == confirmation.id
+            jobs = connection.execute(
+                """
+                SELECT kind, payload ->> 'member_id'
+                FROM app.worker_jobs
+                WHERE idempotency_key LIKE %s
+                """,
+                (f"change-confirmation:{confirmation.id}:%",),
+            ).fetchall()
+            assert jobs == [("change_confirmation", str(person_member_id))]
+    finally:
+        with connect(DatabaseSettings.load().database_url) as connection:
+            connection.execute("DELETE FROM app.users WHERE id = %s", (person_user_id,))

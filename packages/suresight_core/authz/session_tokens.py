@@ -10,7 +10,7 @@ import time
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StrictInt, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import require_ulid
@@ -47,6 +47,7 @@ class SessionClaims(BaseModel):
     role: SessionRole
     can_look_in: bool
     channel: SessionChannel
+    thread_id: str | None = Field(default=None, min_length=1, max_length=254)
 
     def validate_time_bounds(self, now: int) -> None:
         """Require a positive lifetime no longer than two minutes and bounded skew."""

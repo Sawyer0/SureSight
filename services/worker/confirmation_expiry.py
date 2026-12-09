@@ -1,0 +1,135 @@
+"""Durable pending-confirmation expiry sweep for the worker service."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Protocol
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from psycopg import connect
+from services.worker.settings import Settings
+
+from suresight_core.changes.confirmations import PendingConfirmation, expire_pending_confirmations
+
+logger = logging.getLogger(__name__)
+
+
+class Clock(Protocol):
+    """Supply the current UTC instant to the expiry loop."""
+
+    def now(self) -> datetime:
+        """Return the current UTC instant."""
+        ...
+
+
+class SystemClock:
+    """Read the system UTC clock for production expiry sweeps."""
+
+    def now(self) -> datetime:
+        """Return the current UTC instant."""
+        return datetime.now(UTC)
+
+
+ResumeRequest = Callable[[Settings, PendingConfirmation], None]
+ExpirySweep = Callable[[Settings, datetime], int]
+
+
+def _resume_expired_confirmation(settings: Settings, confirmation: PendingConfirmation) -> None:
+    """Request cancellation of an expired open agent thread over the private network."""
+    if confirmation.langgraph_thread_id is None:
+        return
+    payload = {
+        "confirmation_id": str(confirmation.id),
+        "action": "cancel",
+        "status": confirmation.status,
+        "thread_id": confirmation.langgraph_thread_id,
+        "elicitation_id": confirmation.elicitation_id,
+        "user_id": str(confirmation.actor_user_id),
+        "member_id": str(confirmation.actor_member_id),
+        "home_id": str(confirmation.home_id),
+        "role": confirmation.actor_role,
+        "can_look_in": confirmation.actor_can_look_in,
+        "channel": confirmation.channel,
+    }
+    request = Request(
+        f"{settings.agent_internal_url.rstrip('/')}/internal/resume",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "X-SureSight-Agent-Token": settings.agent_internal_token.get_secret_value(),
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=5.0) as response:
+            if response.status < 200 or response.status >= 300:
+                raise RuntimeError("Agent rejected an expired confirmation resume")
+    except (HTTPError, URLError, TimeoutError) as error:
+        raise RuntimeError("Agent resume request failed for an expired confirmation") from error
+
+
+def sweep_expired_confirmations(
+    settings: Settings,
+    now: datetime,
+    *,
+    resume: ResumeRequest = _resume_expired_confirmation,
+) -> int:
+    """Expire a bounded batch of confirmations in the application database."""
+    with connect(
+        settings.database_url,
+        autocommit=True,
+        prepare_threshold=None,
+    ) as connection:
+        expired = expire_pending_confirmations(
+            connection,
+            now,
+            limit=settings.confirmation_expiry_batch_size,
+        )
+    for confirmation in expired:
+        try:
+            resume(settings, confirmation)
+        except (RuntimeError, ValueError):
+            logger.exception(
+                "worker_confirmation_resume_request_failed",
+                extra={"confirmation_id": str(confirmation.id)},
+            )
+    return len(expired)
+
+
+async def run_confirmation_expiry_loop(
+    settings: Settings,
+    *,
+    clock: Clock | None = None,
+    sweep: ExpirySweep = sweep_expired_confirmations,
+    stop: asyncio.Event,
+) -> None:
+    """Poll pending approvals and persist expiry transitions until shutdown."""
+    current_clock = clock or SystemClock()
+    while not stop.is_set():
+        try:
+            expired_count = await asyncio.to_thread(sweep, settings, current_clock.now())
+            if expired_count:
+                logger.info(
+                    "worker_confirmation_expiry_sweep_completed",
+                    extra={
+                        "event": "worker_confirmation_expiry_sweep_completed",
+                        "count": expired_count,
+                    },
+                )
+        except Exception:
+            logger.exception(
+                "worker_confirmation_expiry_sweep_failed",
+                extra={"event": "worker_confirmation_expiry_sweep_failed"},
+            )
+        try:
+            await asyncio.wait_for(
+                stop.wait(),
+                timeout=settings.confirmation_expiry_interval_seconds,
+            )
+        except TimeoutError:
+            continue
