@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from suresight_core.ring.crypto import TokenKeyring
 from suresight_core.ring.keyrings import keyring_from_base64
 
 DEFAULT_RING_TOKEN_ENDPOINT = "https://oauth.ring.com/oauth/token"
+DEFAULT_RING_API_BASE_URL = "https://api.ring.com"
 
 
 class RingSettings(BaseSettings):
@@ -26,6 +28,43 @@ class RingSettings(BaseSettings):
     current_key_version: int
     token_endpoint_url: str = DEFAULT_RING_TOKEN_ENDPOINT
     refresh_timeout_seconds: int = 10
+    api_base_url: str = DEFAULT_RING_API_BASE_URL
+    static_egress_proxy_url: SecretStr | None = None
+    api_timeout_seconds: int = Field(default=15, gt=0, le=60)
+    api_max_attempts: int = Field(default=3, ge=1, le=5)
+    api_retry_base_seconds: float = Field(default=0.2, gt=0, le=5)
+    api_retry_max_seconds: float = Field(default=2.0, gt=0, le=10)
+
+    @field_validator("api_base_url")
+    @classmethod
+    def validate_api_base_url(cls, value: str) -> str:
+        """Require HTTPS, allowing plain HTTP only for local loopback fixtures."""
+        parsed = urlsplit(value)
+        local_http = parsed.scheme == "http" and parsed.hostname in {
+            "127.0.0.1",
+            "::1",
+            "localhost",
+        }
+        if parsed.scheme != "https" and not local_http:
+            raise ValueError("Ring API base URL must use HTTPS outside loopback tests")
+        if parsed.hostname is None:
+            raise ValueError("Ring API base URL must include a hostname")
+        return value.rstrip("/")
+
+    @field_validator("static_egress_proxy_url")
+    @classmethod
+    def validate_static_egress_proxy_url(cls, value: SecretStr | None) -> SecretStr | None:
+        """Accept only HTTPS proxy endpoints for static-egress routing."""
+        if value is not None and not value.get_secret_value().startswith("https://"):
+            raise ValueError("Ring static egress proxy URL must use HTTPS")
+        return value
+
+    @model_validator(mode="after")
+    def validate_retry_window(self) -> RingSettings:
+        """Keep exponential retry delays within a configured finite bound."""
+        if self.api_retry_max_seconds < self.api_retry_base_seconds:
+            raise ValueError("Ring API maximum retry delay must be >= base retry delay")
+        return self
 
     @classmethod
     def load(cls) -> RingSettings:
