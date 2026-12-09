@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException, Request
 from psycopg import Connection, connect
 from pydantic import BaseModel, ConfigDict
 from services.api.authentication import trusted_user_id
+from services.api.confirmation_details import register_confirmation_detail_route
 from services.api.settings import Settings
 
 from suresight_core.changes.application import apply_confirmed_changes
@@ -87,6 +88,7 @@ def register_confirmation_routes(
     resume_client: ConfirmationResumeClient | None = None,
 ) -> None:
     """Register the verified-user approval endpoint."""
+    register_confirmation_detail_route(app, settings)
 
     @app.post("/confirm/{confirmation_id}", status_code=202)
     def confirm_change(

@@ -36,6 +36,17 @@ class ResumeRecorder:
         self.requests.append((confirmation.id, action))
 
 
+class ReplyRecorder:
+    """Capture outbound disambiguation messages without sending external SMS."""
+
+    def __init__(self) -> None:
+        self.messages: list[tuple[str, str]] = []
+
+    def send_text(self, phone_e164: str, body: str) -> object:
+        self.messages.append((phone_e164, body))
+        return type("Receipt", (), {"state": "sent"})()
+
+
 @pytest.fixture
 def sms_confirmation() -> Iterator[tuple[UUID, UUID, str]]:
     user_id, home_id, member_id, confirmation_id = uuid4(), uuid4(), uuid4(), uuid4()
@@ -90,15 +101,21 @@ def sms_confirmation() -> Iterator[tuple[UUID, UUID, str]]:
         connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
 
 
-def _client(*, enabled: bool, recorder: ResumeRecorder | None = None) -> TestClient:
+def _client(
+    *,
+    enabled: bool,
+    recorder: ResumeRecorder | None = None,
+    reply_sender: ReplyRecorder | None = None,
+) -> TestClient:
     settings = Settings(
         database_url=DatabaseSettings.load().database_url,
         app_alembic_head="016_agent_thread_registry",
+        app_origin="https://app.example.test" if reply_sender is not None else None,
         sms_inbound_enabled=enabled,
         sms_inbound_signing_key=SecretStr(_SIGNING_KEY),
     )
     app = FastAPI()
-    register_sms_routes(app, settings, recorder)
+    register_sms_routes(app, settings, recorder, reply_sender)
     return TestClient(app)
 
 
@@ -154,3 +171,57 @@ def test_inbound_sms_records_approval_once_and_rejects_duplicate_message(
                WHERE event.provider_message_id = %s AND member.user_id = %s""",
             (message_id, user_id),
         ).fetchone() == (True, "accept", "queued")
+
+
+def test_multiple_pending_sms_requests_reply_with_confirmation_links(
+    sms_confirmation: tuple[UUID, UUID, str],
+) -> None:
+    confirmation_id, _, phone = sms_confirmation
+    other_confirmation_id = uuid4()
+    now = datetime.now(UTC)
+    other_change = ValidatedChange(
+        "set_away",
+        {"until": (now + timedelta(hours=4)).isoformat(), "note": "Another trip"},
+    )
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute(
+            """INSERT INTO app.pending_confirmations (
+                   id, home_id, actor_member_id, actor_user_id, actor_role,
+                   actor_can_look_in, elicitation_id, langgraph_thread_id,
+                   approval_mode, channel, required_approver_ids, approved_by_ids,
+                   changes, batch_hash, status, expires_at
+               )
+               SELECT %s, home_id, actor_member_id, actor_user_id, actor_role,
+                      actor_can_look_in, %s, %s, approval_mode, channel,
+                      required_approver_ids, approved_by_ids, %s, %s,
+                      status, expires_at
+               FROM app.pending_confirmations WHERE id = %s""",
+            (
+                other_confirmation_id,
+                f"sms-confirm-{other_confirmation_id}",
+                f"sms-thread-{other_confirmation_id}",
+                Jsonb([other_change.as_json()]),
+                canonical_batch_hash((other_change,)),
+                confirmation_id,
+            ),
+        )
+    sender, message_id = ReplyRecorder(), f"message-{uuid4()}"
+    client = _client(enabled=True, reply_sender=sender)
+    body, signature = _signed_body(message_id, phone, "yes")
+
+    response = client.post(
+        "/sms/inbound", content=body, headers={"X-SureSight-SMS-Signature": signature}
+    )
+
+    assert response.status_code == 202
+    assert response.json() == {"status": "multiple_pending"}
+    assert len(sender.messages) == 1
+    sent_phone, sent_body = sender.messages[0]
+    assert sent_phone == phone
+    assert f"https://app.example.test/confirm/{confirmation_id}" in sent_body
+    assert f"https://app.example.test/confirm/{other_confirmation_id}" in sent_body
+    with connect(DatabaseSettings.load().database_url) as connection:
+        assert connection.execute(
+            "SELECT result FROM app.sms_inbound_events WHERE provider_message_id = %s",
+            (message_id,),
+        ).fetchone() == ("ignored",)

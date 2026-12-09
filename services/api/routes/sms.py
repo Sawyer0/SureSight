@@ -6,7 +6,7 @@ import hashlib
 import hmac
 import logging
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, Protocol
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
@@ -36,6 +36,12 @@ logger = logging.getLogger(__name__)
 SmsAction = Literal["accept", "decline"]
 
 
+class SmsReplySender(Protocol):
+    """Send a transactional text to a verified inbound number."""
+
+    def send_text(self, phone_e164: str, body: str) -> object: ...
+
+
 class InboundSms(BaseModel):
     """Minimal provider event accepted after raw-body signature verification."""
 
@@ -49,6 +55,7 @@ def register_sms_routes(
     app: FastAPI,
     settings: Settings,
     resume_client: ConfirmationResumeClient | None = None,
+    reply_sender: SmsReplySender | None = None,
 ) -> None:
     """Register an inbound provider webhook that stays disabled until configured."""
 
@@ -75,7 +82,9 @@ def register_sms_routes(
         now, request_id = datetime.now(UTC), new_ulid()
         active_resume_client = resume_client
         try:
-            result, resume = _apply_sms_reply(settings, body, action, now, request_id)
+            result, resume, confirmation_ids = _apply_sms_reply(
+                settings, body, action, now, request_id
+            )
         except HTTPException:
             raise
         if resume is not None:
@@ -89,6 +98,10 @@ def register_sms_routes(
                     status_code=503,
                     detail="Reply was recorded; confirmation resume is queued for retry",
                 ) from None
+        if confirmation_ids:
+            _send_confirmation_links(
+                reply_sender, settings.app_origin, body.from_phone, confirmation_ids
+            )
         return {"status": result}
 
 
@@ -116,7 +129,7 @@ def _apply_sms_reply(
     action: SmsAction | None,
     now: datetime,
     request_id: str,
-) -> tuple[str, tuple[PendingConfirmation, ConfirmationAction] | None]:
+) -> tuple[str, tuple[PendingConfirmation, ConfirmationAction] | None, tuple[UUID, ...]]:
     with (
         connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn,
         conn.transaction(),
@@ -130,12 +143,14 @@ def _apply_sms_reply(
             (body.message_id, request_id, action, now),
         ).fetchone()
         if inserted is None:
-            return "duplicate", None
+            return "duplicate", None, ()
         if action is None:
-            return "ignored", None
+            return "ignored", None, ()
         rows = _pending_sms_confirmations(conn, body.from_phone, now)
-        if len(rows) != 1:
-            return "ignored", None
+        if not rows:
+            return "ignored", None, ()
+        if len(rows) > 1:
+            return "multiple_pending", None, tuple(confirmation_id for _, confirmation_id in rows)
         member_id, confirmation_id = rows[0]
         confirmation = lock_pending_confirmation(conn, confirmation_id)
         transition = record_confirmation_response(
@@ -160,7 +175,46 @@ def _apply_sms_reply(
                normalized_action = %s, result = %s WHERE provider_message_id = %s""",
             (member_id, action, result, body.message_id),
         )
-        return result, resume
+        return result, resume, ()
+
+
+def _send_confirmation_links(
+    sender: SmsReplySender | None,
+    app_origin: str | None,
+    phone: str,
+    confirmation_ids: tuple[UUID, ...],
+) -> None:
+    if sender is None:
+        logger.warning(
+            "sms_confirmation_disambiguation_skipped", extra={"reason": "sms_unconfigured"}
+        )
+        return
+    if app_origin is None:
+        logger.error(
+            "sms_confirmation_disambiguation_skipped", extra={"reason": "app_origin_unconfigured"}
+        )
+        return
+    links = [
+        f"{app_origin.rstrip('/')}/confirm/{confirmation_id}"
+        for confirmation_id in confirmation_ids
+    ]
+    chunks: list[str] = []
+    current = "You have multiple pending SureSight requests. Review each link:"
+    for link in links:
+        candidate = f"{current} {link}"
+        if len(candidate) > 1500:
+            chunks.append(current)
+            current = f"More pending requests: {link}"
+        else:
+            current = candidate
+    chunks.append(current)
+    for message in chunks:
+        receipt = sender.send_text(phone, message)
+        if getattr(receipt, "state", None) != "sent":
+            logger.error(
+                "sms_confirmation_disambiguation_failed",
+                extra={"error_code": getattr(receipt, "error_code", "unknown")},
+            )
 
 
 def _pending_sms_confirmations(

@@ -1,10 +1,12 @@
 """FastAPI application entrypoint for SureSight ingress."""
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from services.api.confirmations import ConfirmationResumeClient, register_confirmation_routes
 from services.api.settings import Settings
 from services.api.status import register_status_routes
 
+from suresight_core.channels.provider_settings import DeliveryProviderSettings
 from suresight_core.ring.settings import RingSettings
 
 
@@ -12,30 +14,44 @@ def create_app(
     settings: Settings | None = None,
     resume_client: ConfirmationResumeClient | None = None,
     ring_settings: RingSettings | None = None,
+    provider_settings: DeliveryProviderSettings | None = None,
 ) -> FastAPI:
     """Create the ingress application and validate its required settings."""
     configured = settings or Settings.load()
     app = FastAPI(title="SureSight API")
+    if configured.app_origin is not None:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[configured.app_origin],
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_headers=["Accept", "Authorization", "Content-Type"],
+        )
     from services.api.routes.account import register_account_routes
     from services.api.routes.auth import register_auth_routes
     from services.api.routes.checkins import register_checkin_routes
     from services.api.routes.sms import register_sms_routes
 
     from suresight_core.channels.aws_sms_provider import AwsSmsProvider
-    from suresight_core.channels.provider_settings import DeliveryProviderSettings
     from suresight_core.channels.resend_provider import ResendEmailProvider
 
-    provider_settings = DeliveryProviderSettings.load()
+    configured_providers = provider_settings
+    if configured_providers is None:
+        configured_providers = (
+            DeliveryProviderSettings.load()
+            if settings is None
+            else DeliveryProviderSettings(environment="local")
+        )
     email_sender = (
-        ResendEmailProvider(provider_settings)
-        if provider_settings.email_provider == "resend"
+        ResendEmailProvider(configured_providers)
+        if configured_providers.email_provider == "resend"
         else None
     )
-    sms_sender = AwsSmsProvider(provider_settings) if provider_settings.text_enabled else None
+    sms_sender = AwsSmsProvider(configured_providers) if configured_providers.text_enabled else None
     register_auth_routes(app, configured, email_sender, sms_sender)
     register_account_routes(app, configured, ring_settings)
     register_checkin_routes(app, configured)
-    register_sms_routes(app, configured, resume_client)
+    register_sms_routes(app, configured, resume_client, sms_sender)
     register_status_routes(app, configured)
     register_confirmation_routes(app, configured, resume_client)
     from services.api.routes.alexa import register_alexa_routes

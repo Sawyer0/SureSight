@@ -176,6 +176,41 @@ def test_missing_principal_cannot_change_confirmation(
         ).fetchone() == ("pending",)
 
 
+def test_confirmation_detail_is_limited_to_required_approvers(
+    approval_fixture: tuple[UUID, UUID, tuple[UUID, ...], UUID],
+) -> None:
+    _, confirmation_id, _, user_id = approval_fixture
+    response = _client(user_id).get(f"/confirm/{confirmation_id}")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == str(confirmation_id)
+    assert body["status"] == "pending"
+    assert body["summary"] == 'Set media sharing: {"clips": false, "photos": true}'
+    assert body["requestedBy"] == "Approver"
+    assert body["timezone"] == "America/New_York"
+    assert _client(uuid4()).get(f"/confirm/{confirmation_id}").status_code == 404
+
+
+def test_injected_settings_support_credentialed_web_cors() -> None:
+    settings = Settings(
+        database_url=DatabaseSettings.load().database_url,
+        app_alembic_head="test-head",
+        app_origin="https://web.example.test",
+    )
+    with TestClient(create_app(settings)) as client:
+        response = client.options(
+            "/home/status",
+            headers={
+                "Origin": "https://web.example.test",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://web.example.test"
+    assert response.headers["access-control-allow-credentials"] == "true"
+
+
 def test_person_at_home_approval_applies_inside_transaction_and_notifies_caller(
     approval_fixture: tuple[UUID, UUID, tuple[UUID, ...], UUID],
 ) -> None:

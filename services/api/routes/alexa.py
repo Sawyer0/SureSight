@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Request
 from services.api.alexa_intents import dispatch_alexa_request
+from services.api.alexa_persistence import response
 from services.api.alexa_verification import (
     AlexaRequestError,
     verify_alexa_signature,
@@ -94,7 +95,7 @@ async def _dispatch_safely(
             "alexa_request_deadline_exceeded",
             extra={"event": "alexa_request_deadline_exceeded"},
         )
-        return _plain_response("I could not complete that request just now. Please try again.")
+        return response("I could not complete that request just now. Please try again.")
     except SureSightError as error:
         return _suresight_error_response(error)
     except (ValueError, AlexaApiError) as error:
@@ -102,7 +103,7 @@ async def _dispatch_safely(
             "alexa_request_rejected",
             extra={"event": "alexa_request_rejected", "reason": type(error).__name__},
         )
-        return _plain_response(
+        return response(
             "I could not complete that request. Please try again or use the companion app."
         )
     except Exception:
@@ -114,25 +115,13 @@ async def _dispatch_safely(
 
 def _suresight_error_response(error: SureSightError) -> dict[str, object]:
     if error.code == "CONSENT_PENDING":
-        return _plain_response(
+        return response(
             "Check-ins or camera look-in are off until you accept consent in the companion app."
         )
     if error.code == "NOT_FOUND":
-        return _plain_response("There is no check-in waiting for an answer.")
+        return response("There is no check-in waiting for an answer.")
     logger.info(
         "alexa_action_rejected",
         extra={"event": "alexa_action_rejected", "code": error.code},
     )
-    return _plain_response(
-        "I could not complete that request. Please use the companion app for help."
-    )
-
-
-def _plain_response(text: str) -> dict[str, object]:
-    return {
-        "version": "1.0",
-        "response": {
-            "outputSpeech": {"type": "PlainText", "text": text},
-            "shouldEndSession": True,
-        },
-    }
+    return response("I could not complete that request. Please use the companion app for help.")

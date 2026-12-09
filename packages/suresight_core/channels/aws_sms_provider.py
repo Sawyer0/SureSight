@@ -69,6 +69,14 @@ class AwsSmsProvider:
             f"Your SureSight verification code is {code}. It expires in 10 minutes.",
         )
 
+    def send_text(self, phone_e164: str, body: str) -> ProviderReceipt:
+        """Send a bounded transactional response to a verified US phone number."""
+        if not _valid_us_phone(phone_e164):
+            return ProviderReceipt("failed", error_code="recipient_phone_invalid")
+        if not body.strip() or len(body) > 1600:
+            raise ValueError("SMS text must contain between 1 and 1600 characters")
+        return self._send_number(phone_e164, body)
+
     def _send_number(self, recipient: str, body: str) -> ProviderReceipt:
         payload = json.dumps(
             {

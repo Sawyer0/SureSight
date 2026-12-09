@@ -10,8 +10,8 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from psycopg import connect
 from pydantic import BaseModel, ConfigDict
 from services.api.account_media import S3AccountMediaPurger, S3PurgeClient
+from services.api.authentication import trusted_user_id
 from services.api.routes.auth import COOKIE_NAME
-from services.api.routes.auth_common import trusted_user
 from services.api.settings import Settings
 from services.api.web_sessions import revoke_cookie
 
@@ -58,7 +58,7 @@ def _delete_account_endpoint(
     def delete_account(
         body: AccountDeletionRequest, request: Request, response: Response
     ) -> dict[str, object]:
-        user_id = trusted_user(request)
+        user_id = trusted_user_id(request)
         _require_purge_configuration(settings)
         thread_ids, ring_link_id = _approved_holder_context(
             settings, body.home_id, body.confirmation_id, user_id

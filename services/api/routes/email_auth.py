@@ -12,7 +12,8 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from psycopg import Connection, connect
-from services.api.routes.auth_common import (
+from services.api.authentication import require_session_key, trusted_user_id
+from services.api.login_challenges import (
     EmailCodeSender,
     LoginRequest,
     LoginVerification,
@@ -20,7 +21,6 @@ from services.api.routes.auth_common import (
     private_digest,
     reserve_rate_limit,
     source_ip,
-    trusted_user,
 )
 from services.api.settings import Settings
 from services.api.web_sessions import create_session, revoke_cookie
@@ -50,7 +50,7 @@ def _login_endpoint(
     settings: Settings, key: bytes | None, sender: EmailCodeSender | None
 ) -> Callable[[LoginRequest, Request], dict[str, str]]:
     def request_login_code(body: LoginRequest, request: Request) -> dict[str, str]:
-        _require_session_key(key)
+        require_session_key(key)
         if sender is None:
             raise HTTPException(status_code=503, detail="Email sign-in is not configured")
         if key is None:
@@ -99,11 +99,14 @@ def _login_endpoint(
                 settings.database_url, autocommit=True, prepare_threshold=None
             ) as mail_connection:
                 receipt = sender.send_code(email, code, mail_connection)
-        except Exception as error:
+        except Exception:
             logger.exception("auth_email_code_send_failed")
-            raise HTTPException(status_code=503, detail="Sign-in code could not be sent") from error
+            return {"status": _GENERIC_STATUS}
         if getattr(receipt, "state", None) != "sent":
-            raise HTTPException(status_code=503, detail="Sign-in code could not be sent")
+            logger.warning(
+                "auth_email_code_not_sent",
+                extra={"error_code": getattr(receipt, "error_code", "unknown")},
+            )
         return {"status": _GENERIC_STATUS}
 
     return request_login_code
@@ -115,7 +118,7 @@ def _verify_endpoint(
     def verify_login_code(
         body: LoginVerification, request: Request, response: Response
     ) -> dict[str, str]:
-        _require_session_key(key)
+        require_session_key(key)
         if key is None:
             raise RuntimeError("Authentication configuration validation failed")
         now, user_id, matched = datetime.now(UTC), None, False
@@ -182,11 +185,6 @@ def _issue_cookie(
     request.state.user_id = user_id
 
 
-def _require_session_key(key: bytes | None) -> None:
-    if key is None or len(key) < 32:
-        raise HTTPException(status_code=503, detail="Web authentication is not configured")
-
-
 def _logout_endpoint(settings: Settings) -> Callable[[Request, Response], Response]:
     def logout(request: Request, response: Response) -> Response:
         token = request.cookies.get(COOKIE_NAME)
@@ -202,7 +200,7 @@ def _logout_endpoint(settings: Settings) -> Callable[[Request, Response], Respon
 
 def _me_endpoint(settings: Settings) -> Callable[[Request], dict[str, object]]:
     def current_user(request: Request) -> dict[str, object]:
-        user_id = trusted_user(request)
+        user_id = trusted_user_id(request)
         with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
             row = conn.execute(
                 """SELECT user_row.email, user_row.phone_e164, user_row.phone_verified_at,

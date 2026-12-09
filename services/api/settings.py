@@ -13,6 +13,10 @@ class Settings(BaseSettings):
 
     database_url: str = Field()
     app_alembic_head: str = Field()
+    app_origin: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SURESIGHT_API_APP_ORIGIN", "SURESIGHT_API_WEB_ORIGIN"),
+    )
     health_host: str = "0.0.0.0"
     health_port: int = 8080
     agent_internal_url: str | None = Field(
@@ -74,9 +78,7 @@ class Settings(BaseSettings):
     )
     alexa_skill_id: str | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "alexa_skill_id", "SURESIGHT_ALEXA_SKILL_ID", "SURESIGHT_API_ALEXA_SKILL_ID"
-        ),
+        validation_alias=AliasChoices("SURESIGHT_ALEXA_SKILL_ID", "SURESIGHT_API_ALEXA_SKILL_ID"),
     )
 
     @classmethod

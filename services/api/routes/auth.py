@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from fastapi import FastAPI, Request, Response
 from psycopg import connect
-from services.api.routes.auth_common import EmailCodeSender, SmsChallengeSender
+from services.api.login_challenges import EmailCodeSender, SmsChallengeSender
 from services.api.routes.email_auth import register_email_auth_routes
 from services.api.routes.phone_auth import register_phone_auth_routes
 from services.api.settings import Settings

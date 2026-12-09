@@ -11,14 +11,14 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from psycopg import Connection, connect
-from services.api.routes.auth_common import (
+from services.api.authentication import require_session_key, trusted_user_id
+from services.api.login_challenges import (
     PhoneChallengeRequest,
     PhoneChallengeVerification,
     SmsChallengeSender,
     code_digest,
     private_digest,
     source_ip,
-    trusted_user,
 )
 from services.api.settings import Settings
 
@@ -50,8 +50,8 @@ def _challenge_endpoint(
     settings: Settings, key: bytes | None, sender: SmsChallengeSender | None
 ) -> Callable[[PhoneChallengeRequest, Request], dict[str, str]]:
     def request_challenge(body: PhoneChallengeRequest, request: Request) -> dict[str, str]:
-        user_id = trusted_user(request)
-        _require_session_key(key)
+        user_id = trusted_user_id(request)
+        require_session_key(key)
         if key is None:
             raise RuntimeError("Authentication configuration validation failed")
         if sender is None:
@@ -84,8 +84,8 @@ def _verification_endpoint(
     settings: Settings, key: bytes | None
 ) -> Callable[[PhoneChallengeVerification, Request], dict[str, str]]:
     def verify_challenge(body: PhoneChallengeVerification, request: Request) -> dict[str, str]:
-        user_id, now, matched = trusted_user(request), datetime.now(UTC), False
-        _require_session_key(key)
+        user_id, now, matched = trusted_user_id(request), datetime.now(UTC), False
+        require_session_key(key)
         if key is None:
             raise RuntimeError("Authentication configuration validation failed")
         with (
@@ -229,8 +229,3 @@ def _rate_limit_error() -> HTTPException:
 
 def _invalid_code_error() -> HTTPException:
     return HTTPException(status_code=400, detail="Code is invalid or expired")
-
-
-def _require_session_key(key: bytes | None) -> None:
-    if key is None or len(key) < 32:
-        raise HTTPException(status_code=503, detail="Web authentication is not configured")

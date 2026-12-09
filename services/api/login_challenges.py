@@ -75,14 +75,6 @@ class PhoneChallengeVerification(BaseModel):
     code: str = Field(pattern=r"^[0-9]{6}$")
 
 
-def trusted_user(request: Request) -> UUID:
-    """Return identity attached only after the signed session was verified."""
-    value = getattr(request.state, "user_id", None)
-    if not isinstance(value, UUID):
-        raise HTTPException(status_code=401, detail="A verified user session is required")
-    return value
-
-
 def source_ip(request: Request) -> str:
     """Read the direct peer address without trusting forwarded headers."""
     if request.client is None or not request.client.host:
