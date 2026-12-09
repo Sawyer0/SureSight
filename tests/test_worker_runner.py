@@ -1,0 +1,271 @@
+"""Real-Postgres coverage for daily scheduling and worker lifecycle jobs."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from psycopg import connect
+from pydantic import SecretStr
+from services.worker.admin_jobs import register_admin_job_routes
+from services.worker.runner import (
+    WorkerMetrics,
+    process_one_job,
+    reconcile_daily_check_ins,
+    run_reconciler_once,
+)
+from services.worker.settings import Settings as WorkerSettings
+
+from database_settings import DatabaseSettings
+from suresight_core.checkins.actions import record_person_at_home_consent
+from suresight_core.jobs.worker_jobs import enqueue_worker_job
+
+
+def _dsn() -> str:
+    return DatabaseSettings.load().database_url
+
+
+@pytest.fixture
+def opted_in_home() -> Iterator[tuple[UUID, UUID, UUID, UUID, UUID]]:
+    """Create an enabled home with an accepted resident consent record."""
+    holder_user_id, resident_user_id, home_id, holder_id, resident_id = (uuid4() for _ in range(5))
+    with connect(_dsn()) as connection:
+        connection.execute(
+            "INSERT INTO app.users (id) VALUES (%s), (%s)", (holder_user_id, resident_user_id)
+        )
+        connection.execute(
+            """INSERT INTO app.homes (id, holder_user_id, name, timezone, checkin_days,
+                       checkin_time_local)
+               VALUES (%s, %s, 'Worker schedule', 'America/New_York',
+                       ARRAY[1,2,3,4,5,6,7]::smallint[], TIME '09:00')""",
+            (home_id, holder_user_id),
+        )
+        connection.execute(
+            """INSERT INTO app.members (id, home_id, user_id, short_ref, display_name,
+                       role, invite_status, escalation_rank)
+               VALUES (%s, %s, %s, %s, 'Holder', 'holder', 'accepted', 1),
+                      (%s, %s, %s, %s, 'Resident', 'person_at_home', 'accepted', NULL)""",
+            (
+                holder_id,
+                home_id,
+                holder_user_id,
+                f"holder-{holder_id}",
+                resident_id,
+                home_id,
+                resident_user_id,
+                f"resident-{resident_id}",
+            ),
+        )
+        record_person_at_home_consent(
+            connection,
+            home_id=home_id,
+            member_id=resident_id,
+            user_id=resident_user_id,
+            purpose="check_ins",
+            accepted=True,
+            channel="app",
+            consent_text_version="check-ins-v1",
+            now=datetime(2026, 12, 9, 12, tzinfo=UTC),
+        )
+    yield home_id, holder_user_id, resident_user_id, holder_id, resident_id
+    with connect(_dsn()) as connection:
+        connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
+        connection.execute(
+            "DELETE FROM app.users WHERE id IN (%s, %s)", (holder_user_id, resident_user_id)
+        )
+
+
+def _worker_settings(database_url: str) -> WorkerSettings:
+    return WorkerSettings(
+        database_url=database_url,
+        app_alembic_head="016_agent_thread_registry",
+        agent_internal_url="http://agent.invalid",
+        agent_internal_token=SecretStr("synthetic-worker-agent-token"),
+        worker_id=f"worker-{uuid4()}",
+        admin_operator_token=SecretStr("synthetic-operator-token"),
+    )
+
+
+class FixedClock:
+    """Keep operator audit timestamps deterministic in the real-Postgres test."""
+
+    def now(self) -> datetime:
+        return datetime(2026, 12, 9, 15, tzinfo=UTC)
+
+
+def test_daily_reconciler_materializes_idempotently(
+    opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+) -> None:
+    """Startup reconciliation creates today's and tomorrow's due rows once."""
+    home_id, *_ = opted_in_home
+    now = datetime(2026, 12, 9, 13, tzinfo=UTC)
+    with connect(_dsn(), autocommit=True) as connection:
+        assert reconcile_daily_check_ins(connection, now) == 2
+        assert reconcile_daily_check_ins(connection, now) == 0
+        assert connection.execute(
+            """SELECT count(*) FROM app.check_ins WHERE home_id = %s AND kind = 'daily'""",
+            (home_id,),
+        ).fetchone() == (2,)
+        assert connection.execute(
+            """SELECT count(*) FROM app.worker_jobs WHERE home_id = %s
+               AND kind = 'check_in_due'""",
+            (home_id,),
+        ).fetchone() == (2,)
+
+
+def test_daily_reconciler_skips_runtime_opt_out(
+    opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+) -> None:
+    """A revoked or disabled home never receives new daily due rows."""
+    home_id, *_ = opted_in_home
+    now = datetime(2026, 12, 9, 13, tzinfo=UTC)
+    with connect(_dsn(), autocommit=True) as connection:
+        connection.execute(
+            "UPDATE app.homes SET checkins_enabled = FALSE WHERE id = %s", (home_id,)
+        )
+        assert reconcile_daily_check_ins(connection, now) == 0
+        assert connection.execute(
+            "SELECT count(*) FROM app.check_ins WHERE home_id = %s AND kind = 'daily'",
+            (home_id,),
+        ).fetchone() == (0,)
+        assert connection.execute(
+            """SELECT count(*) FROM app.worker_jobs WHERE home_id = %s
+               AND kind = 'check_in_due'""",
+            (home_id,),
+        ).fetchone() == (0,)
+
+
+def test_prompt_wait_and_missed_escalation_jobs(
+    opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+) -> None:
+    """A due job prompts once, schedules its wait, and then opens an emergency."""
+    home_id, *_ = opted_in_home
+    due_at = datetime(2026, 12, 9, 14, tzinfo=UTC)
+    settings = _worker_settings(_dsn())
+    with connect(_dsn(), autocommit=True) as connection:
+        reconcile_daily_check_ins(connection, due_at)
+        daily = connection.execute(
+            """SELECT id FROM app.check_ins WHERE home_id = %s AND kind = 'daily'
+               AND scheduled_for = %s""",
+            (home_id, due_at),
+        ).fetchone()
+        assert daily is not None and isinstance(daily[0], UUID)
+        assert process_one_job(settings, due_at, {}, WorkerMetrics())
+        assert connection.execute(
+            "SELECT status FROM app.check_ins WHERE id = %s", (daily[0],)
+        ).fetchone() == ("prompted",)
+        missed = connection.execute(
+            """SELECT run_at FROM app.worker_jobs WHERE home_id = %s AND kind = 'check_in_missed'
+               AND payload->>'check_in_id' = %s""",
+            (home_id, str(daily[0])),
+        ).fetchone()
+        assert missed is not None
+        assert missed == (due_at + timedelta(minutes=30),)
+        assert process_one_job(settings, missed[0], {}, WorkerMetrics())
+        assert connection.execute(
+            "SELECT status FROM app.check_ins WHERE id = %s", (daily[0],)
+        ).fetchone() == ("missed",)
+        assert connection.execute(
+            """SELECT reason, status FROM app.emergencies
+               WHERE home_id = %s AND check_in_id = %s""",
+            (home_id, daily[0]),
+        ).fetchone() == ("check_in_missed", "open")
+
+
+def test_emergency_waves_follow_escalation_rank(
+    opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+) -> None:
+    """The wave runner queues recipients in rank order and marks exhausted circles."""
+    home_id, _, _, holder_id, _ = opted_in_home
+    emergency_id = uuid4()
+    check_in_id = uuid4()
+    now = datetime(2026, 12, 9, 15, tzinfo=UTC)
+    settings = _worker_settings(_dsn())
+    with connect(_dsn(), autocommit=True) as connection:
+        connection.execute(
+            """INSERT INTO app.check_ins (id, home_id, short_ref, kind, scheduled_for, status)
+               VALUES (%s, %s, %s, 'daily', %s, 'missed')""",
+            (check_in_id, home_id, f"ci-{check_in_id}", now),
+        )
+        connection.execute(
+            """INSERT INTO app.emergencies
+               (id, home_id, short_ref, check_in_id, reason, status)
+               VALUES (%s, %s, %s, %s, 'check_in_missed', 'open')""",
+            (emergency_id, home_id, f"em-{emergency_id}", check_in_id),
+        )
+        connection.execute(
+            """UPDATE app.members SET escalation_rank = 2, gets = ARRAY['emergencies']::text[]
+               WHERE home_id = %s AND role = 'person_at_home'""",
+            (home_id,),
+        )
+        connection.execute(
+            """UPDATE app.members SET gets = ARRAY['emergencies']::text[]
+               WHERE id = %s""",
+            (holder_id,),
+        )
+        enqueue_worker_job(
+            connection,
+            kind="emergency_wave",
+            home_id=home_id,
+            payload={"emergency_id": str(emergency_id)},
+            run_at=now,
+            idempotency_key=f"emergency-wave:{emergency_id}:1",
+        )
+        assert process_one_job(settings, now, {}, WorkerMetrics())
+        assert connection.execute(
+            "SELECT current_wave, status FROM app.emergencies WHERE id = %s", (emergency_id,)
+        ).fetchone() == (2, "open")
+        assert process_one_job(settings, now, {}, WorkerMetrics())
+        assert connection.execute(
+            "SELECT current_wave, status FROM app.emergencies WHERE id = %s", (emergency_id,)
+        ).fetchone() == (3, "open")
+    run_reconciler_once(settings, now + timedelta(minutes=1), {}, WorkerMetrics())
+    with connect(_dsn(), autocommit=True) as connection:
+        assert connection.execute(
+            "SELECT status FROM app.emergencies WHERE id = %s", (emergency_id,)
+        ).fetchone() == ("circle_unreached",)
+
+
+def test_operator_requeue_requires_dead_status_and_audits(
+    opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+) -> None:
+    """Only an authenticated operator can replay a dead job, with an audit row."""
+    home_id, *_ = opted_in_home
+    settings = _worker_settings(_dsn())
+    with connect(_dsn(), autocommit=True) as connection:
+        job_id = enqueue_worker_job(
+            connection,
+            kind="check_in_missed",
+            home_id=home_id,
+            payload={"check_in_id": str(uuid4())},
+            run_at=datetime(2026, 12, 9, 15, tzinfo=UTC),
+            idempotency_key=f"test-requeue:{uuid4()}",
+        )
+    app = FastAPI()
+    app.state.worker_metrics = WorkerMetrics()
+    register_admin_job_routes(app, settings, clock=FixedClock())
+    client = TestClient(app)
+    route = f"/admin/jobs/{job_id}/requeue"
+    assert client.post(route).status_code == 401
+    auth = {"Authorization": "Bearer synthetic-operator-token"}
+    assert client.post(route, headers=auth).status_code == 409
+    with connect(_dsn(), autocommit=True) as connection:
+        assert connection.execute(
+            "SELECT status FROM app.worker_jobs WHERE id = %s", (job_id,)
+        ).fetchone() == ("queued",)
+        connection.execute("UPDATE app.worker_jobs SET status = 'dead' WHERE id = %s", (job_id,))
+    response = client.post(route, headers=auth)
+    assert response.status_code == 202
+    assert response.json() == {"status": "queued"}
+    assert client.post(route, headers=auth).status_code == 409
+    with connect(_dsn(), autocommit=True) as connection:
+        assert connection.execute(
+            "SELECT status FROM app.worker_jobs WHERE id = %s", (job_id,)
+        ).fetchone() == ("queued",)
+        assert connection.execute(
+            "SELECT count(*) FROM app.worker_job_requeue_audit WHERE job_id = %s", (job_id,)
+        ).fetchone() == (1,)
