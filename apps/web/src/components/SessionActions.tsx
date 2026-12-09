@@ -13,8 +13,15 @@ export function SessionActions() {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
-    void api.me().then(() => { if (active) setAuthenticated(true); }).catch(() => { if (active) setAuthenticated(false); });
-    return () => { active = false; };
+    const refreshSession = () => {
+      void api.me().then(() => { if (active) setAuthenticated(true); }).catch(() => { if (active) setAuthenticated(false); });
+    };
+    refreshSession();
+    window.addEventListener("suresight:session-changed", refreshSession);
+    return () => {
+      active = false;
+      window.removeEventListener("suresight:session-changed", refreshSession);
+    };
   }, []);
 
   async function signOut() {

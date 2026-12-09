@@ -18,6 +18,7 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
   const [pushSubscription, setPushSubscription] = useState<PushSubscription | null>(null);
   const [pushMessage, setPushMessage] = useState<"enabled" | "disabled" | null>(null);
   const [pushUnavailable, setPushUnavailable] = useState(false);
+  const [pushPermissionDenied, setPushPermissionDenied] = useState(false);
   const [pushError, setPushError] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
 
@@ -26,6 +27,7 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
     const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
     setPushSupported(supported);
     if (supported) {
+      if (Notification.permission === "denied") setPushPermissionDenied(true);
       void navigator.serviceWorker.getRegistration().then((registration) => registration?.pushManager.getSubscription()).then((subscription) => {
         if (active && subscription) setPushSubscription(subscription);
       });
@@ -37,9 +39,14 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
     setPushBusy(true);
     setPushError(false);
     setPushUnavailable(false);
+    setPushPermissionDenied(false);
     setPushMessage(null);
     try {
       if (selectedHome === "") throw new Error("A home membership is required");
+      if (Notification.permission === "denied") {
+        setPushPermissionDenied(true);
+        return;
+      }
       const publicKey = process.env.NEXT_PUBLIC_SURESIGHT_VAPID_PUBLIC_KEY;
       if (!publicKey) {
         setPushUnavailable(true);
@@ -47,7 +54,7 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
       }
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
-        setPushUnavailable(true);
+        setPushPermissionDenied(permission === "denied");
         return;
       }
       const registration = await navigator.serviceWorker.register("/service-worker.js");
@@ -95,6 +102,7 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
         ? <button className="button button-primary mt-5" disabled={pushBusy || selectedHome === ""} onClick={() => void turnPushOn()} type="button">{strings.pushEnable}</button>
         : <button className="button button-secondary mt-5" disabled={pushBusy || selectedHome === ""} onClick={() => void turnPushOff()} type="button">{strings.pushDisable}</button>}
       {pushUnavailable && <p className="mt-4 text-slate-600" role="status">{strings.pushConfigMissing}</p>}
+      {pushPermissionDenied && <p className="mt-4 text-slate-600" role="status">{strings.pushPermissionDenied}</p>}
       {pushMessage !== null && <p className="mt-4 text-accent" role="status">{pushMessage === "enabled" ? strings.pushEnabled : strings.pushDisabled}</p>}
       {pushError && <p className="mt-4 text-warning" role="alert">{strings.pushError}</p>}
     </>}

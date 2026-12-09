@@ -33,6 +33,7 @@ export function LoginView() {
     setError(false);
     try {
       await api.verifyEmailCode(email.trim(), code);
+      window.dispatchEvent(new Event("suresight:session-changed"));
       router.replace("/");
       router.refresh();
     } catch {

@@ -20,6 +20,7 @@ export const strings = {
   pushEnable: "Turn on browser notifications", pushDisable: "Turn off browser notifications",
   pushEnabled: "Browser notifications are on for this device.", pushDisabled: "Browser notifications are off for this device.",
   pushUnavailable: "This browser does not support push notifications.", pushConfigMissing: "Browser notifications are not configured for this site.",
+  pushPermissionDenied: "Browser notifications are blocked in this browser's site settings.",
   pushError: "We couldn’t update browser notifications. Please try again.", pushHome: "Home for notifications",
   pushHomeOption: (number: number, role: string) => `Home ${number} · ${role}`,
   settingsLink: "Contact and notifications", authRequired: "Sign in to manage contact and notification settings.",
