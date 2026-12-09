@@ -18,7 +18,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Restore the legacy switch and remove replay audit rows."""
     op.execute(
-        Path(__file__).with_name("012_worker_job_requeue_audit_downgrade.sql").read_text(
-            encoding="utf-8"
-        )
+        Path(__file__)
+        .with_name("012_worker_job_requeue_audit_downgrade.sql")
+        .read_text(encoding="utf-8")
     )

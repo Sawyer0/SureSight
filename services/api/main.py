@@ -16,8 +16,35 @@ def create_app(
     """Create the ingress application and validate its required settings."""
     configured = settings or Settings.load()
     app = FastAPI(title="SureSight API")
+    from services.api.routes.account import register_account_routes
+    from services.api.routes.auth import register_auth_routes
+    from services.api.routes.checkins import register_checkin_routes
+    from services.api.routes.sms import register_sms_routes
+
+    from suresight_core.channels.aws_sms_provider import AwsSmsProvider
+    from suresight_core.channels.provider_settings import DeliveryProviderSettings
+    from suresight_core.channels.resend_provider import ResendEmailProvider
+
+    provider_settings = DeliveryProviderSettings.load()
+    email_sender = (
+        ResendEmailProvider(provider_settings)
+        if provider_settings.email_provider == "resend"
+        else None
+    )
+    sms_sender = AwsSmsProvider(provider_settings) if provider_settings.text_enabled else None
+    register_auth_routes(app, configured, email_sender, sms_sender)
+    register_account_routes(app, configured, ring_settings)
+    register_checkin_routes(app, configured)
+    register_sms_routes(app, configured, resume_client)
     register_status_routes(app, configured)
     register_confirmation_routes(app, configured, resume_client)
+    from services.api.routes.alexa import register_alexa_routes
+    from services.api.routes.email_webhooks import register_email_webhook_routes
+    from services.api.routes.push_subscriptions import register_push_subscription_routes
+
+    register_email_webhook_routes(app, configured)
+    register_push_subscription_routes(app, configured)
+    register_alexa_routes(app, configured)
     if ring_settings is not None:
         from services.api.routes.ring_oauth import register_ring_oauth_routes
         from services.api.routes.ring_webhooks import register_ring_webhook_routes
