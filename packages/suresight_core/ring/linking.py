@@ -28,18 +28,19 @@ class SyncedCamera(BaseModel):
 def sync_devices(
     connection: Connection[tuple[object, ...]],
     ring_link_id: UUID,
-    client: RingClient,
+    client: RingClient | None,
     camera_device_ids: frozenset[str],
     now: datetime,
     *,
     discovered_cameras: tuple[DiscoveredCamera, ...] | None = None,
 ) -> tuple[SyncedCamera, ...]:
     """Persist selected camera state, fetching it first when no snapshot is supplied."""
-    camera_data = (
-        discover_cameras(client, camera_device_ids)
-        if discovered_cameras is None
-        else discovered_cameras
-    )
+    if discovered_cameras is None:
+        if client is None:
+            raise ValueError("A Ring client is required when camera state is not preloaded")
+        camera_data = discover_cameras(client, camera_device_ids)
+    else:
+        camera_data = discovered_cameras
     discovered_ids = {camera.ring_device_id for camera in camera_data}
     if frozenset(discovered_ids) != camera_device_ids:
         raise SureSightError("VALIDATION", "Discovered cameras do not match the selection")
