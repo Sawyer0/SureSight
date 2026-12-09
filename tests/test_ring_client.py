@@ -15,7 +15,7 @@ from pydantic import SecretStr
 
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
-from suresight_core.ring.settings import RingSettings
+from suresight_core.ring.settings import DEFAULT_RING_API_BASE_URL, RingSettings
 
 
 @dataclass
@@ -138,3 +138,8 @@ def test_ring_settings_reject_insecure_api_and_proxy_urls() -> None:
     """Outbound Ring endpoints cannot silently use unencrypted HTTP."""
     with pytest.raises(ValueError):
         _settings("http://ring.invalid")
+
+
+def test_ring_api_base_url_uses_documented_ring_host() -> None:
+    """The configured default matches Ring's published partner API host."""
+    assert DEFAULT_RING_API_BASE_URL == "https://api.amazonvision.com"

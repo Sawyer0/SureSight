@@ -12,7 +12,7 @@ from suresight_core.ring.crypto import TokenKeyring
 from suresight_core.ring.keyrings import keyring_from_base64
 
 DEFAULT_RING_TOKEN_ENDPOINT = "https://oauth.ring.com/oauth/token"
-DEFAULT_RING_API_BASE_URL = "https://api.ring.com"
+DEFAULT_RING_API_BASE_URL = "https://api.amazonvision.com"
 
 
 class RingSettings(BaseSettings):
