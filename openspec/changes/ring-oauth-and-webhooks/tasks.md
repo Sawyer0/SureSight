@@ -3,7 +3,7 @@
 ## 1. Static-Egress Ring Client & Device Sync (`packages/suresight_core/ring/`)
 
 - [x] 1.1 Implement `RingSettings` (`pydantic-settings`) and `RingClient` in `packages/suresight_core/ring/client.py` with `User-Agent`, `Hardware_Id`, optional static-egress proxy transport, `get_ring_token(link_id)` bearer injection, bounded exponential backoff with jitter on transient `429`/`5xx`, and explicit `SureSightError` mapping for `406` and `401`/`403`.
-- [ ] 1.2 Implement device discovery and sync in `packages/suresight_core/ring/linking.py` (`/devices`, `/status`, `/configurations`), filtering out non-camera sensors from media targets, detecting `TAKE` via `e2e_encryption.enabled`, allocating `cam-*` via `refs.py`, and defaulting unknown `power_source` to `'battery'`. Verify against a mock Ring HTTP server + real Postgres in `pytest`.
+- [x] 1.2 Implement device discovery and sync in `packages/suresight_core/ring/linking.py` (`/devices`, `/status`, `/configurations`), filtering out non-camera sensors from media targets, detecting `TAKE` via `e2e_encryption.enabled`, allocating `cam-*` via `refs.py`, and defaulting unknown `power_source` to `'battery'`. Verify against a mock Ring HTTP server + real Postgres in `pytest`.
 
 ## 2. Ring OAuth & Token Exchange (`services/api/`)
 
