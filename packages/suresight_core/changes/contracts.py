@@ -1,0 +1,117 @@
+"""Role allowlists, normalized changes, and canonical batch hashing."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import cast
+
+from suresight_core.authz.session_tokens import SessionRole
+from suresight_core.changes.change_parameters import (
+    CHANGE_FIELDS,
+    validate_change_parameters,
+)
+from suresight_core.changes.validation_errors import ChangeValidationError
+
+_ALL_CHANGE_TYPES: tuple[str, ...] = (
+    "invite_person_at_home",
+    "invite_member",
+    "update_member",
+    "remove_member",
+    "set_manager",
+    "set_escalation_order",
+    "set_daily_check_in",
+    "set_look_in_access",
+    "set_look_in_pause",
+    "set_media_sharing",
+    "set_away",
+    "set_camera_checks",
+    "set_alert_preferences",
+    "undo",
+    "export_data",
+    "delete_all_data",
+    "set_watch",
+    "set_nightly_sweep",
+    "set_storm_check",
+)
+
+CHANGE_TYPES_BY_ROLE: dict[SessionRole, tuple[str, ...]] = {
+    "holder": _ALL_CHANGE_TYPES,
+    "manager": tuple(
+        kind
+        for kind in _ALL_CHANGE_TYPES
+        if kind not in {"set_manager", "set_look_in_access", "set_look_in_pause", "delete_all_data"}
+    ),
+    "person_at_home": (
+        "remove_member",
+        "set_look_in_pause",
+        "set_away",
+        "set_alert_preferences",
+        "undo",
+        "export_data",
+    ),
+    "circle_member": ("remove_member", "set_alert_preferences", "export_data"),
+    "system_agent": (),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ValidatedChange:
+    """One normalized change entry safe to hash and store as JSONB."""
+
+    kind: str
+    params: dict[str, object]
+
+    def as_json(self) -> dict[str, object]:
+        """Return the canonical JSON-compatible representation."""
+        return {"type": self.kind, "params": dict(self.params)}
+
+
+def allowed_change_types(role: SessionRole) -> tuple[str, ...]:
+    """Return the stable V1 change types for one verified role."""
+    return CHANGE_TYPES_BY_ROLE[role]
+
+
+def validate_change_batch(
+    role: SessionRole,
+    changes: Sequence[Mapping[str, object]],
+) -> tuple[ValidatedChange, ...]:
+    """Validate and normalize one batch without touching persistence."""
+    if not changes or len(changes) > 5:
+        raise ChangeValidationError("A change batch must contain between one and five items")
+    allowed = set(allowed_change_types(role))
+    normalized: list[ValidatedChange] = []
+    seen: set[str] = set()
+    for entry in changes:
+        if set(entry) != {"type", "params"}:
+            raise ChangeValidationError("Each change must contain only type and params")
+        kind = entry.get("type")
+        params = entry.get("params")
+        if not isinstance(kind, str) or kind not in CHANGE_FIELDS or kind not in allowed:
+            raise ChangeValidationError("The requested change type is not allowed for this role")
+        if kind in seen:
+            raise ChangeValidationError("A batch cannot repeat a change type")
+        if not isinstance(params, Mapping):
+            raise ChangeValidationError("Each change must include a parameter object")
+        normalized.append(
+            ValidatedChange(
+                kind, validate_change_parameters(kind, cast(Mapping[str, object], params))
+            )
+        )
+        seen.add(kind)
+    if "delete_all_data" in seen and len(seen) != 1:
+        raise ChangeValidationError("delete_all_data must be the only change in its batch")
+    return tuple(normalized)
+
+
+def canonical_batch_hash(changes: Sequence[ValidatedChange]) -> str:
+    """Hash a normalized batch with stable object-key ordering."""
+    encoded = json.dumps(
+        [change.as_json() for change in changes],
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()

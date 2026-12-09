@@ -1,0 +1,85 @@
+"""Synchronous Ring OAuth token-refresh client."""
+
+from __future__ import annotations
+
+import json
+from typing import cast
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+from pydantic import BaseModel, ConfigDict, PositiveInt, SecretStr, ValidationError
+
+from suresight_core.ring.settings import RingSettings
+
+
+class InvalidGrantError(Exception):
+    """Ring rejected a refresh token that is no longer valid."""
+
+
+class RingTokenRefreshError(Exception):
+    """Ring token refresh failed for a reason other than invalid_grant."""
+
+
+class RefreshedTokens(BaseModel):
+    """Validated access and rotating refresh tokens returned by Ring."""
+
+    model_config = ConfigDict(strict=True, extra="ignore")
+
+    access_token: SecretStr
+    refresh_token: SecretStr
+    expires_in: PositiveInt
+
+
+class RingTokenClient:
+    """Exchange an existing Ring refresh token for rotated OAuth credentials."""
+
+    def __init__(self, settings: RingSettings) -> None:
+        """Create a client using validated Ring settings."""
+        self._settings = settings
+
+    def refresh(self, refresh_token: str) -> RefreshedTokens:
+        """Refresh credentials without exposing tokens in logs or exception text."""
+        request_body = urlencode(
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": self._settings.oauth_client_id.get_secret_value(),
+            }
+        ).encode("ascii")
+        request = Request(
+            self._settings.token_endpoint_url,
+            data=request_body,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": f"{self._settings.app_name}/{self._settings.app_version}",
+                "Hardware_Id": str(self._settings.hardware_id),
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=self._settings.refresh_timeout_seconds) as response:
+                payload = json.loads(response.read())
+        except HTTPError as error:
+            if _is_invalid_grant(error):
+                raise InvalidGrantError("Ring rejected the refresh token") from error
+            raise RingTokenRefreshError(f"Ring token refresh returned HTTP {error.code}") from error
+        except (TimeoutError, URLError, OSError) as error:
+            raise RingTokenRefreshError("Ring token refresh request failed") from error
+
+        try:
+            return RefreshedTokens.model_validate(payload)
+        except ValidationError as error:
+            raise RingTokenRefreshError("Ring returned an invalid token response") from error
+
+
+def _is_invalid_grant(error: HTTPError) -> bool:
+    """Recognize the OAuth invalid_grant response without retaining its body."""
+    try:
+        payload: object = json.loads(error.read())
+    except (ValueError, OSError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    fields = cast(dict[str, object], payload)
+    return fields.get("error") == "invalid_grant"

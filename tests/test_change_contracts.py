@@ -1,0 +1,172 @@
+"""V1 change validation remains deterministic and fail-closed before writes."""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+
+from suresight_core.changes.contracts import (
+    ChangeValidationError,
+    allowed_change_types,
+    canonical_batch_hash,
+    validate_change_batch,
+)
+
+_SAMPLES: dict[str, dict[str, object]] = {
+    "invite_person_at_home": {"name": "Alex", "email": "alex@example.com"},
+    "invite_member": {"name": "Sam", "phone": "+15555550123"},
+    "update_member": {"member_id": "m-2"},
+    "remove_member": {"member_id": "m-2"},
+    "set_manager": {"member_id": "m-2", "is_manager": True},
+    "set_escalation_order": {"member_ids": [str(uuid4())]},
+    "set_daily_check_in": {"enabled": True},
+    "set_look_in_access": {"member_id": "m-2", "allowed": True},
+    "set_look_in_pause": {"paused": True},
+    "set_media_sharing": {"photos": True, "clips": False},
+    "set_away": {"until": None},
+    "set_camera_checks": {"device_id": "cam-1", "enabled": True},
+    "set_alert_preferences": {"member_id": "m-2", "channels": ["push"]},
+    "undo": {"change_id": "ch-1"},
+    "export_data": {},
+    "delete_all_data": {"confirm_phrase": "DELETE MY DATA"},
+    "set_watch": {
+        "device": "cam-1",
+        "question": "Is the garage open?",
+        "at": ["22:00"],
+        "notify": [str(uuid4())],
+        "until": "2027-01-01T00:00:00Z",
+    },
+    "set_nightly_sweep": {"enabled": True, "notify": [str(uuid4())]},
+    "set_storm_check": {"enabled": True, "notify": [str(uuid4())]},
+}
+
+
+def test_every_v1_change_type_has_a_strict_validated_contract() -> None:
+    """Each exposed type validates against its PDF parameter requirements."""
+    assert len(allowed_change_types("holder")) == 19
+    assert len(allowed_change_types("manager")) == 15
+    assert len(allowed_change_types("person_at_home")) == 6
+    assert len(allowed_change_types("circle_member")) == 3
+    assert set(_SAMPLES) == set(allowed_change_types("holder"))
+
+    for kind, params in _SAMPLES.items():
+        result = validate_change_batch("holder", [{"type": kind, "params": params}])
+        assert len(result) == 1
+        assert result[0].kind == kind
+
+
+def test_invite_family_home_is_rejected_before_persistence() -> None:
+    """The excluded Draft 3.8 multi-home type never enters a batch."""
+    for role in ("holder", "manager", "person_at_home", "circle_member"):
+        with pytest.raises(ChangeValidationError):
+            validate_change_batch(
+                role,
+                [{"type": "invite_family_home", "params": {"name": "Alex"}}],  # type: ignore[arg-type]
+            )
+
+
+def test_batch_defaults_hash_and_rejects_ambiguous_or_duplicate_actions() -> None:
+    """Default values are normalized before hashing and dangerous batches fail."""
+    normalized = validate_change_batch(
+        "holder",
+        [
+            {
+                "type": "set_daily_check_in",
+                "params": {"enabled": True, "time": "09:00"},
+            }
+        ],
+    )
+    assert normalized[0].params["days"] == [1, 2, 3, 4, 5, 6, 7]
+    assert normalized[0].params["channel"] == "tap_push"
+    assert normalized[0].params["wait_minutes"] == 30
+    assert canonical_batch_hash(normalized) == canonical_batch_hash(normalized)
+
+    with pytest.raises(ChangeValidationError):
+        validate_change_batch(
+            "holder",
+            [
+                {"type": "export_data", "params": {}},
+                {"type": "export_data", "params": {}},
+            ],
+        )
+    with pytest.raises(ChangeValidationError):
+        validate_change_batch(
+            "holder",
+            [
+                {"type": "delete_all_data", "params": {"confirm_phrase": "DELETE MY DATA"}},
+                {"type": "export_data", "params": {}},
+            ],
+        )
+    with pytest.raises(ChangeValidationError):
+        validate_change_batch(
+            "holder",
+            [{"type": "delete_all_data", "params": {"confirm_phrase": "DELETE"}}],
+        )
+
+
+def test_schedule_and_quiet_hours_inputs_use_confirmed_contract_shapes() -> None:
+    """Weekdays are ISO numbers and recurring local schedules are explicit."""
+    quiet_hours = {"start": "22:00", "end": "07:30"}
+    valid = validate_change_batch(
+        "holder",
+        [
+            {
+                "type": "set_alert_preferences",
+                "params": {
+                    "member_id": "m-1",
+                    "channels": ["push", "email"],
+                    "quiet_hours": quiet_hours,
+                },
+            },
+            {
+                "type": "set_watch",
+                "params": {
+                    "device": "cam-1",
+                    "question": "Is the garage open?",
+                    "every_minutes": 30,
+                    "notify": [str(uuid4())],
+                    "until": "2027-01-01T00:00:00Z",
+                },
+            },
+        ],
+    )
+    assert valid[0].params["quiet_hours"] == quiet_hours
+
+    with pytest.raises(ChangeValidationError):
+        validate_change_batch(
+            "holder",
+            [{"type": "set_daily_check_in", "params": {"enabled": True, "days": [0]}}],
+        )
+    with pytest.raises(ChangeValidationError):
+        validate_change_batch(
+            "holder",
+            [
+                {
+                    "type": "set_watch",
+                    "params": {
+                        "device": "cam-1",
+                        "question": "Is the garage open?",
+                        "at": ["22:00"],
+                        "every_minutes": 30,
+                        "notify": [str(uuid4())],
+                        "until": "2027-01-01T00:00:00Z",
+                    },
+                }
+            ],
+        )
+
+
+def test_singular_refs_require_the_documented_entity_prefix() -> None:
+    """Member, camera, and change references reject arbitrary non-empty text."""
+    invalid_references = (
+        {"type": "update_member", "params": {"member_id": "member-2"}},
+        {
+            "type": "set_camera_checks",
+            "params": {"device_id": "camera-1", "enabled": True},
+        },
+        {"type": "undo", "params": {"change_id": "change-1"}},
+    )
+    for change in invalid_references:
+        with pytest.raises(ChangeValidationError):
+            validate_change_batch("holder", [change])
