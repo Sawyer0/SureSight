@@ -20,6 +20,7 @@ from suresight_core.changes.change_audit import (
 from suresight_core.changes.change_values import require_utc
 from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.db.refs import allocate_short_ref
+from suresight_core.db.usage_counters import consume_daily_usage
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 from suresight_core.ring.crypto import TokenKeyring, encrypt_invitation_token
@@ -62,6 +63,20 @@ def create_invitation(
         raise ChangeApplicationError(
             "CONFIGURATION", "Invitation delivery requires the configured token keyring"
         )
+    home_row = connection.execute(
+        "SELECT timezone FROM app.homes WHERE id = %s",
+        (confirmation.home_id,),
+    ).fetchone()
+    if home_row is None or not isinstance(home_row[0], str):
+        raise ChangeApplicationError("NOT_FOUND", "The home does not exist")
+    consume_daily_usage(
+        connection,
+        confirmation.home_id,
+        confirmation.actor_member_id,
+        "invite_link",
+        now,
+        home_row[0],
+    )
     member_id = uuid4()
     member_short_ref = allocate_short_ref(connection, confirmation.home_id, "member")
     member_row = connection.execute(

@@ -252,8 +252,19 @@
                 "enum": [
                   "okay",
                   "help",
-                  "later"
+                  "later",
+                  "away"
                 ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "check_ins",
+                  "look_in"
+                ]
+              },
+              "accepted": {
+                "type": "boolean"
               },
               "outcome": {
                 "type": "string",
@@ -642,8 +653,19 @@
                 "enum": [
                   "okay",
                   "help",
-                  "later"
+                  "later",
+                  "away"
                 ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "check_ins",
+                  "look_in"
+                ]
+              },
+              "accepted": {
+                "type": "boolean"
               },
               "outcome": {
                 "type": "string",
@@ -1026,8 +1048,19 @@
                 "enum": [
                   "okay",
                   "help",
-                  "later"
+                  "later",
+                  "away"
                 ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "check_ins",
+                  "look_in"
+                ]
+              },
+              "accepted": {
+                "type": "boolean"
               },
               "outcome": {
                 "type": "string",
@@ -1378,8 +1411,19 @@
                 "enum": [
                   "okay",
                   "help",
-                  "later"
+                  "later",
+                  "away"
                 ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "check_ins",
+                  "look_in"
+                ]
+              },
+              "accepted": {
+                "type": "boolean"
               },
               "outcome": {
                 "type": "string",
@@ -1699,7 +1743,8 @@
               "action": {
                 "type": "string",
                 "enum": [
-                  "answer"
+                  "answer",
+                  "consent"
                 ]
               },
               "check_in": {
@@ -1710,8 +1755,19 @@
                 "enum": [
                   "okay",
                   "help",
-                  "later"
+                  "later",
+                  "away"
                 ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "check_ins",
+                  "look_in"
+                ]
+              },
+              "accepted": {
+                "type": "boolean"
               },
               "outcome": {
                 "type": "string",
@@ -1960,7 +2016,8 @@
               "action": {
                 "type": "string",
                 "enum": [
-                  "answer"
+                  "answer",
+                  "consent"
                 ]
               },
               "check_in": {
@@ -1971,8 +2028,19 @@
                 "enum": [
                   "okay",
                   "help",
-                  "later"
+                  "later",
+                  "away"
                 ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "check_ins",
+                  "look_in"
+                ]
+              },
+              "accepted": {
+                "type": "boolean"
               },
               "outcome": {
                 "type": "string",
@@ -2229,8 +2297,19 @@
                 "enum": [
                   "okay",
                   "help",
-                  "later"
+                  "later",
+                  "away"
                 ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "check_ins",
+                  "look_in"
+                ]
+              },
+              "accepted": {
+                "type": "boolean"
               },
               "outcome": {
                 "type": "string",
@@ -2526,8 +2605,19 @@
                 "enum": [
                   "okay",
                   "help",
-                  "later"
+                  "later",
+                  "away"
                 ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "check_ins",
+                  "look_in"
+                ]
+              },
+              "accepted": {
+                "type": "boolean"
               },
               "outcome": {
                 "type": "string",
@@ -2731,7 +2821,7 @@
         {
           "name": "message_send",
           "title": "Message Send",
-          "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: link_ring, relink_ring, accept_role, verify_channel, setup_nudge, trial_ending, payment_failed, ring_link_lapsed, weekly_report, camera_problem_fyi, change_applied.",
+          "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: accept_role, verify_channel, setup_nudge, trial_ending, payment_failed, ring_link_lapsed, weekly_report, camera_problem_fyi, change_applied.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -2741,8 +2831,6 @@
               "message": {
                 "type": "string",
                 "enum": [
-                  "link_ring",
-                  "relink_ring",
                   "accept_role",
                   "verify_channel",
                   "setup_nudge",
@@ -2788,7 +2876,6 @@
               "action": {
                 "type": "string",
                 "enum": [
-                  "start",
                   "escalate"
                 ]
               },
@@ -2800,8 +2887,19 @@
                 "enum": [
                   "okay",
                   "help",
-                  "later"
+                  "later",
+                  "away"
                 ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "check_ins",
+                  "look_in"
+                ]
+              },
+              "accepted": {
+                "type": "boolean"
               },
               "outcome": {
                 "type": "string",
@@ -2972,7 +3070,7 @@
         {
           "name": "message_send",
           "title": "Message Send",
-          "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: link_ring, relink_ring, accept_role, verify_channel, setup_nudge, trial_ending, payment_failed, ring_link_lapsed, weekly_report, camera_problem_fyi, change_applied.",
+          "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: accept_role, verify_channel, setup_nudge, trial_ending, payment_failed, ring_link_lapsed, weekly_report, camera_problem_fyi, change_applied.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -2982,8 +3080,6 @@
               "message": {
                 "type": "string",
                 "enum": [
-                  "link_ring",
-                  "relink_ring",
                   "accept_role",
                   "verify_channel",
                   "setup_nudge",
@@ -3029,7 +3125,6 @@
               "action": {
                 "type": "string",
                 "enum": [
-                  "start",
                   "escalate"
                 ]
               },
@@ -3041,8 +3136,19 @@
                 "enum": [
                   "okay",
                   "help",
-                  "later"
+                  "later",
+                  "away"
                 ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "check_ins",
+                  "look_in"
+                ]
+              },
+              "accepted": {
+                "type": "boolean"
               },
               "outcome": {
                 "type": "string",

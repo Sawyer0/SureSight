@@ -6,8 +6,6 @@ MESSAGE_TYPES_BY_ROLE: dict[SessionRole, tuple[str, ...]] = {
     "holder": ("link_ring", "relink_ring", "accept_role", "verify_channel", "setup_nudge"),
     "manager": ("accept_role", "verify_channel", "setup_nudge"),
     "system_agent": (
-        "link_ring",
-        "relink_ring",
         "accept_role",
         "verify_channel",
         "setup_nudge",
