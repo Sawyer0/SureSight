@@ -21,7 +21,8 @@ from services.worker.runner import (
 from services.worker.settings import Settings as WorkerSettings
 
 from database_settings import DatabaseSettings
-from suresight_core.checkins.actions import record_person_at_home_consent
+from suresight_core.checkins.consent import record_person_at_home_consent
+from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 
 
@@ -176,7 +177,85 @@ def test_prompt_wait_and_missed_escalation_jobs(
         ).fetchone() == ("check_in_missed", "open")
 
 
-def test_emergency_waves_follow_escalation_rank(
+def test_quiet_hours_deferred_check_in_is_rescheduled(
+    opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+) -> None:
+    home_id, _, _, _, resident_id = opted_in_home
+    now = datetime(2026, 12, 9, 4, tzinfo=UTC)
+    check_in_id = uuid4()
+    settings = _worker_settings(_dsn())
+    with connect(_dsn(), autocommit=True) as connection:
+        connection.execute(
+            """UPDATE app.members SET quiet_hours =
+               '{"start":"22:00","end":"07:00"}' WHERE id = %s""",
+            (resident_id,),
+        )
+        connection.execute(
+            """INSERT INTO app.check_ins (id, home_id, short_ref, kind, scheduled_for)
+               VALUES (%s, %s, %s, 'daily', %s)""",
+            (check_in_id, home_id, f"ci-{check_in_id}", now),
+        )
+        enqueue_worker_job(
+            connection,
+            kind="check_in_due",
+            home_id=home_id,
+            payload={"check_in_id": str(check_in_id)},
+            run_at=now,
+            idempotency_key=f"deferred-check-in:{check_in_id}",
+        )
+        assert process_one_job(settings, now, {}, WorkerMetrics())
+        retry = connection.execute(
+            """SELECT run_at, payload->>'delivery_retry' FROM app.worker_jobs
+               WHERE idempotency_key LIKE %s""",
+            (f"check-in-delivery-retry:{check_in_id}:%",),
+        ).fetchone()
+        assert retry == (datetime(2026, 12, 9, 12, tzinfo=UTC), "true")
+        assert connection.execute(
+            """SELECT run_at FROM app.worker_jobs
+               WHERE idempotency_key = %s""",
+            (f"check-in-missed:{check_in_id}",),
+        ).fetchone() == (datetime(2026, 12, 9, 12, 30, tzinfo=UTC),)
+        assert connection.execute(
+            "SELECT status FROM app.check_ins WHERE id = %s", (check_in_id,)
+        ).fetchone() == ("prompted",)
+        assert connection.execute(
+            """SELECT count(*) FROM app.deliveries
+               WHERE home_id = %s AND kind = 'check_in'""",
+            (home_id,),
+        ).fetchone() == (0,)
+
+
+def test_quiet_hours_deferred_ring_link_alert_is_rescheduled(
+    opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+) -> None:
+    home_id, _, _, holder_id, _ = opted_in_home
+    now = datetime(2026, 12, 9, 4, tzinfo=UTC)
+    request_id = new_ulid()
+    settings = _worker_settings(_dsn())
+    with connect(_dsn(), autocommit=True) as connection:
+        connection.execute(
+            """UPDATE app.members SET quiet_hours =
+               '{"start":"22:00","end":"07:00"}' WHERE id = %s""",
+            (holder_id,),
+        )
+        enqueue_worker_job(
+            connection,
+            kind="ring_link_lapsed",
+            home_id=home_id,
+            payload={},
+            request_id=request_id,
+            run_at=now,
+            idempotency_key=f"deferred-ring-link:{uuid4()}",
+        )
+        assert process_one_job(settings, now, {}, WorkerMetrics())
+        retry = connection.execute(
+            """SELECT run_at FROM app.worker_jobs WHERE idempotency_key LIKE %s""",
+            (f"ring-link-lapsed-delivery-retry:{request_id}:%",),
+        ).fetchone()
+        assert retry == (datetime(2026, 12, 9, 12, tzinfo=UTC),)
+
+
+def test_emergency_waves_allow_each_rank_its_configured_response_window(
     opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
 ) -> None:
     """The wave runner queues recipients in rank order and marks exhausted circles."""
@@ -219,11 +298,22 @@ def test_emergency_waves_follow_escalation_rank(
         assert connection.execute(
             "SELECT current_wave, status FROM app.emergencies WHERE id = %s", (emergency_id,)
         ).fetchone() == (2, "open")
-        assert process_one_job(settings, now, {}, WorkerMetrics())
+        next_wave = connection.execute(
+            """SELECT run_at FROM app.worker_jobs WHERE idempotency_key = %s""",
+            (f"emergency-wave:{emergency_id}:2",),
+        ).fetchone()
+        assert next_wave == (now + timedelta(minutes=30),)
+        assert not process_one_job(settings, now, {}, WorkerMetrics())
+        assert process_one_job(settings, now + timedelta(minutes=30), {}, WorkerMetrics())
         assert connection.execute(
             "SELECT current_wave, status FROM app.emergencies WHERE id = %s", (emergency_id,)
         ).fetchone() == (3, "open")
-    run_reconciler_once(settings, now + timedelta(minutes=1), {}, WorkerMetrics())
+    run_reconciler_once(settings, now + timedelta(minutes=31), {}, WorkerMetrics())
+    with connect(_dsn(), autocommit=True) as connection:
+        assert connection.execute(
+            "SELECT status FROM app.emergencies WHERE id = %s", (emergency_id,)
+        ).fetchone() == ("open",)
+    run_reconciler_once(settings, now + timedelta(minutes=60), {}, WorkerMetrics())
     with connect(_dsn(), autocommit=True) as connection:
         assert connection.execute(
             "SELECT status FROM app.emergencies WHERE id = %s", (emergency_id,)
