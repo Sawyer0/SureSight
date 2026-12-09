@@ -65,11 +65,18 @@ def claim_worker_job(
     connection: Connection[tuple[object, ...]],
     worker_id: str,
     now: datetime,
+    *,
+    kind: str | None = None,
+    job_id: int | None = None,
 ) -> WorkerJob | None:
-    """Claim the next due job or reclaim an expired lease with SKIP LOCKED."""
+    """Claim a due job or one selected by ID with lease fencing."""
     _require_utc(now, "now")
     if not worker_id:
         raise ValueError("worker_id is required for lease fencing")
+    if kind is not None and not kind:
+        raise ValueError("kind must be non-empty when supplied")
+    if job_id is not None and job_id < 1:
+        raise ValueError("job_id must be positive when supplied")
     with connection.transaction():
         connection.execute(
             """
@@ -77,8 +84,10 @@ def claim_worker_job(
             SET status = 'dead', locked_by = NULL, lease_until = NULL,
                 last_error = 'lease expired after max attempts', updated_at = %s
             WHERE status = 'running' AND lease_until <= %s AND attempts >= max_attempts
+              AND (%s::text IS NULL OR kind = %s)
+              AND (%s::bigint IS NULL OR id = %s)
             """,
-            (now, now),
+            (now, now, kind, kind, job_id, job_id),
         )
         row = connection.execute(
             """
@@ -87,6 +96,8 @@ def claim_worker_job(
                 FROM app.worker_jobs
                 WHERE run_at <= %s AND attempts < max_attempts
                   AND (status = 'queued' OR (status = 'running' AND lease_until <= %s))
+                  AND (%s::text IS NULL OR kind = %s)
+                  AND (%s::bigint IS NULL OR id = %s)
                 ORDER BY run_at, id
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
@@ -100,7 +111,7 @@ def claim_worker_job(
                       job.max_attempts, job.request_id, job.parent_job_id,
                       job.pending_children
             """,
-            (now, now, worker_id, now + _INITIAL_LEASE, now),
+            (now, now, kind, kind, job_id, job_id, worker_id, now + _INITIAL_LEASE, now),
         ).fetchone()
     if row is None:
         return None

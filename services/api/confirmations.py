@@ -15,6 +15,7 @@ from uuid import UUID
 from fastapi import FastAPI, HTTPException, Request
 from psycopg import Connection, connect
 from pydantic import BaseModel, ConfigDict
+from services.api.authentication import trusted_user_id
 from services.api.settings import Settings
 
 from suresight_core.changes.application import apply_confirmed_changes
@@ -93,7 +94,7 @@ def register_confirmation_routes(
         body: ConfirmationResponse,
         request: Request,
     ) -> dict[str, str]:
-        user_id = _trusted_user_id(request)
+        user_id = trusted_user_id(request)
         active_resume_client = resume_client
         with connect(
             settings.database_url,
@@ -141,18 +142,6 @@ def register_confirmation_routes(
                 ) from None
 
         return {"status": confirmation.status}
-
-
-def _trusted_user_id(request: Request) -> UUID:
-    value = getattr(request.state, "user_id", None)
-    try:
-        if isinstance(value, UUID):
-            return value
-        if isinstance(value, str):
-            return UUID(value)
-    except ValueError:
-        pass
-    raise HTTPException(status_code=401, detail="A verified user session is required")
 
 
 def _required_approver_member(

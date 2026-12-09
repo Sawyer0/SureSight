@@ -1,0 +1,689 @@
+"""Real-Postgres tests for Ring's unclaimed-token and account-link flow."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import threading
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Literal
+from unittest.mock import patch
+from urllib.parse import parse_qs
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import Request
+from fastapi.testclient import TestClient
+from psycopg import connect
+from pydantic import BaseModel, SecretStr
+from services.api.main import create_app
+from services.api.settings import Settings as ApiSettings
+from services.worker.confirmation_expiry import sweep_expired_confirmations
+from services.worker.settings import Settings as WorkerSettings
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
+
+from database_settings import DatabaseSettings
+from suresight_core.ring.crypto import TokenKeyring, encrypt_token
+from suresight_core.ring.integration_completion import (
+    process_ring_integration_completion,
+)
+from suresight_core.ring.oauth import expected_ring_nonce, ring_account_hash
+from suresight_core.ring.settings import RingSettings
+
+_ACCOUNT_ID = "ring-account-integration-test"
+_CAMERA_ID = "ring-camera-integration-test"
+_LOCATION_ID = "ring-location-integration-test"
+
+
+class LinkResponse(BaseModel):
+    """Typed response returned after Ring linking completes."""
+
+    status: Literal["active"]
+    link_id: str
+    camera_ids: list[str]
+    integration_status: Literal["completed", "pending"]
+
+
+class RingServerState:
+    """Keep synthetic Ring responses and observed integration methods."""
+
+    def __init__(self) -> None:
+        self.integration_methods: list[str] = []
+        self.device_inventory_requests = 0
+        self.expired_code = False
+        self.user_error_status: int | None = None
+        self.fail_camera_configuration = False
+        self.integration_persistence_checks: list[bool] = []
+        self.patch_failures_remaining = 0
+        self.link_persisted: Callable[[], bool] | None = None
+        self.lock = threading.Lock()
+
+    def post(self, path: str, body: bytes) -> tuple[int, object]:
+        """Return a scripted response for one OAuth or app-integration POST."""
+        if path == "/oauth/token":
+            form = parse_qs(body.decode("ascii"))
+            if self.expired_code or form.get("code") == ["expired-code"]:
+                return 400, {"error": "invalid_grant"}
+            return 200, {
+                "access_token": "synthetic-access-token",
+                "refresh_token": "synthetic-refresh-token",
+                "expires_in": 3600,
+            }
+        if path == "/v1/accounts/me/app-integrations":
+            with self.lock:
+                self.integration_methods.append("POST")
+                if self.link_persisted is not None:
+                    self.integration_persistence_checks.append(self.link_persisted())
+            return 200, {"data": {"type": "app-integrations", "id": "integration"}}
+        return 404, {"error": "not_found"}
+
+    def get(self, path: str) -> tuple[int, object]:
+        """Return a scripted JSON:API response for one account or camera path."""
+        if path == "/v1/users/me":
+            if self.user_error_status is not None:
+                return self.user_error_status, {"error": "Ring account unavailable"}
+            return 200, {"data": {"type": "users", "id": _ACCOUNT_ID}}
+        if path == "/v1/devices":
+            self.device_inventory_requests += 1
+            return 200, {
+                "data": [
+                    {
+                        "type": "devices",
+                        "id": _CAMERA_ID,
+                        "attributes": {"name": "Entry camera"},
+                        "relationships": {
+                            "location": {"data": {"type": "locations", "id": _LOCATION_ID}}
+                        },
+                    }
+                ]
+            }
+        if path == f"/v1/devices/{_CAMERA_ID}/status":
+            return 200, {
+                "data": {
+                    "type": "device-status",
+                    "attributes": {"online": True, "power_source": "wired"},
+                }
+            }
+        if path == f"/v1/devices/{_CAMERA_ID}/configurations":
+            if self.fail_camera_configuration:
+                return 200, {"data": {"type": "device-configurations", "attributes": []}}
+            return 200, {
+                "data": {
+                    "type": "device-configurations",
+                    "attributes": {"e2e_encryption": {"enabled": False}},
+                }
+            }
+        return 404, {"error": "not_found"}
+
+
+@pytest.fixture
+def ring_server() -> Iterator[tuple[str, str, RingServerState]]:
+    """Run OAuth and partner API mock endpoints on a loopback server."""
+    state = RingServerState()
+
+    class RingHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            size = int(self.headers.get("Content-Length", "0"))
+            status, payload = state.post(self.path, self.rfile.read(size))
+            self._send(status, payload)
+
+        def do_PATCH(self) -> None:
+            with state.lock:
+                state.integration_methods.append("PATCH")
+                if state.link_persisted is not None:
+                    state.integration_persistence_checks.append(state.link_persisted())
+                should_fail = state.patch_failures_remaining > 0
+                if should_fail:
+                    state.patch_failures_remaining -= 1
+            status = 503 if should_fail else 200
+            self._send(
+                status,
+                {"error": "temporary failure"}
+                if should_fail
+                else {"data": {"type": "app-integrations", "id": "integration"}},
+            )
+
+        def do_GET(self) -> None:
+            status, payload = state.get(self.path)
+            self._send(status, payload)
+
+        def _send(self, status: int, payload: object) -> None:
+            encoded = json.dumps(payload).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Suppress request details from stdlib logging."""
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RingHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    yield base_url, f"{base_url}/oauth/token", state
+    server.shutdown()
+    thread.join()
+    server.server_close()
+
+
+@pytest.fixture
+def ring_identity() -> Iterator[tuple[UUID, UUID, UUID]]:
+    """Create a holder and home for the authenticated Ring link request."""
+    database_url = DatabaseSettings.load().database_url
+    user_id, home_id = uuid4(), uuid4()
+    with connect(database_url) as connection:
+        connection.execute(
+            "INSERT INTO app.users (id, email, display_name) VALUES (%s, %s, %s)",
+            (user_id, f"ring-{user_id}@example.invalid", "Ring integration holder"),
+        )
+        connection.execute(
+            "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
+            (home_id, user_id, "Ring integration home"),
+        )
+    yield user_id, home_id, uuid4()
+    with connect(database_url) as connection:
+        connection.execute(
+            "DELETE FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s", (_ACCOUNT_ID,)
+        )
+        connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
+        connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
+
+
+def _test_settings(token_endpoint: str, api_base_url: str) -> RingSettings:
+    """Build Ring configuration with synthetic credentials and loopback URLs."""
+    return RingSettings(
+        oauth_client_id=SecretStr("synthetic-client-id"),
+        oauth_client_secret=SecretStr("synthetic-client-secret"),
+        appstore_hmac_key=SecretStr("synthetic-ring-hmac-key-material-32-bytes"),
+        webhook_signing_key=SecretStr("synthetic-ring-webhook-signing-key-32-bytes"),
+        app_name="SureSight-Test",
+        app_version="0.1.0",
+        hardware_id=uuid4(),
+        token_encryption_keys={1: SecretStr(base64.b64encode(b"k" * 32).decode("ascii"))},
+        current_key_version=1,
+        token_endpoint_url=token_endpoint,
+        api_base_url=api_base_url,
+    )
+
+
+def _api_client(
+    database_url: str,
+    ring_settings: RingSettings,
+    user_id: UUID,
+) -> TestClient:
+    """Create an app with only the test's verified session identity injected."""
+    app = create_app(
+        ApiSettings(database_url=database_url, app_alembic_head="008_ring_integration_completion"),
+        ring_settings=ring_settings,
+    )
+
+    @app.middleware("http")
+    async def verified_test_session(
+        request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        request.state.user_id = user_id
+        return await call_next(request)
+
+    return TestClient(app)
+
+
+def _exchange(client: TestClient, code: str = "valid-code") -> None:
+    """Submit Ring's form-encoded authorization code to the direct API route."""
+    response = client.post("/ring/token-exchange", data={"code": code})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"status": "received"}
+
+
+def _claim_link(
+    client: TestClient, settings: RingSettings, home_id: UUID
+) -> tuple[int, str, object]:
+    """Submit one fresh signed Ring nonce for an explicitly mapped camera."""
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    nonce = expected_ring_nonce(now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value())
+    response = client.post(
+        "/link",
+        json={
+            "time": now_ms,
+            "nonce": nonce,
+            "home_id": str(home_id),
+            "camera_device_ids": [_CAMERA_ID],
+        },
+    )
+    return response.status_code, response.text, response.json()
+
+
+def _link_and_camera_are_persisted(database_url: str, home_id: UUID) -> bool:
+    """Check both local records before the mocked Ring integration is completed."""
+    with connect(database_url) as connection:
+        link = connection.execute(
+            "SELECT status FROM app.ring_links WHERE home_id = %s", (home_id,)
+        ).fetchone()
+        camera = connection.execute(
+            "SELECT 1 FROM app.devices WHERE home_id = %s", (home_id,)
+        ).fetchone()
+    return link == ("active",) and camera is not None
+
+
+def test_ring_token_exchange_and_authenticated_link_complete_integration(
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """Stage encrypted credentials, verify nonce, complete integration, and sync camera."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(token_endpoint, api_base_url)
+    state.link_persisted = lambda: _link_and_camera_are_persisted(database_url, home_id)
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        response_status, response_text, response_body = _claim_link(client, settings, home_id)
+
+    assert response_status == 200, response_text
+    result = LinkResponse.model_validate(response_body)
+    assert result.status == "active"
+    assert result.camera_ids
+    assert result.integration_status == "completed"
+    assert state.integration_methods == ["POST", "PATCH"]
+    assert state.integration_persistence_checks == [False, True]
+    assert state.device_inventory_requests == 1
+    with connect(database_url) as connection:
+        staged = connection.execute(
+            """
+            SELECT account_id_hash, claimed_at FROM app.unclaimed_ring_tokens
+            WHERE ring_account_id = %s
+            """,
+            (_ACCOUNT_ID,),
+        ).fetchone()
+        link = connection.execute(
+            """
+            SELECT ring_account_id, ring_location_id, status FROM app.ring_links
+            WHERE home_id = %s
+            """,
+            (home_id,),
+        ).fetchone()
+        camera = connection.execute(
+            "SELECT ring_device_id, power_source FROM app.devices WHERE home_id = %s",
+            (home_id,),
+        ).fetchone()
+    assert staged is not None
+    assert staged[0] == ring_account_hash(_ACCOUNT_ID)
+    assert staged[1] is not None
+    assert link == (_ACCOUNT_ID, _LOCATION_ID, "active")
+    assert camera == (_CAMERA_ID, "wired")
+
+
+def test_ring_integration_completion_retries_after_post_link_patch_failure(
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """A failed completion PATCH remains durable and succeeds on worker retry."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(token_endpoint, api_base_url)
+    state.link_persisted = lambda: _link_and_camera_are_persisted(database_url, home_id)
+    state.patch_failures_remaining = 3
+
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        response_status, response_text, response_body = _claim_link(client, settings, home_id)
+
+    assert response_status == 200, response_text
+    result = LinkResponse.model_validate(response_body)
+    assert result.integration_status == "pending"
+    assert state.integration_methods == ["POST", "PATCH", "PATCH", "PATCH"]
+    assert state.integration_persistence_checks == [False, True, True, True]
+    with connect(database_url) as connection:
+        row = connection.execute(
+            """
+            SELECT id, status, attempts, run_at FROM app.worker_jobs
+            WHERE kind = 'ring_integration_completion'
+              AND home_id = %s
+            ORDER BY id DESC LIMIT 1
+            """,
+            (home_id,),
+        ).fetchone()
+    assert row is not None
+    job_id, job_status, attempts, retry_at = row
+    assert job_status == "queued"
+    assert attempts == 1
+
+    retry_status = process_ring_integration_completion(
+        database_url,
+        settings,
+        "ring-recovery-test",
+        retry_at + timedelta(seconds=1),
+        job_id=job_id,
+    )
+    assert retry_status == "completed"
+    assert state.integration_methods == ["POST", "PATCH", "PATCH", "PATCH", "PATCH"]
+    with connect(database_url) as connection:
+        completed = connection.execute(
+            "SELECT status FROM app.worker_jobs WHERE id = %s", (job_id,)
+        ).fetchone()
+    assert completed == ("completed",)
+
+
+@pytest.mark.parametrize("existing_status", ["broken", "unlinked"])
+def test_ring_link_reactivates_existing_inactive_home_link(
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    existing_status: str,
+) -> None:
+    """Broken and unlinked home rows retain their stable link IDs when relinked."""
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    prior_link_id = uuid4()
+    with connect(database_url) as connection:
+        connection.execute(
+            """
+            INSERT INTO app.ring_links (
+                id, home_id, ring_account_id, ring_location_id, status
+            ) VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                prior_link_id,
+                home_id,
+                f"previous-account-{prior_link_id}",
+                f"previous-location-{prior_link_id}",
+                existing_status,
+            ),
+        )
+    settings = _test_settings(token_endpoint, api_base_url)
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        response_status, response_text, response_body = _claim_link(client, settings, home_id)
+
+    assert response_status == 200, response_text
+    assert LinkResponse.model_validate(response_body).link_id == str(prior_link_id)
+    with connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT status, ring_account_id, ring_location_id FROM app.ring_links WHERE id = %s",
+            (prior_link_id,),
+        ).fetchone()
+    assert row == ("active", _ACCOUNT_ID, _LOCATION_ID)
+
+
+def test_ring_location_owned_by_another_home_returns_conflict(
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """A Ring location assigned to another home yields a conflict without claiming."""
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    other_home_id = uuid4()
+    other_link_id = uuid4()
+    with connect(database_url) as connection:
+        connection.execute(
+            "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
+            (other_home_id, user_id, "Other Ring location home"),
+        )
+        connection.execute(
+            """
+            INSERT INTO app.ring_links (
+                id, home_id, ring_account_id, ring_location_id, status
+            ) VALUES (%s, %s, %s, %s, 'active')
+            """,
+            (other_link_id, other_home_id, f"other-{other_link_id}", _LOCATION_ID),
+        )
+    settings = _test_settings(token_endpoint, api_base_url)
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        response_status, _, _ = _claim_link(client, settings, home_id)
+
+    assert response_status == 409
+    with connect(database_url) as connection:
+        claim = connection.execute(
+            "SELECT claimed_at FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
+            (_ACCOUNT_ID,),
+        ).fetchone()
+        home_link = connection.execute(
+            "SELECT 1 FROM app.ring_links WHERE home_id = %s", (home_id,)
+        ).fetchone()
+        connection.execute("DELETE FROM app.homes WHERE id = %s", (other_home_id,))
+    assert claim == (None,)
+    assert home_link is None
+
+
+def test_ring_camera_sync_failure_rolls_back_and_same_nonce_can_retry(
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """A failed initial sync rolls back local state and leaves the nonce retryable."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(token_endpoint, api_base_url)
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        state.fail_camera_configuration = True
+        failed = client.post(
+            "/link",
+            json={
+                "time": now_ms,
+                "nonce": nonce,
+                "home_id": str(home_id),
+                "camera_device_ids": [_CAMERA_ID],
+            },
+        )
+        with connect(database_url) as connection:
+            failed_claim = connection.execute(
+                "SELECT claimed_at FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
+                (_ACCOUNT_ID,),
+            ).fetchone()
+            failed_link = connection.execute(
+                "SELECT 1 FROM app.ring_links WHERE home_id = %s", (home_id,)
+            ).fetchone()
+            failed_devices = connection.execute(
+                "SELECT count(*) FROM app.devices WHERE home_id = %s", (home_id,)
+            ).fetchone()
+        state.fail_camera_configuration = False
+        retried = client.post(
+            "/link",
+            json={
+                "time": now_ms,
+                "nonce": nonce,
+                "home_id": str(home_id),
+                "camera_device_ids": [_CAMERA_ID],
+            },
+        )
+
+    assert failed.status_code == 502
+    assert failed_claim == (None,)
+    assert failed_link is None
+    assert failed_devices == (0,)
+    assert retried.status_code == 200, retried.text
+    with connect(database_url) as connection:
+        staged = connection.execute(
+            "SELECT claimed_at FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
+            (_ACCOUNT_ID,),
+        ).fetchone()
+        link = connection.execute(
+            "SELECT status FROM app.ring_links WHERE home_id = %s", (home_id,)
+        ).fetchone()
+        device_count = connection.execute(
+            "SELECT count(*) FROM app.devices WHERE home_id = %s", (home_id,)
+        ).fetchone()
+    assert staged is not None and staged[0] is not None
+    assert link == ("active",)
+    assert device_count == (1,)
+
+
+def test_ring_database_sync_failure_rolls_back_claim_and_link_then_retries(
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """A database sync error rolls back every local link write before retry."""
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(token_endpoint, api_base_url)
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        request_body = {
+            "time": now_ms,
+            "nonce": nonce,
+            "home_id": str(home_id),
+            "camera_device_ids": [_CAMERA_ID],
+        }
+        with patch(
+            "suresight_core.ring.link_claims.sync_devices",
+            side_effect=RuntimeError("synthetic database camera sync failure"),
+        ):
+            failed = client.post("/link", json=request_body)
+        assert failed.status_code == 502
+        with connect(database_url) as connection:
+            staged = connection.execute(
+                "SELECT claimed_at FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
+                (_ACCOUNT_ID,),
+            ).fetchone()
+            link = connection.execute(
+                "SELECT 1 FROM app.ring_links WHERE home_id = %s", (home_id,)
+            ).fetchone()
+            devices = connection.execute(
+                "SELECT count(*) FROM app.devices WHERE home_id = %s", (home_id,)
+            ).fetchone()
+        retried = client.post("/link", json=request_body)
+
+    assert staged == (None,)
+    assert link is None
+    assert devices == (0,)
+    assert retried.status_code == 200, retried.text
+
+
+def test_ring_account_verification_error_returns_gateway_status(
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """SureSight errors from Ring account lookup become explicit gateway errors."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(token_endpoint, api_base_url)
+    state.user_error_status = 401
+
+    with _api_client(database_url, settings, user_id) as client:
+        response = client.post("/ring/token-exchange", data={"code": "valid-code"})
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Ring account could not be verified"
+
+
+def test_ring_nonce_mismatch_does_not_claim_token_or_complete_integration(
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """Reject an incorrect nonce in constant-time matcher before Ring integration calls."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(token_endpoint, api_base_url)
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        time_ms = int(datetime.now(UTC).timestamp() * 1000)
+        response = client.post(
+            "/link",
+            json={
+                "time": time_ms,
+                "nonce": "A" * 43,
+                "home_id": str(home_id),
+                "camera_device_ids": [_CAMERA_ID],
+            },
+        )
+
+    assert response.status_code == 400
+    assert state.integration_methods == []
+    with connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT claimed_at FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
+            (_ACCOUNT_ID,),
+        ).fetchone()
+    assert row == (None,)
+
+
+def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """The worker's durable periodic sweep removes an expired unclaimed token."""
+    database_url = DatabaseSettings.load().database_url
+    _, _, token_id = ring_identity
+    keyring = TokenKeyring(current_version=1, keys={1: b"e" * 32})
+    _, access_envelope = encrypt_token(keyring, token_id, "access", "expired-access")
+    _, refresh_envelope = encrypt_token(keyring, token_id, "refresh", "expired-refresh")
+    now = datetime.now(UTC)
+    with connect(database_url) as connection:
+        connection.execute(
+            """
+            INSERT INTO app.unclaimed_ring_tokens (
+                id, account_id_hash, ring_account_id, access_token_enc, refresh_token_enc,
+                key_version, access_expires_at, expires_at, created_at
+            ) VALUES (%s, %s, %s, %s, %s, 1, %s, %s, %s)
+            """,
+            (
+                token_id,
+                hashlib.sha256(f"expired-{token_id}".encode()).hexdigest(),
+                f"expired-account-{token_id}",
+                access_envelope,
+                refresh_envelope,
+                now,
+                now - timedelta(seconds=1),
+                now - timedelta(minutes=16),
+            ),
+        )
+    worker_settings = WorkerSettings(
+        database_url=database_url,
+        app_alembic_head="008_ring_integration_completion",
+        agent_internal_url="http://agent.invalid",
+        agent_internal_token=SecretStr("synthetic-agent-token-for-tests"),
+    )
+
+    deleted = sweep_expired_confirmations(
+        worker_settings,
+        now,
+        resume=lambda _settings, _confirmation: None,
+    )
+
+    assert deleted == 0
+    with connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT 1 FROM app.unclaimed_ring_tokens WHERE id = %s", (token_id,)
+        ).fetchone()
+    assert row is None
+
+
+def test_expired_authorization_code_is_rejected_without_staging_tokens(
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """Reject Ring's expired one-use authorization code and leave no token row."""
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(token_endpoint, api_base_url)
+    with _api_client(database_url, settings, user_id) as client:
+        response = client.post("/ring/token-exchange", data={"code": "expired-code"})
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Ring authorization code expired"
+    with connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT 1 FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
+            (_ACCOUNT_ID,),
+        ).fetchone()
+    assert row is None

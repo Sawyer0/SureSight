@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import cast
 from uuid import UUID
 
 
@@ -13,7 +15,7 @@ class WorkerJob:
     id: int
     home_id: UUID | None
     kind: str
-    payload: object
+    payload: Mapping[str, object]
     attempts: int
     max_attempts: int
     request_id: str
@@ -23,11 +25,13 @@ class WorkerJob:
 
 def worker_job_from_row(row: tuple[object, ...]) -> WorkerJob:
     """Validate one selected row and construct its domain record."""
+    if not isinstance(row[3], dict):
+        raise RuntimeError("Postgres returned an invalid worker job payload")
     return WorkerJob(
         id=_required_int(row[0], "id"),
         home_id=_optional_uuid(row[1], "home_id"),
         kind=_required_str(row[2], "kind"),
-        payload=row[3],
+        payload=cast(dict[str, object], row[3]),
         attempts=_required_int(row[4], "attempts"),
         max_attempts=_required_int(row[5], "max_attempts"),
         request_id=_required_str(row[6], "request_id"),

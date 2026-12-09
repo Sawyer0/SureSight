@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -17,6 +19,8 @@ class Settings(BaseSettings):
     health_port: int = 8080
     confirmation_expiry_interval_seconds: float = Field(default=60.0, gt=0)
     confirmation_expiry_batch_size: int = Field(default=100, gt=0)
+    ring_webhook_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    worker_id: str = Field(default_factory=lambda: f"worker-{uuid4()}")
     agent_internal_url: str = Field(
         validation_alias=AliasChoices("AGENT_INTERNAL_URL", "SURESIGHT_WORKER_AGENT_INTERNAL_URL")
     )

@@ -16,6 +16,7 @@ from services.worker.settings import Settings
 
 from suresight_core.changes.confirmation_expiry import expire_pending_confirmations
 from suresight_core.changes.confirmation_types import PendingConfirmation
+from suresight_core.ring.oauth import delete_expired_unclaimed_ring_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,15 @@ def sweep_expired_confirmations(
             connection,
             now,
             limit=settings.confirmation_expiry_batch_size,
+        )
+        deleted_ring_tokens = delete_expired_unclaimed_ring_tokens(connection, now)
+    if deleted_ring_tokens:
+        logger.info(
+            "worker_unclaimed_ring_tokens_expired",
+            extra={
+                "event": "worker_unclaimed_ring_tokens_expired",
+                "count": deleted_ring_tokens,
+            },
         )
     for confirmation in expired:
         try:

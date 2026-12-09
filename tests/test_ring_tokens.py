@@ -144,6 +144,9 @@ def _settings(endpoint: str, keyring: TokenKeyring) -> RingSettings:
     """Create valid Ring settings whose token endpoint is the local test server."""
     return RingSettings(
         oauth_client_id=SecretStr("test-client"),
+        oauth_client_secret=SecretStr("test-secret"),
+        appstore_hmac_key=SecretStr("h" * 32),
+        webhook_signing_key=SecretStr("w" * 32),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),
