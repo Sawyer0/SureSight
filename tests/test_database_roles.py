@@ -7,8 +7,10 @@ from uuid import uuid4
 
 import pytest
 from psycopg import connect, sql
+from psycopg.conninfo import make_conninfo
 from psycopg.errors import InsufficientPrivilege
 from psycopg_pool import ConnectionPool
+from services.mcp.database import ToolDatabasePools
 
 from database_settings import DatabaseSettings
 from suresight_core.db.pools import create_migration_pool, create_runtime_pool
@@ -135,3 +137,28 @@ def test_database_pool_uses_pooler_safe_connection_options(
             assert connection.execute("SELECT 1").fetchone() == (1,)
     finally:
         pool.close()
+
+
+def test_mcp_tool_pool_router_uses_readonly_and_readwrite_roles() -> None:
+    """The fixed MCP tool mapping connects with the least-privilege DB roles."""
+    base_dsn = DatabaseSettings.load().database_url
+    pools = ToolDatabasePools(
+        make_conninfo(base_dsn, user="suresight_ro"),
+        make_conninfo(base_dsn, user="suresight_rw"),
+    )
+    try:
+        with pools.for_tool("home_read").connection() as connection:
+            assert connection.execute("SELECT current_user").fetchone() == ("suresight_ro",)
+            with pytest.raises(InsufficientPrivilege):
+                connection.execute(
+                    "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
+                    (uuid4(), "MCP pool role probe"),
+                )
+
+        with pools.for_tool("change").connection() as connection:
+            assert connection.execute("SELECT current_user").fetchone() == ("suresight_rw",)
+
+        with pytest.raises(ValueError, match="No database role is configured"):
+            pools.for_tool("unknown_tool")
+    finally:
+        pools.close()

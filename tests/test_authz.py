@@ -369,6 +369,7 @@ def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
     """The MCP service app mounts its Streamable HTTP transport at /mcp."""
     settings = Settings(
         database_url=DatabaseSettings.load().database_url,
+        write_database_url=DatabaseSettings.load().database_url,
         app_alembic_head="001_stage1_core",
         session_signing_key=SecretStr(_SIGNING_KEY.decode("utf-8")),
     )
@@ -387,6 +388,18 @@ def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
             json=_rpc_list_tools(),
         )
         assert listed.status_code == 200
+        listed_body = cast(dict[str, object], listed.json())
+        listed_result = cast(dict[str, object], listed_body["result"])
+        listed_tools = cast(list[dict[str, object]], listed_result["tools"])
+        assert [tool["name"] for tool in listed_tools] == [
+            "home_read",
+            "media_get",
+            "change",
+            "message_send",
+            "check_in_act",
+            "emergency_act",
+            "camera_check",
+        ]
         response = client.post(
             "/mcp/",
             headers=_rpc_headers(None, session_id),

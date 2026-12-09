@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SURESIGHT_MCP_")
 
     database_url: str = Field()
+    write_database_url: str = Field()
     app_alembic_head: str = Field()
     session_signing_key: SecretStr
     token_issuer: str = "suresight-host"

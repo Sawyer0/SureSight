@@ -36,3 +36,27 @@ def create_migration_pool(
     if not direct_dsn:
         raise ValueError("DATABASE_URL_DIRECT is required for migration connections")
     return create_runtime_pool(direct_dsn, min_size=min_size, max_size=max_size)
+
+
+def create_read_pool(
+    readonly_dsn: str,
+    *,
+    min_size: int = 1,
+    max_size: int = 10,
+) -> ConnectionPool:
+    """Create a runtime pool from the explicitly configured read-only role DSN."""
+    if not readonly_dsn:
+        raise ValueError("A read-only PostgreSQL DSN is required")
+    return create_runtime_pool(readonly_dsn, min_size=min_size, max_size=max_size)
+
+
+def create_write_pool(
+    readwrite_dsn: str,
+    *,
+    min_size: int = 1,
+    max_size: int = 10,
+) -> ConnectionPool:
+    """Create a runtime pool from the explicitly configured read-write role DSN."""
+    if not readwrite_dsn:
+        raise ValueError("A read-write PostgreSQL DSN is required")
+    return create_runtime_pool(readwrite_dsn, min_size=min_size, max_size=max_size)

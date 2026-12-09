@@ -1,11 +1,16 @@
 """FastAPI health application for the private FastMCP service listener."""
 
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
+from typing import Any, cast
+
 from fastapi import FastAPI, Request
 from fastmcp import FastMCP
 from services.mcp.authentication import (
     SessionAuthMiddleware,
     verify_authorization_header,
 )
+from services.mcp.database import ToolDatabasePools
 from services.mcp.settings import Settings
 from services.mcp.status import register_status_routes
 from starlette.middleware.base import RequestResponseEndpoint
@@ -17,23 +22,39 @@ from suresight_core.authz.session_tokens import SessionTokenError
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create the private MCP process health application."""
     configured = settings or Settings.load()
+    database_pools = ToolDatabasePools(
+        readonly_dsn=configured.database_url,
+        readwrite_dsn=configured.write_database_url,
+    )
+    session_middleware = SessionAuthMiddleware(
+        database_url=configured.database_url,
+        signing_key=configured.session_signing_key.get_secret_value().encode("utf-8"),
+        issuer=configured.token_issuer,
+        audience=configured.token_audience,
+        database_pools=database_pools,
+    )
     mcp_server = FastMCP(
         "SureSight",
-        middleware=[
-            SessionAuthMiddleware(
-                database_url=configured.database_url,
-                signing_key=configured.session_signing_key.get_secret_value().encode("utf-8"),
-                issuer=configured.token_issuer,
-                audience=configured.token_audience,
-            )
-        ],
+        middleware=[session_middleware],
     )
     mcp_http_app = mcp_server.http_app(
         path="/",
         transport="streamable-http",
         json_response=True,
     )
-    app = FastAPI(title="SureSight MCP", lifespan=mcp_http_app.lifespan)
+
+    @asynccontextmanager
+    async def lifespan(
+        application: FastAPI,
+    ) -> AsyncGenerator[Mapping[str, Any], None]:
+        """Run FastMCP's lifespan and close the application role pools."""
+        try:
+            async with mcp_http_app.lifespan(application) as state:
+                yield cast(Mapping[str, Any], state)
+        finally:
+            database_pools.close()
+
+    app = FastAPI(title="SureSight MCP", lifespan=lifespan)
     register_status_routes(app, configured)
     app.mount("/mcp", mcp_http_app)
 
@@ -59,4 +80,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return await call_next(request)
 
     app.state.mcp_server = mcp_server
+    app.state.database_pools = database_pools
+    app.state.session_middleware = session_middleware
     return app

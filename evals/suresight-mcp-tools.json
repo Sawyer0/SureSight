@@ -1,0 +1,3097 @@
+{
+  "draft": "3.8",
+  "profiles": {
+    "holder|false": {
+      "role": "holder",
+      "can_look_in": false,
+      "tools": [
+        {
+          "name": "home_read",
+          "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "changes",
+                  "circle",
+                  "events",
+                  "overview",
+                  "settings",
+                  "setup"
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "default": 10
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "default": "brief"
+              }
+            },
+            "required": [
+              "home_id",
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "media_get",
+          "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "snapshot"
+                ]
+              },
+              "device": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60,
+                "default": 20
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "kind",
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_manager, set_escalation_order, set_daily_check_in, set_look_in_access, set_look_in_pause, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, invite_family_home, undo, export_data, delete_all_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "invite_person_at_home",
+                        "invite_member",
+                        "update_member",
+                        "remove_member",
+                        "set_manager",
+                        "set_escalation_order",
+                        "set_daily_check_in",
+                        "set_look_in_access",
+                        "set_look_in_pause",
+                        "set_media_sharing",
+                        "set_away",
+                        "set_camera_checks",
+                        "set_alert_preferences",
+                        "invite_family_home",
+                        "undo",
+                        "export_data",
+                        "delete_all_data",
+                        "set_watch",
+                        "set_nightly_sweep",
+                        "set_storm_check"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "message_send",
+          "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: link_ring, relink_ring, accept_role, verify_channel, setup_nudge.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "enum": [
+                  "link_ring",
+                  "relink_ring",
+                  "accept_role",
+                  "verify_channel",
+                  "setup_nudge"
+                ]
+              },
+              "vars": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "to",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "check_in_act",
+          "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close",
+                  "start"
+                ]
+              },
+              "check_in": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "okay",
+                  "help",
+                  "later"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "emergency_act",
+          "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close"
+                ]
+              },
+              "emergency": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "check_in_missed",
+                  "check_in_help",
+                  "camera_dark_no_answer"
+                ]
+              },
+              "related": {
+                "type": "string"
+              },
+              "attach": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "before_after",
+                  "latest_clip"
+                ],
+                "default": "none"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "camera_check",
+          "description": "Look through a live camera and answer only what is visible, never who a person is.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string",
+                "description": "Camera short ref such as cam-1, or all."
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        }
+      ]
+    },
+    "holder|true": {
+      "role": "holder",
+      "can_look_in": true,
+      "tools": [
+        {
+          "name": "home_read",
+          "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "changes",
+                  "circle",
+                  "events",
+                  "overview",
+                  "settings",
+                  "setup"
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "default": 10
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "default": "brief"
+              }
+            },
+            "required": [
+              "home_id",
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "media_get",
+          "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "snapshot"
+                ]
+              },
+              "device": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60,
+                "default": 20
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "kind",
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_manager, set_escalation_order, set_daily_check_in, set_look_in_access, set_look_in_pause, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, invite_family_home, undo, export_data, delete_all_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "invite_person_at_home",
+                        "invite_member",
+                        "update_member",
+                        "remove_member",
+                        "set_manager",
+                        "set_escalation_order",
+                        "set_daily_check_in",
+                        "set_look_in_access",
+                        "set_look_in_pause",
+                        "set_media_sharing",
+                        "set_away",
+                        "set_camera_checks",
+                        "set_alert_preferences",
+                        "invite_family_home",
+                        "undo",
+                        "export_data",
+                        "delete_all_data",
+                        "set_watch",
+                        "set_nightly_sweep",
+                        "set_storm_check"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "message_send",
+          "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: link_ring, relink_ring, accept_role, verify_channel, setup_nudge.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "enum": [
+                  "link_ring",
+                  "relink_ring",
+                  "accept_role",
+                  "verify_channel",
+                  "setup_nudge"
+                ]
+              },
+              "vars": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "to",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "check_in_act",
+          "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close",
+                  "start"
+                ]
+              },
+              "check_in": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "okay",
+                  "help",
+                  "later"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "emergency_act",
+          "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close"
+                ]
+              },
+              "emergency": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "check_in_missed",
+                  "check_in_help",
+                  "camera_dark_no_answer"
+                ]
+              },
+              "related": {
+                "type": "string"
+              },
+              "attach": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "before_after",
+                  "latest_clip"
+                ],
+                "default": "none"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "camera_check",
+          "description": "Look through a live camera and answer only what is visible, never who a person is.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string",
+                "description": "Camera short ref such as cam-1, or all."
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        }
+      ]
+    },
+    "manager|false": {
+      "role": "manager",
+      "can_look_in": false,
+      "tools": [
+        {
+          "name": "home_read",
+          "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "changes",
+                  "circle",
+                  "events",
+                  "overview",
+                  "settings",
+                  "setup"
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "default": 10
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "default": "brief"
+              }
+            },
+            "required": [
+              "home_id",
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "media_get",
+          "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "snapshot"
+                ]
+              },
+              "device": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60,
+                "default": 20
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "kind",
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_escalation_order, set_daily_check_in, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, undo, export_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "invite_person_at_home",
+                        "invite_member",
+                        "update_member",
+                        "remove_member",
+                        "set_escalation_order",
+                        "set_daily_check_in",
+                        "set_media_sharing",
+                        "set_away",
+                        "set_camera_checks",
+                        "set_alert_preferences",
+                        "undo",
+                        "export_data",
+                        "set_watch",
+                        "set_nightly_sweep",
+                        "set_storm_check"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "message_send",
+          "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: accept_role, verify_channel, setup_nudge.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "enum": [
+                  "accept_role",
+                  "verify_channel",
+                  "setup_nudge"
+                ]
+              },
+              "vars": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "to",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "check_in_act",
+          "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close",
+                  "start"
+                ]
+              },
+              "check_in": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "okay",
+                  "help",
+                  "later"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "emergency_act",
+          "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close"
+                ]
+              },
+              "emergency": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "check_in_missed",
+                  "check_in_help",
+                  "camera_dark_no_answer"
+                ]
+              },
+              "related": {
+                "type": "string"
+              },
+              "attach": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "before_after",
+                  "latest_clip"
+                ],
+                "default": "none"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        }
+      ]
+    },
+    "manager|true": {
+      "role": "manager",
+      "can_look_in": true,
+      "tools": [
+        {
+          "name": "home_read",
+          "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "changes",
+                  "circle",
+                  "events",
+                  "overview",
+                  "settings",
+                  "setup"
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "default": 10
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "default": "brief"
+              }
+            },
+            "required": [
+              "home_id",
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "media_get",
+          "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "snapshot"
+                ]
+              },
+              "device": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60,
+                "default": 20
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "kind",
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_escalation_order, set_daily_check_in, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, undo, export_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "invite_person_at_home",
+                        "invite_member",
+                        "update_member",
+                        "remove_member",
+                        "set_escalation_order",
+                        "set_daily_check_in",
+                        "set_media_sharing",
+                        "set_away",
+                        "set_camera_checks",
+                        "set_alert_preferences",
+                        "undo",
+                        "export_data",
+                        "set_watch",
+                        "set_nightly_sweep",
+                        "set_storm_check"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "message_send",
+          "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: accept_role, verify_channel, setup_nudge.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "enum": [
+                  "accept_role",
+                  "verify_channel",
+                  "setup_nudge"
+                ]
+              },
+              "vars": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "to",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "check_in_act",
+          "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close",
+                  "start"
+                ]
+              },
+              "check_in": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "okay",
+                  "help",
+                  "later"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "emergency_act",
+          "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close"
+                ]
+              },
+              "emergency": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "check_in_missed",
+                  "check_in_help",
+                  "camera_dark_no_answer"
+                ]
+              },
+              "related": {
+                "type": "string"
+              },
+              "attach": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "before_after",
+                  "latest_clip"
+                ],
+                "default": "none"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "camera_check",
+          "description": "Look through a live camera and answer only what is visible, never who a person is.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string",
+                "description": "Camera short ref such as cam-1, or all."
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        }
+      ]
+    },
+    "person_at_home|false": {
+      "role": "person_at_home",
+      "can_look_in": false,
+      "tools": [
+        {
+          "name": "home_read",
+          "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "changes",
+                  "events",
+                  "overview",
+                  "settings"
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "default": 10
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "default": "brief"
+              }
+            },
+            "required": [
+              "home_id",
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "media_get",
+          "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "snapshot"
+                ]
+              },
+              "device": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60,
+                "default": 20
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "kind",
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: remove_member, set_look_in_pause, set_away, set_alert_preferences, undo, export_data. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "remove_member",
+                        "set_look_in_pause",
+                        "set_away",
+                        "set_alert_preferences",
+                        "undo",
+                        "export_data"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "check_in_act",
+          "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "answer"
+                ]
+              },
+              "check_in": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "okay",
+                  "help",
+                  "later"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "camera_check",
+          "description": "Look through a live camera and answer only what is visible, never who a person is.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string",
+                "description": "Camera short ref such as cam-1, or all."
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        }
+      ]
+    },
+    "person_at_home|true": {
+      "role": "person_at_home",
+      "can_look_in": true,
+      "tools": [
+        {
+          "name": "home_read",
+          "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "changes",
+                  "events",
+                  "overview",
+                  "settings"
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "default": 10
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "default": "brief"
+              }
+            },
+            "required": [
+              "home_id",
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "media_get",
+          "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "snapshot"
+                ]
+              },
+              "device": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60,
+                "default": 20
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "kind",
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: remove_member, set_look_in_pause, set_away, set_alert_preferences, undo, export_data. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "remove_member",
+                        "set_look_in_pause",
+                        "set_away",
+                        "set_alert_preferences",
+                        "undo",
+                        "export_data"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "check_in_act",
+          "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "answer"
+                ]
+              },
+              "check_in": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "okay",
+                  "help",
+                  "later"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "camera_check",
+          "description": "Look through a live camera and answer only what is visible, never who a person is.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string",
+                "description": "Camera short ref such as cam-1, or all."
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        }
+      ]
+    },
+    "circle_member|false": {
+      "role": "circle_member",
+      "can_look_in": false,
+      "tools": [
+        {
+          "name": "home_read",
+          "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "circle",
+                  "events",
+                  "overview"
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "default": 10
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "default": "brief"
+              }
+            },
+            "required": [
+              "home_id",
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "media_get",
+          "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "snapshot"
+                ]
+              },
+              "device": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60,
+                "default": 20
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "kind",
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: remove_member, set_alert_preferences, export_data. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "remove_member",
+                        "set_alert_preferences",
+                        "export_data"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "check_in_act",
+          "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close"
+                ]
+              },
+              "check_in": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "okay",
+                  "help",
+                  "later"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "emergency_act",
+          "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close"
+                ]
+              },
+              "emergency": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "check_in_missed",
+                  "check_in_help",
+                  "camera_dark_no_answer"
+                ]
+              },
+              "related": {
+                "type": "string"
+              },
+              "attach": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "before_after",
+                  "latest_clip"
+                ],
+                "default": "none"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        }
+      ]
+    },
+    "circle_member|true": {
+      "role": "circle_member",
+      "can_look_in": true,
+      "tools": [
+        {
+          "name": "home_read",
+          "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "circle",
+                  "events",
+                  "overview"
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "default": 10
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "default": "brief"
+              }
+            },
+            "required": [
+              "home_id",
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "media_get",
+          "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "snapshot"
+                ]
+              },
+              "device": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60,
+                "default": 20
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "kind",
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: remove_member, set_alert_preferences, export_data. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "remove_member",
+                        "set_alert_preferences",
+                        "export_data"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "check_in_act",
+          "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close"
+                ]
+              },
+              "check_in": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "okay",
+                  "help",
+                  "later"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "emergency_act",
+          "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "claim",
+                  "close"
+                ]
+              },
+              "emergency": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "check_in_missed",
+                  "check_in_help",
+                  "camera_dark_no_answer"
+                ]
+              },
+              "related": {
+                "type": "string"
+              },
+              "attach": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "before_after",
+                  "latest_clip"
+                ],
+                "default": "none"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "camera_check",
+          "description": "Look through a live camera and answer only what is visible, never who a person is.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string",
+                "description": "Camera short ref such as cam-1, or all."
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "device"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        }
+      ]
+    },
+    "system_agent|false": {
+      "role": "system_agent",
+      "can_look_in": false,
+      "tools": [
+        {
+          "name": "home_read",
+          "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "changes",
+                  "circle",
+                  "events",
+                  "overview",
+                  "settings",
+                  "setup"
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "default": 10
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "default": "brief"
+              }
+            },
+            "required": [
+              "home_id",
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "message_send",
+          "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: link_ring, relink_ring, accept_role, verify_channel, setup_nudge, trial_ending, payment_failed, ring_link_lapsed, weekly_report, camera_problem_fyi, change_applied.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "enum": [
+                  "link_ring",
+                  "relink_ring",
+                  "accept_role",
+                  "verify_channel",
+                  "setup_nudge",
+                  "trial_ending",
+                  "payment_failed",
+                  "ring_link_lapsed",
+                  "weekly_report",
+                  "camera_problem_fyi",
+                  "change_applied"
+                ]
+              },
+              "vars": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "to",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "check_in_act",
+          "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "escalate"
+                ]
+              },
+              "check_in": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "okay",
+                  "help",
+                  "later"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "emergency_act",
+          "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "send"
+                ]
+              },
+              "emergency": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "check_in_missed",
+                  "check_in_help",
+                  "camera_dark_no_answer"
+                ]
+              },
+              "related": {
+                "type": "string"
+              },
+              "attach": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "before_after",
+                  "latest_clip"
+                ],
+                "default": "none"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        }
+      ]
+    },
+    "system_agent|true": {
+      "role": "system_agent",
+      "can_look_in": true,
+      "tools": [
+        {
+          "name": "home_read",
+          "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "changes",
+                  "circle",
+                  "events",
+                  "overview",
+                  "settings",
+                  "setup"
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "default": 10
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "default": "brief"
+              }
+            },
+            "required": [
+              "home_id",
+              "view"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "message_send",
+          "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: link_ring, relink_ring, accept_role, verify_channel, setup_nudge, trial_ending, payment_failed, ring_link_lapsed, weekly_report, camera_problem_fyi, change_applied.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "enum": [
+                  "link_ring",
+                  "relink_ring",
+                  "accept_role",
+                  "verify_channel",
+                  "setup_nudge",
+                  "trial_ending",
+                  "payment_failed",
+                  "ring_link_lapsed",
+                  "weekly_report",
+                  "camera_problem_fyi",
+                  "change_applied"
+                ]
+              },
+              "vars": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "to",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "check_in_act",
+          "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "escalate"
+                ]
+              },
+              "check_in": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "okay",
+                  "help",
+                  "later"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "emergency_act",
+          "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "send"
+                ]
+              },
+              "emergency": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "check_in_missed",
+                  "check_in_help",
+                  "camera_dark_no_answer"
+                ]
+              },
+              "related": {
+                "type": "string"
+              },
+              "attach": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "before_after",
+                  "latest_clip"
+                ],
+                "default": "none"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "fine",
+                  "helped",
+                  "false_alarm",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "home_id",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "_fastmcp": {
+              "tags": []
+            }
+          }
+        }
+      ]
+    }
+  }
+}

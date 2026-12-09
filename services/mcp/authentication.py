@@ -8,6 +8,9 @@ from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.tool import Tool, ToolResult
 from psycopg import connect
+from psycopg_pool import ConnectionPool
+from services.mcp.database import ToolDatabasePools
+from services.mcp.tool_catalog import list_profile_tools
 
 from mcp.types import CallToolRequestParams, ListToolsRequest
 from suresight_core.authz.membership import verify_membership
@@ -50,12 +53,14 @@ class SessionAuthMiddleware(Middleware):
         signing_key: bytes,
         issuer: str,
         audience: str,
+        database_pools: ToolDatabasePools | None = None,
     ) -> None:
         """Create middleware with dedicated read-only database credentials."""
         self._database_url = database_url
         self._signing_key = signing_key
         self._issuer = issuer
         self._audience = audience
+        self._database_pools = database_pools
 
     async def on_list_tools(
         self,
@@ -67,7 +72,7 @@ class SessionAuthMiddleware(Middleware):
         self._verify_current_membership(claims)
         if context.fastmcp_context is not None:
             context.fastmcp_context.set_state("suresight_session_claims", claims)
-        return await call_next(context)
+        return list_profile_tools(claims.role, claims.can_look_in)
 
     async def on_call_tool(
         self,
@@ -82,7 +87,18 @@ class SessionAuthMiddleware(Middleware):
         self._verify_current_membership(claims)
         if context.fastmcp_context is not None:
             context.fastmcp_context.set_state("suresight_session_claims", claims)
+            if self._database_pools is not None:
+                context.fastmcp_context.set_state(
+                    "suresight_database_pool",
+                    self._database_pools.for_tool(context.message.name),
+                )
         return await call_next(context)
+
+    def database_pool_for(self, tool_name: str) -> ConnectionPool:
+        """Resolve a tool pool for handlers that receive this middleware instance."""
+        if self._database_pools is None:
+            raise RuntimeError("MCP database role pools are not configured")
+        return self._database_pools.for_tool(tool_name)
 
     def _authenticate_header(self) -> SessionClaims:
         """Read and verify the bearer token without exposing its contents."""
