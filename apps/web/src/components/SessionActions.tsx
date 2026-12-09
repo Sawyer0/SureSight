@@ -34,6 +34,7 @@ export function SessionActions() {
 
   return <div className="flex items-center gap-4">
     {authenticated ? <>
+      <Link className="text-accent underline-offset-4 hover:underline" href="/settings">{strings.settingsLink}</Link>
       <button className="font-semibold text-accent underline-offset-4 hover:underline" disabled={busy} onClick={() => void signOut()} type="button">{strings.signOut}</button>
     </> : <Link className="text-accent underline-offset-4 hover:underline" href="/login">{strings.signIn}</Link>}
     {failed && <span className="sr-only" role="alert">{strings.signOutError}</span>}
