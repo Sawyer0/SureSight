@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Literal
 
-from fastmcp.tools.tool import Tool
+from fastmcp.tools.base import Tool
 
 from mcp.types import ToolAnnotations
 from suresight_core.authz.session_tokens import SessionRole
@@ -223,9 +223,9 @@ def _build_tool(name: ToolName, role: SessionRole) -> Tool:
 def _tool_annotations(name: ToolName) -> ToolAnnotations:
     """Return the advisory MCP tool hints from Draft 3.8."""
     return ToolAnnotations(
-        readOnlyHint=name in {"home_read", "media_get"},
-        destructiveHint=name == "change",
-        openWorldHint=name not in {"home_read"},
+        read_only_hint=name in {"home_read", "media_get"},
+        destructive_hint=name == "change",
+        open_world_hint=name != "home_read",
     )
 
 

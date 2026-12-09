@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
-from fastmcp.tools.tool import Tool, ToolResult
+from fastmcp.tools.base import Tool, ToolResult
 from psycopg import connect
 from psycopg_pool import ConnectionPool
 from services.mcp.database import ToolDatabasePools
@@ -71,7 +71,7 @@ class SessionAuthMiddleware(Middleware):
         claims = self._authenticate_header()
         self._verify_current_membership(claims)
         if context.fastmcp_context is not None:
-            context.fastmcp_context.set_state("suresight_session_claims", claims)
+            await context.fastmcp_context.set_state("suresight_session_claims", claims)
         return list_profile_tools(claims.role, claims.can_look_in)
 
     async def on_call_tool(
@@ -80,18 +80,23 @@ class SessionAuthMiddleware(Middleware):
         call_next: CallNext[CallToolRequestParams, ToolResult],
     ) -> ToolResult:
         """Authenticate before dispatch and reject any caller-supplied identity fields."""
-        claims = self._authenticate_header()
-        arguments = context.message.arguments
-        if arguments is not None and _IDENTITY_ARGUMENTS.intersection(arguments):
-            raise SessionIdentityError("Tool arguments cannot supply caller identity or role")
-        self._verify_current_membership(claims)
-        if context.fastmcp_context is not None:
-            context.fastmcp_context.set_state("suresight_session_claims", claims)
-            if self._database_pools is not None:
-                context.fastmcp_context.set_state(
-                    "suresight_database_pool",
-                    self._database_pools.for_tool(context.message.name),
-                )
+        try:
+            claims = self._authenticate_header()
+            arguments = context.message.arguments
+            if arguments is not None and _IDENTITY_ARGUMENTS.intersection(arguments):
+                raise SessionIdentityError("Tool arguments cannot supply caller identity or role")
+            self._verify_current_membership(claims)
+            if context.fastmcp_context is not None:
+                await context.fastmcp_context.set_state("suresight_session_claims", claims)
+                if self._database_pools is not None:
+                    await context.fastmcp_context.set_state(
+                        "suresight_database_pool",
+                        self._database_pools.for_tool(context.message.name),
+                    )
+        except (SessionIdentityError, SessionTokenError):
+            # FastMCP 4 propagates arbitrary exceptions as JSON-RPC errors. Keep
+            # authorization denials in the MCP tool result channel for clients.
+            return ToolResult(content="Tool authorization failed", is_error=True)
         return await call_next(context)
 
     def database_pool_for(self, tool_name: str) -> ConnectionPool:

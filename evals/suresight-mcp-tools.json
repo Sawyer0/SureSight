@@ -7,6 +7,7 @@
       "tools": [
         {
           "name": "home_read",
+          "title": "Home Read",
           "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
           "inputSchema": {
             "type": "object",
@@ -58,13 +59,14 @@
             "openWorldHint": false
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "media_get",
+          "title": "Media Get",
           "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
           "inputSchema": {
             "type": "object",
@@ -108,13 +110,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "change",
+          "title": "Change",
           "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_manager, set_escalation_order, set_daily_check_in, set_look_in_access, set_look_in_pause, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, invite_family_home, undo, export_data, delete_all_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
           "inputSchema": {
             "type": "object",
@@ -178,13 +181,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "message_send",
+          "title": "Message Send",
           "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: link_ring, relink_ring, accept_role, verify_channel, setup_nudge.",
           "inputSchema": {
             "type": "object",
@@ -218,13 +222,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "check_in_act",
+          "title": "Check In Act",
           "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
           "inputSchema": {
             "type": "object",
@@ -277,13 +282,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "emergency_act",
+          "title": "Emergency Act",
           "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
           "inputSchema": {
             "type": "object",
@@ -347,13 +353,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "camera_check",
+          "title": "Camera Check",
           "description": "Look through a live camera and answer only what is visible, never who a person is.",
           "inputSchema": {
             "type": "object",
@@ -378,7 +385,7 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
@@ -391,6 +398,7 @@
       "tools": [
         {
           "name": "home_read",
+          "title": "Home Read",
           "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
           "inputSchema": {
             "type": "object",
@@ -442,13 +450,14 @@
             "openWorldHint": false
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "media_get",
+          "title": "Media Get",
           "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
           "inputSchema": {
             "type": "object",
@@ -492,13 +501,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "change",
+          "title": "Change",
           "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_manager, set_escalation_order, set_daily_check_in, set_look_in_access, set_look_in_pause, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, invite_family_home, undo, export_data, delete_all_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
           "inputSchema": {
             "type": "object",
@@ -562,13 +572,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "message_send",
+          "title": "Message Send",
           "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: link_ring, relink_ring, accept_role, verify_channel, setup_nudge.",
           "inputSchema": {
             "type": "object",
@@ -602,13 +613,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "check_in_act",
+          "title": "Check In Act",
           "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
           "inputSchema": {
             "type": "object",
@@ -661,13 +673,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "emergency_act",
+          "title": "Emergency Act",
           "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
           "inputSchema": {
             "type": "object",
@@ -731,13 +744,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "camera_check",
+          "title": "Camera Check",
           "description": "Look through a live camera and answer only what is visible, never who a person is.",
           "inputSchema": {
             "type": "object",
@@ -762,7 +776,7 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
@@ -775,6 +789,7 @@
       "tools": [
         {
           "name": "home_read",
+          "title": "Home Read",
           "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
           "inputSchema": {
             "type": "object",
@@ -826,13 +841,14 @@
             "openWorldHint": false
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "media_get",
+          "title": "Media Get",
           "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
           "inputSchema": {
             "type": "object",
@@ -876,13 +892,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "change",
+          "title": "Change",
           "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_escalation_order, set_daily_check_in, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, undo, export_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
           "inputSchema": {
             "type": "object",
@@ -941,13 +958,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "message_send",
+          "title": "Message Send",
           "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: accept_role, verify_channel, setup_nudge.",
           "inputSchema": {
             "type": "object",
@@ -979,13 +997,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "check_in_act",
+          "title": "Check In Act",
           "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
           "inputSchema": {
             "type": "object",
@@ -1038,13 +1057,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "emergency_act",
+          "title": "Emergency Act",
           "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
           "inputSchema": {
             "type": "object",
@@ -1108,7 +1128,7 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
@@ -1121,6 +1141,7 @@
       "tools": [
         {
           "name": "home_read",
+          "title": "Home Read",
           "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
           "inputSchema": {
             "type": "object",
@@ -1172,13 +1193,14 @@
             "openWorldHint": false
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "media_get",
+          "title": "Media Get",
           "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
           "inputSchema": {
             "type": "object",
@@ -1222,13 +1244,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "change",
+          "title": "Change",
           "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_escalation_order, set_daily_check_in, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, undo, export_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
           "inputSchema": {
             "type": "object",
@@ -1287,13 +1310,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "message_send",
+          "title": "Message Send",
           "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: accept_role, verify_channel, setup_nudge.",
           "inputSchema": {
             "type": "object",
@@ -1325,13 +1349,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "check_in_act",
+          "title": "Check In Act",
           "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
           "inputSchema": {
             "type": "object",
@@ -1384,13 +1409,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "emergency_act",
+          "title": "Emergency Act",
           "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
           "inputSchema": {
             "type": "object",
@@ -1454,13 +1480,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "camera_check",
+          "title": "Camera Check",
           "description": "Look through a live camera and answer only what is visible, never who a person is.",
           "inputSchema": {
             "type": "object",
@@ -1485,7 +1512,7 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
@@ -1498,6 +1525,7 @@
       "tools": [
         {
           "name": "home_read",
+          "title": "Home Read",
           "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
           "inputSchema": {
             "type": "object",
@@ -1547,13 +1575,14 @@
             "openWorldHint": false
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "media_get",
+          "title": "Media Get",
           "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
           "inputSchema": {
             "type": "object",
@@ -1597,13 +1626,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "change",
+          "title": "Change",
           "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: remove_member, set_look_in_pause, set_away, set_alert_preferences, undo, export_data. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
           "inputSchema": {
             "type": "object",
@@ -1653,13 +1683,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "check_in_act",
+          "title": "Check In Act",
           "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
           "inputSchema": {
             "type": "object",
@@ -1710,13 +1741,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "camera_check",
+          "title": "Camera Check",
           "description": "Look through a live camera and answer only what is visible, never who a person is.",
           "inputSchema": {
             "type": "object",
@@ -1741,7 +1773,7 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
@@ -1754,6 +1786,7 @@
       "tools": [
         {
           "name": "home_read",
+          "title": "Home Read",
           "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
           "inputSchema": {
             "type": "object",
@@ -1803,13 +1836,14 @@
             "openWorldHint": false
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "media_get",
+          "title": "Media Get",
           "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
           "inputSchema": {
             "type": "object",
@@ -1853,13 +1887,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "change",
+          "title": "Change",
           "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: remove_member, set_look_in_pause, set_away, set_alert_preferences, undo, export_data. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
           "inputSchema": {
             "type": "object",
@@ -1909,13 +1944,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "check_in_act",
+          "title": "Check In Act",
           "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
           "inputSchema": {
             "type": "object",
@@ -1966,13 +2002,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "camera_check",
+          "title": "Camera Check",
           "description": "Look through a live camera and answer only what is visible, never who a person is.",
           "inputSchema": {
             "type": "object",
@@ -1997,7 +2034,7 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
@@ -2010,6 +2047,7 @@
       "tools": [
         {
           "name": "home_read",
+          "title": "Home Read",
           "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
           "inputSchema": {
             "type": "object",
@@ -2058,13 +2096,14 @@
             "openWorldHint": false
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "media_get",
+          "title": "Media Get",
           "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
           "inputSchema": {
             "type": "object",
@@ -2108,13 +2147,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "change",
+          "title": "Change",
           "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: remove_member, set_alert_preferences, export_data. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
           "inputSchema": {
             "type": "object",
@@ -2161,13 +2201,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "check_in_act",
+          "title": "Check In Act",
           "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
           "inputSchema": {
             "type": "object",
@@ -2219,13 +2260,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "emergency_act",
+          "title": "Emergency Act",
           "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
           "inputSchema": {
             "type": "object",
@@ -2289,7 +2331,7 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
@@ -2302,6 +2344,7 @@
       "tools": [
         {
           "name": "home_read",
+          "title": "Home Read",
           "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
           "inputSchema": {
             "type": "object",
@@ -2350,13 +2393,14 @@
             "openWorldHint": false
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "media_get",
+          "title": "Media Get",
           "description": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
           "inputSchema": {
             "type": "object",
@@ -2400,13 +2444,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "change",
+          "title": "Change",
           "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: remove_member, set_alert_preferences, export_data. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
           "inputSchema": {
             "type": "object",
@@ -2453,13 +2498,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "check_in_act",
+          "title": "Check In Act",
           "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
           "inputSchema": {
             "type": "object",
@@ -2511,13 +2557,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "emergency_act",
+          "title": "Emergency Act",
           "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
           "inputSchema": {
             "type": "object",
@@ -2581,13 +2628,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "camera_check",
+          "title": "Camera Check",
           "description": "Look through a live camera and answer only what is visible, never who a person is.",
           "inputSchema": {
             "type": "object",
@@ -2612,7 +2660,7 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
@@ -2625,6 +2673,7 @@
       "tools": [
         {
           "name": "home_read",
+          "title": "Home Read",
           "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
           "inputSchema": {
             "type": "object",
@@ -2676,13 +2725,14 @@
             "openWorldHint": false
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "message_send",
+          "title": "Message Send",
           "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: link_ring, relink_ring, accept_role, verify_channel, setup_nudge, trial_ending, payment_failed, ring_link_lapsed, weekly_report, camera_problem_fyi, change_applied.",
           "inputSchema": {
             "type": "object",
@@ -2722,13 +2772,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "check_in_act",
+          "title": "Check In Act",
           "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
           "inputSchema": {
             "type": "object",
@@ -2780,13 +2831,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "emergency_act",
+          "title": "Emergency Act",
           "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
           "inputSchema": {
             "type": "object",
@@ -2849,7 +2901,7 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
@@ -2862,6 +2914,7 @@
       "tools": [
         {
           "name": "home_read",
+          "title": "Home Read",
           "description": "Read setup, overview, events, circle, settings, or recent changes. No media or writes.",
           "inputSchema": {
             "type": "object",
@@ -2913,13 +2966,14 @@
             "openWorldHint": false
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "message_send",
+          "title": "Message Send",
           "description": "Send one fixed setup link or templated note to a person. No free text or emergencies. Message types: link_ring, relink_ring, accept_role, verify_channel, setup_nudge, trial_ending, payment_failed, ring_link_lapsed, weekly_report, camera_problem_fyi, change_applied.",
           "inputSchema": {
             "type": "object",
@@ -2959,13 +3013,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "check_in_act",
+          "title": "Check In Act",
           "description": "Answer, claim, close, start, or escalate a check-in; timers run in code.",
           "inputSchema": {
             "type": "object",
@@ -3017,13 +3072,14 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
         },
         {
           "name": "emergency_act",
+          "title": "Emergency Act",
           "description": "Claim or close an emergency, or send one as the system agent. Nothing is spoken at home.",
           "inputSchema": {
             "type": "object",
@@ -3086,7 +3142,7 @@
             "openWorldHint": true
           },
           "_meta": {
-            "_fastmcp": {
+            "fastmcp": {
               "tags": []
             }
           }
