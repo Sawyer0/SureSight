@@ -131,10 +131,10 @@ class RingOAuthRoutes:
                 connection.execute(
                     """
                         INSERT INTO app.unclaimed_ring_tokens (
-                            id, nonce_hash, ring_account_id, access_token_enc,
+                            id, account_id_hash, ring_account_id, access_token_enc,
                             refresh_token_enc, key_version, access_expires_at, expires_at
                         ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (nonce_hash) DO UPDATE SET
+                        ON CONFLICT (account_id_hash) DO UPDATE SET
                             id = EXCLUDED.id,
                             ring_account_id = EXCLUDED.ring_account_id,
                             ring_location_id = NULL,

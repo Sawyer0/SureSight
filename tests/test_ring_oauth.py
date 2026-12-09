@@ -235,7 +235,7 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     with connect(database_url) as connection:
         staged = connection.execute(
             """
-            SELECT nonce_hash, claimed_at FROM app.unclaimed_ring_tokens
+            SELECT account_id_hash, claimed_at FROM app.unclaimed_ring_tokens
             WHERE ring_account_id = %s
             """,
             (_ACCOUNT_ID,),
@@ -304,7 +304,7 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
         connection.execute(
             """
             INSERT INTO app.unclaimed_ring_tokens (
-                id, nonce_hash, ring_account_id, access_token_enc, refresh_token_enc,
+                id, account_id_hash, ring_account_id, access_token_enc, refresh_token_enc,
                 key_version, access_expires_at, expires_at, created_at
             ) VALUES (%s, %s, %s, %s, %s, 1, %s, %s, %s)
             """,

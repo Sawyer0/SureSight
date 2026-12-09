@@ -1,7 +1,7 @@
 CREATE TABLE app.unclaimed_ring_tokens (
     id                  UUID PRIMARY KEY,
-    nonce_hash          TEXT NOT NULL UNIQUE
-                        CHECK (nonce_hash ~ '^[a-f0-9]{64}$'),
+    account_id_hash     TEXT NOT NULL UNIQUE
+                        CHECK (account_id_hash ~ '^[a-f0-9]{64}$'),
     ring_account_id     TEXT NOT NULL,
     ring_location_id    TEXT,
     access_token_enc    BYTEA NOT NULL CHECK (octet_length(access_token_enc) >= 28),
