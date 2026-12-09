@@ -96,6 +96,7 @@ def register_resume_route(
             can_look_in=request.can_look_in,
             channel=_session_channel(request.channel),
             thread_id=request.thread_id,
+            confirmation_id=request.confirmation_id,
         )
         token = mint_session_token(claims, settings.session_signing_key.get_secret_value().encode())
 

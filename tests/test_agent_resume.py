@@ -143,8 +143,9 @@ async def test_resume_mints_fresh_token_and_invokes_injected_graph_after_fourtee
 
     app.state.resume_graph_factory = graph_factory
     register_resume_route(app, settings, clock=lambda: now)
+    confirmation_id = uuid4()
     request_body = {
-        "confirmation_id": str(uuid4()),
+        "confirmation_id": str(confirmation_id),
         "action": "accept",
         "status": "approved",
         "thread_id": "langgraph-thread-01",
@@ -178,6 +179,7 @@ async def test_resume_mints_fresh_token_and_invokes_injected_graph_after_fourtee
     assert claims.iat > int(now.timestamp()) - 14 * 60
     assert claims.exp - claims.iat <= 120
     assert claims.thread_id == request_body["thread_id"]
+    assert claims.confirmation_id == confirmation_id
     assert len(graph_calls) == 1
     command, config = graph_calls[0]
     assert command.resume == {"responses": {"el-01": {"action": "accept"}}}  # type: ignore[attr-defined]

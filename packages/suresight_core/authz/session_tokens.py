@@ -48,6 +48,7 @@ class SessionClaims(BaseModel):
     can_look_in: bool
     channel: SessionChannel
     thread_id: str | None = Field(default=None, min_length=1, max_length=254)
+    confirmation_id: UUID | None = None
 
     def validate_time_bounds(self, now: int) -> None:
         """Require a positive lifetime no longer than two minutes and bounded skew."""

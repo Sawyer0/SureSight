@@ -11,6 +11,7 @@ from fastmcp import Context
 from fastmcp.tools.base import ToolResult
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
+from services.mcp.change_application import apply_approved_change_batch
 from services.mcp.change_confirmation_flow import (
     active_person_at_home_ids,
     create_confirmation,
@@ -22,6 +23,7 @@ from services.mcp.change_confirmation_flow import (
 from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.changes.confirmation_types import ApprovalMode
 from suresight_core.changes.contracts import (
+    ValidatedChange,
     canonical_batch_hash,
     validate_change_batch,
 )
@@ -57,23 +59,18 @@ async def _propose_change(
     invitation_keyring: TokenKeyring,
 ) -> object:
     """Validate, persist, and route a batch through its explicit approval policy."""
-    del invitation_keyring
     claims_value = await context.get_state("suresight_session_claims")
     pool_value = await context.get_state("suresight_database_pool")
     if not isinstance(claims_value, SessionClaims) or not isinstance(pool_value, ConnectionPool):
         return ToolResult(content="Verified MCP session state is unavailable", is_error=True)
     claims = claims_value
-    claimed_home_id = claims.home_id
-    claimed_member_id = claims.member_id
-    if (
-        claimed_home_id is None
-        or claimed_member_id is None
-        or _parse_home_id(home_id) != claimed_home_id
-    ):
+    home_scope = _verified_home_scope(claims, _parse_home_id(home_id))
+    if home_scope is None:
         return ToolResult(
             content="The requested home does not match the verified session",
             is_error=True,
         )
+    claimed_home_id, claimed_member_id = home_scope
 
     try:
         validated = validate_change_batch(claims.role, changes)
@@ -89,40 +86,127 @@ async def _propose_change(
     now = datetime.now(UTC)
     digest = canonical_batch_hash(validated)
     database_pool = cast(ConnectionPool[Connection[tuple[object, ...]]], pool_value)
+    return await asyncio.to_thread(
+        _persist_change,
+        database_pool,
+        claims,
+        claimed_home_id,
+        claimed_member_id,
+        changes,
+        validated,
+        kinds,
+        digest,
+        now,
+        app_origin,
+        invitation_keyring,
+    )
 
-    def persist_change() -> object:
-        with database_pool.connection() as connection:
-            with connection.transaction():
-                prior = find_pending_confirmation(connection, claims, digest, now)
-                if prior is not None:
-                    return route_existing_confirmation(claims, prior, app_origin)
 
-            required_ids = (claimed_member_id,)
-            approval_mode: ApprovalMode = "caller_only"
-            if "set_media_sharing" in kinds:
-                person_at_home_ids = active_person_at_home_ids(connection, claimed_home_id)
-                if len(person_at_home_ids) != 1:
-                    return ToolResult(
-                        content=(
-                            "CONFLICT: set_media_sharing requires exactly one active "
-                            "person_at_home approver"
-                        ),
-                        is_error=True,
-                    )
-                required_ids = (claimed_member_id, person_at_home_ids[0])
-                approval_mode = "multi_party"
+def _persist_change(
+    database_pool: ConnectionPool[Connection[tuple[object, ...]]],
+    claims: SessionClaims,
+    home_id: UUID,
+    member_id: UUID,
+    changes: list[dict[str, object]],
+    validated: tuple[ValidatedChange, ...],
+    kinds: set[str],
+    batch_hash: str,
+    now: datetime,
+    app_origin: str,
+    invitation_keyring: TokenKeyring,
+) -> object:
+    """Perform the complete lock and persistence flow off the async event loop."""
+    with database_pool.connection() as connection:
+        with connection.transaction():
+            if claims.confirmation_id is not None:
+                return _resume_confirmation(
+                    connection,
+                    claims,
+                    claims.confirmation_id,
+                    changes,
+                    batch_hash,
+                    now,
+                    invitation_keyring,
+                )
+            prior = find_pending_confirmation(connection, claims, batch_hash, now)
+            if prior is not None:
+                return route_existing_confirmation(claims, prior, app_origin)
 
-            return create_confirmation(
-                connection,
-                claims,
-                validated,
-                required_ids,
-                approval_mode,
-                now,
-                app_origin,
-            )
+        required_ids = (member_id,)
+        approval_mode: ApprovalMode = "caller_only"
+        if "set_media_sharing" in kinds:
+            person_at_home_ids = active_person_at_home_ids(connection, home_id)
+            if len(person_at_home_ids) != 1:
+                return ToolResult(
+                    content=(
+                        "CONFLICT: set_media_sharing requires exactly one active "
+                        "person_at_home approver"
+                    ),
+                    is_error=True,
+                )
+            required_ids = (member_id, person_at_home_ids[0])
+            approval_mode = "multi_party"
 
-    return await asyncio.to_thread(persist_change)
+        return create_confirmation(
+            connection,
+            claims,
+            validated,
+            required_ids,
+            approval_mode,
+            now,
+            app_origin,
+        )
+
+
+def _resume_confirmation(
+    connection: Connection[tuple[object, ...]],
+    claims: SessionClaims,
+    confirmation_id: UUID,
+    changes: list[dict[str, object]],
+    batch_hash: str,
+    now: datetime,
+    invitation_keyring: TokenKeyring,
+) -> object:
+    """Route a signed resume only to its exact persisted confirmation."""
+    row = connection.execute(
+        """
+        SELECT home_id, actor_member_id, langgraph_thread_id, batch_hash, status
+        FROM app.pending_confirmations WHERE id = %s FOR UPDATE
+        """,
+        (confirmation_id,),
+    ).fetchone()
+    if row is None:
+        return ToolResult(content="NOT_FOUND: confirmation was not found", is_error=True)
+    home_id, member_id, thread_id, stored_hash, status = row
+    if (
+        home_id != claims.home_id
+        or member_id != claims.member_id
+        or thread_id != claims.thread_id
+        or stored_hash != batch_hash
+    ):
+        return ToolResult(
+            content="FORBIDDEN_ROLE: resume does not match its confirmation", is_error=True
+        )
+    if status in {"declined", "expired", "superseded"}:
+        return ToolResult(content=f"{str(status).upper()}: confirmation is {status}", is_error=True)
+    if status not in {"approved", "applied"}:
+        return ToolResult(content="CONFLICT: confirmation has not been approved", is_error=True)
+    try:
+        applied = apply_approved_change_batch(
+            connection,
+            claims,
+            confirmation_id,
+            changes,
+            now,
+            invitation_keyring=invitation_keyring,
+        )
+    except SureSightError as error:
+        return error_result(error)
+    return {
+        "status": "APPLIED",
+        "confirmation_id": str(confirmation_id),
+        "change_refs": [item.short_ref for item in applied],
+    }
 
 
 def _parse_home_id(value: str) -> UUID | None:
@@ -130,3 +214,14 @@ def _parse_home_id(value: str) -> UUID | None:
         return UUID(value)
     except ValueError:
         return None
+
+
+def _verified_home_scope(
+    claims: SessionClaims, requested_home_id: UUID | None
+) -> tuple[UUID, UUID] | None:
+    """Return the authenticated member scope only for its requested home."""
+    if claims.home_id is None or claims.member_id is None:
+        return None
+    if requested_home_id != claims.home_id:
+        return None
+    return claims.home_id, claims.member_id
