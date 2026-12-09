@@ -7,7 +7,12 @@ import json
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from typing import cast
+from urllib.error import HTTPError
+from urllib.request import OpenerDirector, Request
 from uuid import UUID, uuid4
 
 import pytest
@@ -54,7 +59,7 @@ def ring_api() -> Iterator[tuple[str, RingApiState]]:
     server.server_close()
 
 
-def _settings(api_base_url: str) -> RingSettings:
+def _settings(api_base_url: str, token_endpoint_url: str | None = None) -> RingSettings:
     """Create valid Ring settings for a loopback API endpoint."""
     return RingSettings(
         oauth_client_id=SecretStr("test-client"),
@@ -67,6 +72,7 @@ def _settings(api_base_url: str) -> RingSettings:
         token_encryption_keys={1: SecretStr(base64.b64encode(b"k" * 32).decode("ascii"))},
         current_key_version=1,
         api_base_url=api_base_url,
+        token_endpoint_url=token_endpoint_url or "https://oauth.ring.invalid/token",
         api_max_attempts=3,
         api_retry_base_seconds=0.01,
         api_retry_max_seconds=0.02,
@@ -109,6 +115,97 @@ def test_ring_client_sends_required_headers_and_retries_transient_status(
     assert state.headers[0]["user-agent"] == "SureSight-Test/0.1.0"
     assert state.headers[0]["hardware_id"] == str(settings.hardware_id)
     assert waits == [0.01]
+
+
+def test_ring_client_refreshes_request_headers_for_each_retry() -> None:
+    """Each retry obtains fresh authorization headers from the token provider."""
+    headers: list[str] = []
+    tokens = iter(("first-token", "rotated-token"))
+
+    class Response:
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b'{"ok": true}'
+
+    class Opener:
+        attempts = 0
+
+        def open(self, request: Request, timeout: float) -> Response:
+            headers.append(request.get_header("Authorization") or "")
+            self.attempts += 1
+            if self.attempts == 1:
+                raise HTTPError(request.full_url, 503, "unavailable", Message(), BytesIO(b""))
+            return Response()
+
+    opener = cast(OpenerDirector, Opener())
+
+    client = RingClient(
+        _settings("https://api.ring.invalid"),
+        uuid4(),
+        lambda _: next(tokens),
+        sleep=lambda _: None,
+        jitter=lambda lower, upper: upper,
+        opener=opener,
+    )
+
+    client.request_json("GET", "/v1/devices")
+
+    assert headers == [
+        "Bearer first-token",
+        "Bearer rotated-token",
+    ]
+
+
+def test_ring_client_closes_http_error_before_retry() -> None:
+    """A transient HTTP error response is closed before the retry is sent."""
+    error = HTTPError("https://ring.invalid/devices", 503, "unavailable", Message(), BytesIO(b""))
+
+    class Response:
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b'{"ok": true}'
+
+    class Opener:
+        attempts = 0
+
+        def open(self, request: Request, timeout: float) -> Response:
+            self.attempts += 1
+            if self.attempts == 1:
+                raise error
+            assert error.fp is not None and error.fp.closed
+            return Response()
+
+    opener = cast(OpenerDirector, Opener())
+
+    client = RingClient(
+        _settings("https://api.ring.invalid"), uuid4(), lambda _: "token", opener=opener
+    )
+
+    assert client.request_json("GET", "/v1/devices") == {"ok": True}
+
+
+@pytest.mark.parametrize("endpoint", ["http://ring.invalid/token", "ftp://ring.invalid/token"])
+def test_ring_settings_reject_insecure_token_endpoint(endpoint: str) -> None:
+    """OAuth credentials cannot be sent to non-HTTPS remote endpoints."""
+    with pytest.raises(ValueError):
+        _settings("https://api.ring.invalid", endpoint)
+
+
+def test_ring_settings_allow_loopback_token_endpoint_for_tests() -> None:
+    """Loopback HTTP remains available for local OAuth protocol fixtures."""
+    settings = _settings("https://api.ring.invalid", "http://127.0.0.1:43129/token")
+
+    assert settings.token_endpoint_url == "http://127.0.0.1:43129/token"
 
 
 @pytest.mark.parametrize(

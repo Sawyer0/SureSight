@@ -139,6 +139,7 @@ class RingClient:
         *,
         sleep: Sleep = time.sleep,
         jitter: Jitter = random.uniform,
+        opener: OpenerDirector | None = None,
     ) -> None:
         """Create a client with a token provider bound to the serialized refresh path."""
         self._settings = settings
@@ -146,7 +147,7 @@ class RingClient:
         self._token_provider = token_provider
         self._sleep = sleep
         self._jitter = jitter
-        self._opener = _build_ring_opener(settings)
+        self._opener = _build_ring_opener(settings) if opener is None else opener
 
     def request_json(
         self,
@@ -159,15 +160,15 @@ class RingClient:
         if not path.startswith("/"):
             raise ValueError("Ring API path must be absolute")
         body = None if payload is None else json.dumps(payload).encode("utf-8")
-        request = Request(
-            urljoin(f"{self._settings.api_base_url}/", path.lstrip("/")),
-            data=body,
-            headers=self._headers(),
-            method=method.upper(),
-        )
-        if body is not None:
-            request.add_header("Content-Type", "application/json")
         for attempt in range(self._settings.api_max_attempts):
+            request = Request(
+                urljoin(f"{self._settings.api_base_url}/", path.lstrip("/")),
+                data=body,
+                headers=self._headers(),
+                method=method.upper(),
+            )
+            if body is not None:
+                request.add_header("Content-Type", "application/json")
             try:
                 with self._opener.open(
                     request, timeout=self._settings.api_timeout_seconds
@@ -179,7 +180,10 @@ class RingClient:
                             "RING_INVALID_RESPONSE", "Ring returned invalid JSON"
                         ) from error
             except HTTPError as error:
-                self._raise_or_retry(error, attempt)
+                try:
+                    self._raise_or_retry(error, attempt)
+                finally:
+                    error.close()
             except (TimeoutError, URLError, OSError) as error:
                 self._retry_transport(error, attempt)
         raise SureSightError("RING_UNAVAILABLE", "Ring API request failed after retries")

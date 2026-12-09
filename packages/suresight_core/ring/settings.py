@@ -54,6 +54,22 @@ class RingSettings(BaseSettings):
             raise ValueError("Ring API base URL must include a hostname")
         return value.rstrip("/")
 
+    @field_validator("token_endpoint_url")
+    @classmethod
+    def validate_token_endpoint_url(cls, value: str) -> str:
+        """Require encrypted OAuth transport outside loopback test fixtures."""
+        parsed = urlsplit(value)
+        local_http = parsed.scheme == "http" and parsed.hostname in {
+            "127.0.0.1",
+            "::1",
+            "localhost",
+        }
+        if parsed.scheme != "https" and not local_http:
+            raise ValueError("Ring token endpoint URL must use HTTPS outside loopback tests")
+        if parsed.hostname is None:
+            raise ValueError("Ring token endpoint URL must include a hostname")
+        return value
+
     @field_validator("static_egress_proxy_url")
     @classmethod
     def validate_static_egress_proxy_url(cls, value: SecretStr | None) -> SecretStr | None:
