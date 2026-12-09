@@ -11,6 +11,7 @@ from fastmcp.tools.base import Tool
 
 from mcp.types import ToolAnnotations
 from suresight_core.authz.session_tokens import SessionRole
+from suresight_core.changes.contracts import CHANGE_TYPES_BY_ROLE
 
 ToolName = Literal[
     "home_read",
@@ -33,52 +34,6 @@ _TOOL_ORDER: tuple[ToolName, ...] = (
 )
 _CAMERA_ROLES = frozenset({"holder", "person_at_home"})
 _READ_ROLES = frozenset({"holder", "manager", "person_at_home", "circle_member"})
-_CHANGE_TYPES: tuple[str, ...] = (
-    "invite_person_at_home",
-    "invite_member",
-    "update_member",
-    "remove_member",
-    "set_manager",
-    "set_escalation_order",
-    "set_daily_check_in",
-    "set_look_in_access",
-    "set_look_in_pause",
-    "set_media_sharing",
-    "set_away",
-    "set_camera_checks",
-    "set_alert_preferences",
-    "invite_family_home",
-    "undo",
-    "export_data",
-    "delete_all_data",
-    "set_watch",
-    "set_nightly_sweep",
-    "set_storm_check",
-)
-_CHANGE_TYPES_BY_ROLE: dict[str, tuple[str, ...]] = {
-    "holder": _CHANGE_TYPES,
-    "manager": tuple(
-        kind
-        for kind in _CHANGE_TYPES
-        if kind
-        not in {
-            "set_manager",
-            "set_look_in_access",
-            "set_look_in_pause",
-            "invite_family_home",
-            "delete_all_data",
-        }
-    ),
-    "person_at_home": (
-        "remove_member",
-        "set_look_in_pause",
-        "set_away",
-        "set_alert_preferences",
-        "undo",
-        "export_data",
-    ),
-    "circle_member": ("remove_member", "set_alert_preferences", "export_data"),
-}
 _MESSAGE_TYPES_BY_ROLE: dict[str, tuple[str, ...]] = {
     "holder": ("link_ring", "relink_ring", "accept_role", "verify_channel", "setup_nudge"),
     "manager": ("accept_role", "verify_channel", "setup_nudge"),
@@ -184,7 +139,7 @@ def _tool_allowed(name: ToolName, role: SessionRole, can_look_in: bool) -> bool:
     if name == "media_get":
         return role in _READ_ROLES
     if name == "change":
-        return role in _CHANGE_TYPES_BY_ROLE
+        return bool(CHANGE_TYPES_BY_ROLE[role])
     if name == "message_send":
         return role in _MESSAGE_TYPES_BY_ROLE
     if name == "check_in_act":
@@ -201,7 +156,7 @@ def _build_tool(name: ToolName, role: SessionRole) -> Tool:
     schema = _input_schema(name, role)
     description = _DESCRIPTIONS[name]
     if name == "change":
-        allowed_changes = _CHANGE_TYPES_BY_ROLE[role]
+        allowed_changes = CHANGE_TYPES_BY_ROLE[role]
         description = (
             f"{description} Allowed types: {', '.join(allowed_changes)}. "
             "set_daily_check_in uses the Alexa Reminders API, not an Alexa routine."
@@ -262,7 +217,7 @@ def _input_schema(name: ToolName, role: SessionRole) -> dict[str, object]:
             ("kind", "device"),
         )
     if name == "change":
-        change_types = _CHANGE_TYPES_BY_ROLE[role]
+        change_types = CHANGE_TYPES_BY_ROLE[role]
         return _object_schema(
             {
                 "home_id": _string_schema(),

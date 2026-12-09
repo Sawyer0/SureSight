@@ -80,6 +80,13 @@ def test_draft_38_errata_and_role_change_types_are_serialized() -> None:
     assert "set_look_in_access" not in change_types
     assert "set_look_in_pause" not in change_types
     assert "delete_all_data" not in change_types
+    assert "invite_family_home" not in change_types
+
+    holder_types = cast(
+        dict[str, Any],
+        {tool["name"]: tool for tool in tool_contract("holder", False)},
+    )["change"]["inputSchema"]["properties"]["changes"]["items"]["properties"]["type"]["enum"]
+    assert "invite_family_home" not in holder_types
 
 
 def test_checked_in_contract_matches_generator_and_holder_token_budget() -> None:

@@ -118,7 +118,7 @@
         {
           "name": "change",
           "title": "Change",
-          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_manager, set_escalation_order, set_daily_check_in, set_look_in_access, set_look_in_pause, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, invite_family_home, undo, export_data, delete_all_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
+          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_manager, set_escalation_order, set_daily_check_in, set_look_in_access, set_look_in_pause, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, undo, export_data, delete_all_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -148,7 +148,6 @@
                         "set_away",
                         "set_camera_checks",
                         "set_alert_preferences",
-                        "invite_family_home",
                         "undo",
                         "export_data",
                         "delete_all_data",
@@ -509,7 +508,7 @@
         {
           "name": "change",
           "title": "Change",
-          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_manager, set_escalation_order, set_daily_check_in, set_look_in_access, set_look_in_pause, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, invite_family_home, undo, export_data, delete_all_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
+          "description": "Propose up to five changes. SureSight gets the required approval; the agent never supplies it. Allowed types: invite_person_at_home, invite_member, update_member, remove_member, set_manager, set_escalation_order, set_daily_check_in, set_look_in_access, set_look_in_pause, set_media_sharing, set_away, set_camera_checks, set_alert_preferences, undo, export_data, delete_all_data, set_watch, set_nightly_sweep, set_storm_check. set_daily_check_in uses the Alexa Reminders API, not an Alexa routine.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -539,7 +538,6 @@
                         "set_away",
                         "set_camera_checks",
                         "set_alert_preferences",
-                        "invite_family_home",
                         "undo",
                         "export_data",
                         "delete_all_data",
