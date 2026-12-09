@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
@@ -13,6 +12,10 @@ from psycopg.types.json import Jsonb
 from suresight_core.ring.client import InvalidGrantError, RingTokenClient
 from suresight_core.ring.crypto import TokenKeyring, decrypt_token, encrypt_token
 from suresight_core.ring.settings import RingSettings
+from suresight_core.ring.token_rows import (
+    RingLinkTokens,
+    load_locked_ring_link,
+)
 
 _REFRESH_THRESHOLD = timedelta(minutes=5)
 _LAPSED_JOB_KIND = "ring_link_lapsed"
@@ -34,24 +37,8 @@ class SystemClock:
         return datetime.now(UTC)
 
 
-class RingLinkNotFoundError(LookupError):
-    """No Ring link exists for the requested id."""
-
-
 class RingLinkBrokenError(RuntimeError):
     """The Ring link is broken or has been revoked."""
-
-
-@dataclass(frozen=True, slots=True)
-class RingLinkTokens:
-    """Encrypted token state read while holding the ring_links row lock."""
-
-    status: str
-    access_token_enc: bytes | None
-    refresh_token_enc: bytes | None
-    key_version: int
-    access_expires_at: datetime | None
-    home_id: UUID
 
 
 def get_ring_token(
@@ -70,7 +57,7 @@ def get_ring_token(
     invalid_grant = False
 
     with connection.transaction():
-        link = _load_ring_link(connection, link_id)
+        link = load_locked_ring_link(connection, link_id)
         if link.status != "active":
             raise RingLinkBrokenError("The Ring link is not active")
         now = configured_clock.now()
@@ -86,7 +73,7 @@ def get_ring_token(
                 now,
             )
             if not invalid_grant:
-                refreshed = _load_ring_link(connection, link_id)
+                refreshed = load_locked_ring_link(connection, link_id)
                 if refreshed.access_token_enc is None:
                     raise RingLinkBrokenError("The Ring refresh did not store an access token")
                 token = decrypt_token(
@@ -102,33 +89,6 @@ def get_ring_token(
     if token is None:
         raise RuntimeError("Ring token lookup completed without a usable access token")
     return token
-
-
-def _load_ring_link(
-    connection: Connection[tuple[object, ...]],
-    link_id: UUID,
-) -> RingLinkTokens:
-    """Read the current link fields while acquiring its transaction row lock."""
-    row = connection.execute(
-        """
-        SELECT status, access_token_enc, refresh_token_enc, key_version,
-               access_expires_at, home_id
-        FROM app.ring_links
-        WHERE id = %s
-        FOR UPDATE
-        """,
-        (link_id,),
-    ).fetchone()
-    if row is None:
-        raise RingLinkNotFoundError("The Ring link does not exist")
-    return RingLinkTokens(
-        status=_require_string(row[0], "status"),
-        access_token_enc=_require_optional_bytes(row[1], "access_token_enc"),
-        refresh_token_enc=_require_optional_bytes(row[2], "refresh_token_enc"),
-        key_version=_require_integer(row[3], "key_version"),
-        access_expires_at=_require_optional_datetime(row[4], "access_expires_at"),
-        home_id=_require_uuid(row[5], "home_id"),
-    )
 
 
 def _cached_access_token(
@@ -238,42 +198,3 @@ def _record_invalid_grant(
             f"ring-link-lapsed:{link_id}",
         ),
     )
-
-
-def _require_string(value: object, field: str) -> str:
-    """Require a string value returned by Postgres."""
-    if not isinstance(value, str):
-        raise RuntimeError(f"Postgres returned an invalid {field} value")
-    return value
-
-
-def _require_integer(value: object, field: str) -> int:
-    """Require an integer value returned by Postgres."""
-    if not isinstance(value, int):
-        raise RuntimeError(f"Postgres returned an invalid {field} value")
-    return value
-
-
-def _require_uuid(value: object, field: str) -> UUID:
-    """Require a UUID value returned by Postgres."""
-    if not isinstance(value, UUID):
-        raise RuntimeError(f"Postgres returned an invalid {field} value")
-    return value
-
-
-def _require_optional_bytes(value: object, field: str) -> bytes | None:
-    """Require an optional byte string returned by Postgres."""
-    if value is None:
-        return None
-    if not isinstance(value, bytes):
-        raise RuntimeError(f"Postgres returned an invalid {field} value")
-    return value
-
-
-def _require_optional_datetime(value: object, field: str) -> datetime | None:
-    """Require an optional timestamp returned by Postgres."""
-    if value is None:
-        return None
-    if not isinstance(value, datetime):
-        raise RuntimeError(f"Postgres returned an invalid {field} value")
-    return value

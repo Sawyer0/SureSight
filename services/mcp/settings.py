@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
-
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from suresight_core.ring.crypto import TokenKeyring
+from suresight_core.ring.keyrings import keyring_from_base64
 
 
 class Settings(BaseSettings):
@@ -52,20 +50,12 @@ class Settings(BaseSettings):
     @property
     def invitation_keyring(self) -> TokenKeyring:
         """Build the invitation envelope keyring from the configured Ring keys."""
-        keys: dict[int, bytes] = {}
-        for version, secret in self.invitation_token_encryption_keys.items():
-            try:
-                keys[version] = base64.b64decode(
-                    secret.get_secret_value(),
-                    validate=True,
-                )
-            except (binascii.Error, ValueError) as error:
-                raise ValueError(
-                    f"The configured Ring token key version {version} is not valid base64"
-                ) from error
-        return TokenKeyring(
-            current_version=self.invitation_current_key_version,
-            keys=keys,
+        return keyring_from_base64(
+            self.invitation_current_key_version,
+            {
+                version: secret.get_secret_value()
+                for version, secret in self.invitation_token_encryption_keys.items()
+            },
         )
 
     @classmethod

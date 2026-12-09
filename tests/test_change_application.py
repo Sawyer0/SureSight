@@ -22,9 +22,8 @@ from suresight_core.changes.application import (
     apply_confirmed_changes,
     clear_invitation_delivery_secret,
 )
+from suresight_core.changes.confirmation_types import ConfirmationError, PendingConfirmation
 from suresight_core.changes.confirmations import (
-    ConfirmationError,
-    PendingConfirmation,
     create_pending_confirmation,
     record_confirmation_response,
     supersede_pending_confirmation,

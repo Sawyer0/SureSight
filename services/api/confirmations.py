@@ -18,9 +18,8 @@ from pydantic import BaseModel, ConfigDict
 from services.api.settings import Settings
 
 from suresight_core.changes.application import apply_confirmed_changes
+from suresight_core.changes.confirmation_types import ConfirmationError, PendingConfirmation
 from suresight_core.changes.confirmations import (
-    ConfirmationError,
-    PendingConfirmation,
     lock_pending_confirmation,
     record_confirmation_response,
 )

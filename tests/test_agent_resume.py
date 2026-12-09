@@ -4,12 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Any, TypedDict
 from uuid import uuid4
 
 import pytest
 import services.agent.resume as resume_module
 from fastapi import FastAPI, HTTPException
+from fastmcp import FastMCP
+from fastmcp.tools import InputRequiredToolResult
 from httpx import ASGITransport, AsyncClient
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
+from langgraph.types import Command
+from mcp.types import ElicitRequest, ElicitRequestURLParams, InputRequiredResult
 from pydantic import ValidationError
 from services.agent.resume import (
     ResumeRequest,
@@ -19,6 +27,11 @@ from services.agent.resume import (
 from services.agent.settings import Settings
 
 from suresight_core.authz.session_tokens import verify_session_token
+from suresight_core.jobs.ids import new_ulid
+
+
+class _McpResumeState(TypedDict):
+    result: str
 
 
 def test_resume_request_rejects_caller_identity_fields() -> None:
@@ -169,3 +182,60 @@ async def test_resume_mints_fresh_token_and_invokes_injected_graph_after_fourtee
     command, config = graph_calls[0]
     assert command.resume == {"responses": {"el-01": {"action": "accept"}}}  # type: ignore[attr-defined]
     assert config == {"configurable": {"thread_id": "langgraph-thread-01"}}
+
+
+@pytest.mark.asyncio
+async def test_real_mcp_adapter_resumes_url_elicitation_with_persisted_key() -> None:
+    """A real adapter accepts Command.resume keyed by the server's opaque request key."""
+    elicitation_id = new_ulid()
+    invocation_count = 0
+    server = FastMCP("MCP elicitation resume test")
+
+    @server.tool(name="change")
+    async def change() -> object:
+        nonlocal invocation_count
+        invocation_count += 1
+        if invocation_count == 1:
+            request = ElicitRequest(
+                params=ElicitRequestURLParams(
+                    mode="url",
+                    message="Review and approve the pending update.",
+                    url="https://app.example.test/confirm/00000000-0000-0000-0000-000000000000",
+                )
+            )
+            return InputRequiredToolResult(
+                InputRequiredResult(
+                    input_requests={elicitation_id: request},
+                    request_state=elicitation_id,
+                )
+            )
+        return "change completed"
+
+    builder: Any = StateGraph(_McpResumeState)
+
+    async with resume_module.MCPAdapter(server) as adapter:
+        tools = await adapter.list_tools(cache_mode="bypass")
+        change_tool = tools[0]
+
+        async def invoke_change(_state: _McpResumeState) -> _McpResumeState:
+            result = await change_tool.ainvoke({})
+            return {"result": str(result)}
+
+        builder.add_node("change", invoke_change)
+        builder.add_edge(START, "change")
+        builder.add_edge("change", END)
+        graph: Any = builder.compile(checkpointer=InMemorySaver())
+        config: RunnableConfig = {"configurable": {"thread_id": "resume-mcp-thread"}}
+
+        suspended = await graph.ainvoke({"result": ""}, config)
+        assert "__interrupt__" in suspended
+        interruption = suspended["__interrupt__"][0]
+        assert interruption.value["requests"][0]["key"] == elicitation_id
+
+        resumed = await graph.ainvoke(
+            Command(resume={"responses": {elicitation_id: {"action": "accept"}}}),
+            config,
+        )
+
+    assert "change completed" in resumed["result"]
+    assert invocation_count == 2

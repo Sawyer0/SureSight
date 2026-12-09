@@ -28,7 +28,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         readwrite_dsn=configured.write_database_url,
     )
     session_middleware = SessionAuthMiddleware(
-        database_url=configured.database_url,
         signing_key=configured.session_signing_key.get_secret_value().encode("utf-8"),
         issuer=configured.token_issuer,
         audience=configured.token_audience,

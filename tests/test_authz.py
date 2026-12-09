@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import os
 from collections.abc import Iterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol, cast
@@ -19,6 +20,7 @@ from fastmcp import FastMCP
 from psycopg import connect
 from pydantic import SecretStr, ValidationError
 from services.mcp.authentication import SessionAuthMiddleware
+from services.mcp.database import ToolDatabasePools
 from services.mcp.main import create_app
 from services.mcp.settings import Settings
 
@@ -120,25 +122,27 @@ def _expired_token(claims: SessionClaims) -> str:
 
 def _test_client(member_session: MemberSession) -> tuple[TestClient, list[str]]:
     """Build a real Streamable HTTP FastMCP app with one observable test tool."""
+    dsn = DatabaseSettings.load().database_url
+    database_pools = ToolDatabasePools(dsn, dsn)
     mcp_server = FastMCP(
         "auth-test",
         middleware=[
             SessionAuthMiddleware(
-                DatabaseSettings.load().database_url,
                 _SIGNING_KEY,
                 _ISSUER,
                 _AUDIENCE,
+                database_pools,
             )
         ],
     )
     calls: list[str] = []
 
-    @mcp_server.tool
+    @mcp_server.tool(name="home_read")
     def protected_echo(value: str) -> str:
         calls.append(value)
         return value
 
-    @mcp_server.tool
+    @mcp_server.tool(name="message_send")
     def protected_identity(user_id: str) -> str:
         calls.append(user_id)
         return user_id
@@ -149,7 +153,16 @@ def _test_client(member_session: MemberSession) -> tuple[TestClient, list[str]]:
         stateless_http=True,
         json_response=True,
     )
-    application = FastAPI(lifespan=mcp_http_app.lifespan)
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        try:
+            async with mcp_http_app.lifespan(application):
+                yield
+        finally:
+            database_pools.close()
+
+    application = FastAPI(lifespan=lifespan)
     application.mount("/", mcp_http_app)
     return TestClient(application), calls
 
@@ -315,7 +328,7 @@ def test_streamable_http_rejects_missing_and_expired_tokens_before_tool(
 ) -> None:
     """The actual HTTP transport rejects absent and expired credentials."""
     client, calls = _test_client(member_session)
-    request = _rpc_call("protected_echo", {"value": "must-not-run"})
+    request = _rpc_call("home_read", {"value": "must-not-run"})
     with client:
         missing = client.post("/", headers=_rpc_headers(None), json=request)
         assert missing.status_code == 200
@@ -344,7 +357,7 @@ def test_streamable_http_rejects_spoofed_identity_arguments(
         response = client.post(
             "/",
             headers=_rpc_headers(_token(member_session.claims)),
-            json=_rpc_call("protected_identity", {"user_id": str(uuid4())}),
+            json=_rpc_call("message_send", {"user_id": str(uuid4())}),
         )
         assert response.status_code == 200
         _assert_mcp_tool_error(response)
@@ -360,7 +373,7 @@ def test_streamable_http_rechecks_role_after_tool_call(
         started = client.post(
             "/",
             headers=_rpc_headers(_token(member_session.claims)),
-            json=_rpc_call("protected_echo", {"value": "started"}),
+            json=_rpc_call("home_read", {"value": "started"}),
         )
         assert started.status_code == 200
         _assert_mcp_tool_success(started)
@@ -372,7 +385,7 @@ def test_streamable_http_rechecks_role_after_tool_call(
         response = client.post(
             "/",
             headers=_rpc_headers(_token(member_session.claims)),
-            json=_rpc_call("protected_echo", {"value": "resumed"}),
+            json=_rpc_call("home_read", {"value": "resumed"}),
         )
         assert response.status_code == 200
         _assert_mcp_tool_error(response)

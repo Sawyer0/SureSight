@@ -1,0 +1,56 @@
+"""Home changes for atomic confirmed change application."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime
+from uuid import UUID
+
+from psycopg import Connection
+
+from suresight_core.changes.application_errors import ChangeApplicationError
+from suresight_core.changes.change_values import boolean_param, string_param
+from suresight_core.changes.target_rows import select_target_row, update_target_row
+
+
+def set_daily_check_in(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    params: Mapping[str, object],
+    now: datetime,
+) -> list[dict[str, object]]:
+    enabled = boolean_param(params, "enabled")
+    current = select_target_row(connection, "homes", home_id, home_id)
+    if current is None:
+        raise ChangeApplicationError("NOT_FOUND", "The home does not exist")
+    updates: dict[str, object] = {"checkin_enabled": enabled}
+    if "days" in params:
+        updates["checkin_days"] = params["days"]
+    if "time" in params:
+        updates["checkin_time_local"] = params["time"]
+    if "channel" in params:
+        channel = string_param(params, "channel")
+        updates["checkin_channel"] = {"tap_text": "text", "tap_push": "push"}.get(channel, channel)
+    if "wait_minutes" in params:
+        updates["checkin_wait_minutes"] = params["wait_minutes"]
+    return update_target_row(
+        connection, "homes", home_id, home_id, updates, before=current, now=now
+    )
+
+
+def update_home(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    updates: Mapping[str, object],
+    now: datetime,
+    *,
+    include: set[str] | None = None,
+    field_names: Mapping[str, str] | None = None,
+) -> list[dict[str, object]]:
+    if include is not None:
+        updates = {
+            field_names[name] if field_names is not None else name: value
+            for name, value in updates.items()
+            if name in include
+        }
+    return update_target_row(connection, "homes", home_id, home_id, updates, now=now)

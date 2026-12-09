@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from random import random
 from uuid import UUID
@@ -12,38 +10,14 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import new_ulid, require_ulid
+from suresight_core.jobs.job_records import WorkerJob, worker_job_from_row
 
 _INITIAL_LEASE = timedelta(seconds=180)
-_HEARTBEAT_INTERVAL = 30
 _RETRY_BASE = timedelta(seconds=5)
 _RETRY_MAX = timedelta(hours=1)
 _COMPLETED_RETENTION = timedelta(days=30)
 _DEAD_RETENTION = timedelta(days=90)
-
-
-@dataclass(frozen=True, slots=True)
-class WorkerJob:
-    """Fields needed by a worker to process one claimed durable job."""
-
-    id: int
-    home_id: UUID | None
-    kind: str
-    payload: object
-    attempts: int
-    max_attempts: int
-    request_id: str
-    parent_job_id: int | None
-    pending_children: int
-
-
-class WorkerLeaseLostError(SureSightError):
-    """The worker's lease was fenced by another worker or expired."""
-
-    def __init__(self) -> None:
-        """Create a coded conflict for work whose lease is no longer owned."""
-        super().__init__("CONFLICT", "The worker job lease is no longer owned")
 
 
 def enqueue_worker_job(
@@ -130,17 +104,7 @@ def claim_worker_job(
         ).fetchone()
     if row is None:
         return None
-    return WorkerJob(
-        id=_required_int(row[0], "id"),
-        home_id=_optional_uuid(row[1], "home_id"),
-        kind=_required_str(row[2], "kind"),
-        payload=row[3],
-        attempts=_required_int(row[4], "attempts"),
-        max_attempts=_required_int(row[5], "max_attempts"),
-        request_id=_required_str(row[6], "request_id"),
-        parent_job_id=_optional_int(row[7], "parent_job_id"),
-        pending_children=_required_int(row[8], "pending_children"),
-    )
+    return worker_job_from_row(row)
 
 
 def heartbeat_worker_job(
@@ -225,7 +189,10 @@ def fail_worker_job(
     ).fetchone()
     if row is None:
         return None
-    return _required_str(row[0], "status")
+    status = row[0]
+    if not isinstance(status, str):
+        raise RuntimeError("Postgres returned an invalid status value")
+    return status
 
 
 def prune_worker_jobs(
@@ -256,73 +223,7 @@ def prune_worker_jobs(
                 return removed
 
 
-async def run_with_heartbeat[T](
-    operation: Callable[[], Awaitable[T]],
-    heartbeat: Callable[[], bool],
-    semaphore: asyncio.Semaphore,
-) -> T:
-    """Run bounded async work while renewing its lease every 30 seconds."""
-    finished = asyncio.Event()
-
-    async def maintain_lease() -> None:
-        while not finished.is_set():
-            try:
-                await asyncio.wait_for(finished.wait(), timeout=_HEARTBEAT_INTERVAL)
-            except TimeoutError:
-                if not heartbeat():
-                    raise WorkerLeaseLostError() from None
-
-    async def run_operation() -> T:
-        return await operation()
-
-    async with semaphore:
-        heartbeat_task = asyncio.create_task(maintain_lease())
-        operation_task = asyncio.create_task(run_operation())
-        try:
-            done, _ = await asyncio.wait(
-                {heartbeat_task, operation_task}, return_when=asyncio.FIRST_COMPLETED
-            )
-            if heartbeat_task in done:
-                await heartbeat_task
-            return await operation_task
-        finally:
-            finished.set()
-            heartbeat_task.cancel()
-            operation_task.cancel() if not operation_task.done() else None
-            await asyncio.gather(heartbeat_task, operation_task, return_exceptions=True)
-
-
 def _require_utc(value: datetime, name: str) -> None:
     """Reject naive and non-UTC values used for lease and retention decisions."""
     if value.tzinfo is None or value.utcoffset() != timedelta(0):
         raise ValueError(f"{name} must be a timezone-aware UTC timestamp")
-
-
-def _required_int(value: object, field_name: str) -> int:
-    """Require an integer returned by Postgres."""
-    if not isinstance(value, int):
-        raise RuntimeError(f"Postgres returned an invalid {field_name} value")
-    return value
-
-
-def _optional_int(value: object, field_name: str) -> int | None:
-    """Require an optional integer returned by Postgres."""
-    if value is None:
-        return None
-    return _required_int(value, field_name)
-
-
-def _required_str(value: object, field_name: str) -> str:
-    """Require a string returned by Postgres."""
-    if not isinstance(value, str):
-        raise RuntimeError(f"Postgres returned an invalid {field_name} value")
-    return value
-
-
-def _optional_uuid(value: object, field_name: str) -> UUID | None:
-    """Require an optional UUID returned by Postgres."""
-    if value is None:
-        return None
-    if not isinstance(value, UUID):
-        raise RuntimeError(f"Postgres returned an invalid {field_name} value")
-    return value

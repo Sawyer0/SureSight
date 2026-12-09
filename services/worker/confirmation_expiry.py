@@ -14,7 +14,8 @@ from urllib.request import Request, urlopen
 from psycopg import connect
 from services.worker.settings import Settings
 
-from suresight_core.changes.confirmations import PendingConfirmation, expire_pending_confirmations
+from suresight_core.changes.confirmation_expiry import expire_pending_confirmations
+from suresight_core.changes.confirmation_types import PendingConfirmation
 
 logger = logging.getLogger(__name__)
 

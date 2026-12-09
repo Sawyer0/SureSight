@@ -12,17 +12,16 @@ from psycopg import connect
 from psycopg.errors import UniqueViolation
 
 from database_settings import DatabaseSettings
-from suresight_core.jobs import worker_jobs
+from suresight_core.jobs import worker_heartbeat
 from suresight_core.jobs.ids import new_ulid, require_ulid
+from suresight_core.jobs.worker_heartbeat import WorkerLeaseLostError, run_with_heartbeat
 from suresight_core.jobs.worker_jobs import (
-    WorkerLeaseLostError,
     claim_worker_job,
     complete_worker_job,
     enqueue_worker_job,
     fail_worker_job,
     heartbeat_worker_job,
     prune_worker_jobs,
-    run_with_heartbeat,
 )
 
 
@@ -263,7 +262,7 @@ async def test_long_media_task_renews_lease_and_stops_when_fenced(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Long work receives periodic heartbeats and is cancelled when fencing fails."""
-    monkeypatch.setattr(worker_jobs, "_HEARTBEAT_INTERVAL", 0.01)
+    monkeypatch.setattr(worker_heartbeat, "_HEARTBEAT_INTERVAL", 0.01)
     heartbeat_count = 0
 
     def heartbeat() -> bool:

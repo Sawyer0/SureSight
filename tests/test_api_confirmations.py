@@ -16,7 +16,7 @@ from services.api.main import create_app
 from services.api.settings import Settings
 
 from database_settings import DatabaseSettings
-from suresight_core.changes.confirmations import PendingConfirmation
+from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.changes.contracts import ValidatedChange, canonical_batch_hash
 
 

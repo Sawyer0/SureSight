@@ -4,18 +4,26 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
 from fastmcp import FastMCP
 from fastmcp.tools import InputRequiredToolResult
-from services.mcp.change_tool import (
+from psycopg import connect
+from psycopg_pool import ConnectionPool
+from services.mcp.change_confirmation_flow import (
     active_person_at_home_ids,
-    create_change_tool,
     pending_change_result,
     verified_thread_id,
 )
+from services.mcp.change_tool import create_change_tool
 
+from database_settings import DatabaseSettings
 from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.changes.confirmations import create_pending_confirmation
+from suresight_core.changes.contracts import validate_change_batch
+from suresight_core.db.pools import create_write_pool
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.ring.crypto import TokenKeyring
 
@@ -38,6 +46,14 @@ class _Connection:
         self.query = query
         self.parameters = parameters
         return _Rows(self.rows)
+
+
+class _StateContext:
+    def __init__(self, state: dict[str, object]) -> None:
+        self.state = state
+
+    async def get_state(self, key: str) -> object:
+        return self.state.get(key)
 
 
 def _claims(thread_id: str | None = None) -> SessionClaims:
@@ -127,3 +143,97 @@ def test_signed_claim_supplies_thread_id() -> None:
 
     assert verified_thread_id(_claims(thread_id)) == thread_id
     assert verified_thread_id(_claims()) is None
+
+
+@pytest.mark.parametrize("terminal_status", ("applied", "declined"))
+def test_terminal_batch_can_be_proposed_again(
+    terminal_status: str,
+) -> None:
+    """A terminal row with the same hash does not suppress a later proposal."""
+    dsn = DatabaseSettings.load().database_url
+    user_id, home_id, member_id = uuid4(), uuid4(), uuid4()
+    now = datetime.now(UTC)
+    thread_id = f"thread-{new_ulid()}"
+    claims = SessionClaims(
+        iss="suresight-host",
+        aud="suresight-mcp",
+        jti=new_ulid(),
+        iat=int(now.timestamp()),
+        exp=int(now.timestamp()) + 120,
+        user_id=user_id,
+        member_id=member_id,
+        home_id=home_id,
+        role="holder",
+        can_look_in=False,
+        channel="app",
+        thread_id=thread_id,
+    )
+    changes: list[dict[str, object]] = [{"type": "set_look_in_pause", "params": {"paused": True}}]
+    validated = validate_change_batch("holder", changes)
+    pool: ConnectionPool = create_write_pool(dsn)
+    try:
+        with connect(dsn) as connection:
+            connection.execute(
+                "INSERT INTO app.users (id, display_name) VALUES (%s, 'Repeat proposer')",
+                (user_id,),
+            )
+            connection.execute(
+                "INSERT INTO app.homes (id, holder_user_id, name) "
+                "VALUES (%s, %s, 'Repeat proposal')",
+                (home_id, user_id),
+            )
+            connection.execute(
+                """
+                INSERT INTO app.members (
+                    id, home_id, user_id, short_ref, display_name, role, invite_status
+                ) VALUES (%s, %s, %s, 'holder-repeat', 'Holder', 'holder', 'accepted')
+                """,
+                (member_id, home_id, user_id),
+            )
+            old_confirmation, _ = create_pending_confirmation(
+                connection,
+                claims=claims,
+                changes=validated,
+                approval_mode="caller_only",
+                channel="app",
+                required_approver_ids=(member_id,),
+                now=now,
+                langgraph_thread_id=thread_id,
+            )
+            connection.execute(
+                "UPDATE app.pending_confirmations SET status = %s WHERE id = %s",
+                (terminal_status, old_confirmation.id),
+            )
+
+        state_context = _StateContext(
+            {"suresight_session_claims": claims, "suresight_database_pool": pool}
+        )
+        result = asyncio.run(
+            create_change_tool(
+                "https://app.example.test",
+                TokenKeyring(current_version=1, keys={1: b"k" * 32}),
+            )(
+                str(home_id),
+                changes,
+                state_context,  # type: ignore[arg-type]
+            )
+        )
+
+        assert isinstance(result, InputRequiredToolResult)
+        with connect(dsn) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, status FROM app.pending_confirmations
+                WHERE home_id = %s AND actor_member_id = %s ORDER BY created_at, id
+                """,
+                (home_id, member_id),
+            ).fetchall()
+        assert len(rows) == 2
+        assert rows[0] == (old_confirmation.id, terminal_status)
+        assert rows[1][0] != old_confirmation.id
+        assert rows[1][1] == "pending"
+    finally:
+        pool.close()
+        with connect(dsn) as connection:
+            connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
+            connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
