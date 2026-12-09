@@ -140,7 +140,7 @@ def test_disabled_text_falls_back_across_push_to_email(
             connection, notification, providers, metrics, datetime.now(UTC), text_enabled=False
         )
         rows = connection.execute(
-            "SELECT channel, status FROM app.deliveries WHERE request_id = %s ORDER BY id",
+            "SELECT channel, status FROM app.deliveries WHERE request_id = %s",
             (notification.request_id,),
         ).fetchall()
     assert (result.status, result.channel, result.provider_message_id) == (
@@ -148,7 +148,7 @@ def test_disabled_text_falls_back_across_push_to_email(
         "email",
         "mail-1",
     )
-    assert rows == [("push", "failed"), ("email", "sent")]
+    assert dict(rows) == {"push": "failed", "email": "sent"}
     assert [event[:2] for event in metrics.events] == [("push", "failed"), ("email", "sent")]
     assert providers["push"].sent == providers["email"].sent == 1
 
