@@ -7,7 +7,7 @@
 
 ## 2. Ring OAuth & Token Exchange (`services/api/`)
 
-- [ ] 2.1 Add expand-and-contract Alembic migration (`002_unclaimed_ring_tokens.py`) for `app.unclaimed_ring_tokens` and implement FastAPI routes in `services/api/routes/ring_oauth.py` for Token Exchange (`POST https://oauth.ring.com/oauth/token` within 60s -> `POST`/`PATCH /v1/accounts/me/app-integrations` -> `app.unclaimed_ring_tokens`), `/link` constant-time URL-safe Base64 nonce claim (writing `app.ring_links` and triggering device discovery), and 15-minute unclaimed token cleanup.
+- [x] 2.1 Add expand-and-contract Alembic migration (`002_unclaimed_ring_tokens.py`) for `app.unclaimed_ring_tokens` and implement FastAPI routes in `services/api/routes/ring_oauth.py` for Token Exchange (`POST https://oauth.ring.com/oauth/token` within 60s -> `POST`/`PATCH /v1/accounts/me/app-integrations` -> `app.unclaimed_ring_tokens`), `/link` constant-time URL-safe Base64 nonce claim (writing `app.ring_links` and triggering device discovery), and 15-minute unclaimed token cleanup.
 - [ ] 2.2 Add `pytest` integration tests against real Postgres + mock Ring OAuth server covering happy-path linking, constant-time nonce mismatch rejection, expired 15-minute unclaimed cleanup, expired 60s code failure, and `invalid_grant` / broken link state.
 
 ## 3. Raw-Body HMAC Webhook Ingestion (`services/api/` & `services/worker/`)

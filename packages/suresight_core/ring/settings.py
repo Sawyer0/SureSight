@@ -21,13 +21,15 @@ class RingSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SURESIGHT_RING_")
 
     oauth_client_id: SecretStr
+    oauth_client_secret: SecretStr
+    appstore_hmac_key: SecretStr
     app_name: str
     app_version: str
     hardware_id: UUID
     token_encryption_keys: dict[int, SecretStr]
     current_key_version: int
     token_endpoint_url: str = DEFAULT_RING_TOKEN_ENDPOINT
-    refresh_timeout_seconds: int = 10
+    refresh_timeout_seconds: int = Field(default=10, gt=0, le=60)
     api_base_url: str = DEFAULT_RING_API_BASE_URL
     static_egress_proxy_url: SecretStr | None = None
     api_timeout_seconds: int = Field(default=15, gt=0, le=60)
@@ -65,6 +67,14 @@ class RingSettings(BaseSettings):
         if self.api_retry_max_seconds < self.api_retry_base_seconds:
             raise ValueError("Ring API maximum retry delay must be >= base retry delay")
         return self
+
+    @field_validator("appstore_hmac_key")
+    @classmethod
+    def validate_appstore_hmac_key(cls, value: SecretStr) -> SecretStr:
+        """Require a strong Ring-provisioned HMAC key without exposing its value."""
+        if len(value.get_secret_value().encode("utf-8")) < 32:
+            raise ValueError("SURESIGHT_RING_APPSTORE_HMAC_KEY must contain 32 bytes")
+        return value
 
     @classmethod
     def load(cls) -> RingSettings:

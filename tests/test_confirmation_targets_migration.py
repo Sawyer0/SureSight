@@ -19,6 +19,7 @@ _INTERMEDIATE_REVISIONS = {
     "002_confirmation_targets",
     "003_checkin_enabled",
     "004_invitation_delivery_secret",
+    "006_unclaimed_ring_tokens",
 }
 _TARGET_REVISION = "005_confirmation_notice"
 
@@ -121,7 +122,7 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
             ),
         )
 
-    command.upgrade(config, "head")
+    command.upgrade(config, _TARGET_REVISION)
     assert _current_revision(database_url) == _TARGET_REVISION
     with connect(database_url, autocommit=True) as connection:
         assert connection.execute(
@@ -627,4 +628,4 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
         ).fetchone() == (0,)
 
     command.upgrade(config, "head")
-    assert _current_revision(database_url) == _TARGET_REVISION
+    assert _current_revision(database_url) == "006_unclaimed_ring_tokens"

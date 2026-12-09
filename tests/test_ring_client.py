@@ -58,6 +58,8 @@ def _settings(api_base_url: str) -> RingSettings:
     """Create valid Ring settings for a loopback API endpoint."""
     return RingSettings(
         oauth_client_id=SecretStr("test-client"),
+        oauth_client_secret=SecretStr("test-secret"),
+        appstore_hmac_key=SecretStr("h" * 32),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),

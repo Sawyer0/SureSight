@@ -51,8 +51,27 @@ class RingTokenClient:
                 "grant_type": "refresh_token",
                 "refresh_token": refresh_token,
                 "client_id": self._settings.oauth_client_id.get_secret_value(),
+                "client_secret": self._settings.oauth_client_secret.get_secret_value(),
             }
         ).encode("ascii")
+        return self._request_tokens(request_body)
+
+    def exchange_authorization_code(self, code: str) -> RefreshedTokens:
+        """Exchange a short-lived Ring authorization code for OAuth credentials."""
+        if not code:
+            raise ValueError("A Ring authorization code is required")
+        request_body = urlencode(
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "client_id": self._settings.oauth_client_id.get_secret_value(),
+                "client_secret": self._settings.oauth_client_secret.get_secret_value(),
+            }
+        ).encode("ascii")
+        return self._request_tokens(request_body)
+
+    def _request_tokens(self, request_body: bytes) -> RefreshedTokens:
+        """Submit one OAuth grant and validate its response without exposing inputs."""
         request = Request(
             self._settings.token_endpoint_url,
             data=request_body,

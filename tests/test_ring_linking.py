@@ -138,6 +138,8 @@ def _ring_client(endpoint: str, link_id: UUID) -> RingClient:
     """Create a local Ring client whose token provider verifies its link argument."""
     settings = RingSettings(
         oauth_client_id=SecretStr("test-client"),
+        oauth_client_secret=SecretStr("test-secret"),
+        appstore_hmac_key=SecretStr("h" * 32),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),
