@@ -5,6 +5,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg import AsyncConnection
+from psycopg.rows import DictRow, dict_row
+from psycopg_pool import AsyncConnectionPool
 from services.agent.resume import register_resume_route
 from services.agent.settings import Settings
 from services.agent.status import register_status_routes
@@ -16,18 +19,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-        async with AsyncPostgresSaver.from_conn_string(
-            configured.database_url_direct
-        ) as migration_saver:
-            await migration_saver.setup()
-        async with AsyncPostgresSaver.from_conn_string(configured.database_url) as runtime_saver:
-            app.state.checkpointer = runtime_saver
+        async with AsyncConnectionPool[AsyncConnection[DictRow]](
+            conninfo=configured.database_url_direct,
+            min_size=1,
+            max_size=1,
+            kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
+            open=False,
+        ) as migration_pool:
+            await migration_pool.wait()
+            await AsyncPostgresSaver(migration_pool).setup()
+
+        async with AsyncConnectionPool[AsyncConnection[DictRow]](
+            conninfo=configured.database_url,
+            min_size=1,
+            max_size=10,
+            kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
+            open=False,
+        ) as runtime_pool:
+            await runtime_pool.wait()
+            app.state.checkpointer = AsyncPostgresSaver(runtime_pool)
+            app.state.checkpoint_pool = runtime_pool
             yield
 
     app = FastAPI(title="SureSight Agent", lifespan=lifespan)
     register_status_routes(app, configured)
     register_resume_route(app, configured)
     return app
-
-
-app = create_app()

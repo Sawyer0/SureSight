@@ -30,6 +30,3 @@ def create_app(settings: Settings | None = None, *, clock: Clock | None = None) 
     app = FastAPI(title="SureSight Worker", lifespan=lifespan)
     register_status_routes(app, configured)
     return app
-
-
-app = create_app()

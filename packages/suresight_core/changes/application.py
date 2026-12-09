@@ -263,6 +263,7 @@ def undo_change(
             confirmation,
             raw_changes,
             change_id,
+            now,
         )
 
 
@@ -331,10 +332,13 @@ def _restore_approved_change(
     confirmation: PendingConfirmation,
     raw_changes: list[object],
     change_id: UUID,
+    now: datetime,
 ) -> AppliedChange:
     """Validate source eligibility, restore its snapshots, and append one reversal row."""
     source = _load_undo_source(connection, confirmation.home_id, raw_changes, change_id)
-    reversed_targets = _restore_undo_targets(connection, confirmation.home_id, source["detail"])
+    reversed_targets = _restore_undo_targets(
+        connection, confirmation.home_id, source["detail"], now
+    )
     reversal_id = uuid4()
     short_ref = allocate_short_ref(connection, confirmation.home_id, "change")
     connection.execute(
@@ -404,14 +408,17 @@ def _load_undo_source(
 
 
 def _restore_undo_targets(
-    connection: Connection[tuple[object, ...]], home_id: UUID, detail_value: object
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    detail_value: object,
+    now: datetime,
 ) -> list[dict[str, object]]:
     """Restore all recorded targets in reverse mutation order."""
     targets = _as_mapping(detail_value).get("targets")
     if not isinstance(targets, list) or not targets:
         raise ChangeApplicationError("CONFLICT", "The change has no reversible target snapshot")
     return [
-        _restore_snapshot(connection, home_id, _as_mapping(target))
+        _restore_snapshot(connection, home_id, _as_mapping(target), now)
         for target in reversed(cast(list[object], targets))
     ]
 
@@ -430,17 +437,18 @@ def resolve_change_ref(
 
 
 def clear_invitation_delivery_secret(
-    connection: Connection[tuple[object, ...]], invitation_id: UUID
+    connection: Connection[tuple[object, ...]], invitation_id: UUID, now: datetime
 ) -> bool:
     """Clear one delivered invitation envelope; return false when already clear."""
+    _require_utc(now)
     row = connection.execute(
         """
         UPDATE app.member_invitations
-        SET token_enc = NULL, updated_at = now()
+        SET token_enc = NULL, updated_at = %s
         WHERE id = %s AND token_enc IS NOT NULL
         RETURNING id
         """,
-        (invitation_id,),
+        (now, invitation_id),
     ).fetchone()
     if row is not None:
         return True
@@ -467,7 +475,7 @@ def _apply_one(
     )
     if member_result is not None:
         return member_result
-    home_result = _apply_home_change(connection, confirmation.home_id, kind, params)
+    home_result = _apply_home_change(connection, confirmation.home_id, kind, params, now)
     if home_result is not None:
         return home_result
     device_result = _apply_device_change(connection, confirmation, kind, params, now)
@@ -503,24 +511,26 @@ def _apply_member_change(
             True,
         )
     if kind == "update_member":
-        return _update_member(connection, confirmation.home_id, params), True
+        return _update_member(connection, confirmation.home_id, params, now), True
     if kind == "remove_member":
+        target_id = _resolve_action_member(connection, confirmation, params, self_only=False)
         return _update_member_fields(
             connection,
             confirmation.home_id,
-            _resolve_member(connection, confirmation.home_id, _str(params, "member_id")),
+            target_id,
             "members",
             {"invite_status": "revoked"},
             excluded_roles={"holder"},
+            now=now,
         ), True
     if kind == "set_manager":
         member_id = _resolve_member(connection, confirmation.home_id, _str(params, "member_id"))
         is_manager = _boolean(params, "is_manager")
-        return _set_manager(connection, confirmation.home_id, member_id, is_manager), True
+        return _set_manager(connection, confirmation.home_id, member_id, is_manager, now), True
     if kind == "set_escalation_order":
-        return _set_escalation_order(connection, confirmation.home_id, params), True
+        return _set_escalation_order(connection, confirmation.home_id, params, now), True
     if kind == "set_daily_check_in":
-        return _set_daily_check_in(connection, confirmation.home_id, params), True
+        return _set_daily_check_in(connection, confirmation.home_id, params, now), True
     if kind == "set_look_in_access":
         return _update_member_fields(
             connection,
@@ -529,19 +539,38 @@ def _apply_member_change(
             "members",
             {"can_look_in": _boolean(params, "allowed")},
             excluded_roles={"holder", "person_at_home"} if _boolean(params, "allowed") else set(),
+            now=now,
         ), True
     if kind == "set_alert_preferences":
+        target_id = _resolve_action_member(connection, confirmation, params, self_only=True)
         return _update_member_fields(
             connection,
             confirmation.home_id,
-            _resolve_member(connection, confirmation.home_id, _str(params, "member_id")),
+            target_id,
             "members",
             {
                 "channels": cast(list[str], params["channels"]),
                 "quiet_hours": params["quiet_hours"],
             },
+            now=now,
         ), True
     return None
+
+
+def _resolve_action_member(
+    connection: Connection[tuple[object, ...]],
+    confirmation: PendingConfirmation,
+    params: Mapping[str, object],
+    *,
+    self_only: bool,
+) -> UUID:
+    target_id = _resolve_member(connection, confirmation.home_id, _str(params, "member_id"))
+    if target_id != confirmation.actor_member_id and (
+        self_only or confirmation.actor_role not in {"holder", "manager"}
+    ):
+        action = "change their own alert preferences" if self_only else "remove themselves"
+        raise ChangeApplicationError("FORBIDDEN_ROLE", f"Members can only {action}")
+    return target_id
 
 
 def _apply_home_change(
@@ -549,10 +578,11 @@ def _apply_home_change(
     home_id: UUID,
     kind: str,
     params: Mapping[str, object],
+    now: datetime,
 ) -> tuple[list[dict[str, object]], bool] | None:
     if kind == "set_look_in_pause":
         return _update_home(
-            connection, home_id, {"look_in_paused": _boolean(params, "paused")}
+            connection, home_id, {"look_in_paused": _boolean(params, "paused")}, now
         ), True
     if kind == "set_media_sharing":
         photos = _boolean(params, "photos")
@@ -565,12 +595,14 @@ def _apply_home_change(
                 "media_photos_enabled": photos,
                 "media_clips_enabled": clips,
             },
+            now,
         ), True
     if kind == "set_away":
         return _update_home(
             connection,
             home_id,
             {"until": params.get("until"), "note": params.get("note")},
+            now,
             include={"until", "note"},
             field_names={"until": "away_until", "note": "away_note"},
         ), True
@@ -583,7 +615,7 @@ def _apply_home_change(
         }
         if "time" in params:
             updates["nightly_sweep_time_local"] = params["time"]
-        return _update_home(connection, home_id, updates), True
+        return _update_home(connection, home_id, updates, now), True
     if kind == "set_storm_check":
         updates = {
             "storm_check_enabled": _boolean(params, "enabled"),
@@ -593,7 +625,7 @@ def _apply_home_change(
         }
         if "zip" in params:
             updates["zip_code"] = params["zip"]
-        return _update_home(connection, home_id, updates), True
+        return _update_home(connection, home_id, updates, now), True
     return None
 
 
@@ -607,7 +639,7 @@ def _apply_device_change(
     if kind == "set_camera_checks":
         device_id = _resolve_device(connection, confirmation.home_id, _str(params, "device_id"))
         return _update_device(
-            connection, confirmation.home_id, device_id, _boolean(params, "enabled")
+            connection, confirmation.home_id, device_id, _boolean(params, "enabled"), now
         ), True
     if kind == "set_watch":
         return _create_watch(connection, confirmation, params, now), True
@@ -698,7 +730,10 @@ def _create_invitation(
 
 
 def _update_member(
-    connection: Connection[tuple[object, ...]], home_id: UUID, params: Mapping[str, object]
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    params: Mapping[str, object],
+    now: datetime,
 ) -> list[dict[str, object]]:
     fields: dict[str, object] = {}
     if "gets" in params:
@@ -711,11 +746,16 @@ def _update_member(
         _resolve_member(connection, home_id, _str(params, "member_id")),
         "members",
         fields,
+        now=now,
     )
 
 
 def _set_manager(
-    connection: Connection[tuple[object, ...]], home_id: UUID, member_id: UUID, is_manager: bool
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    member_id: UUID,
+    is_manager: bool,
+    now: datetime,
 ) -> list[dict[str, object]]:
     row = _select_row(connection, "members", home_id, member_id)
     if row is None:
@@ -730,11 +770,15 @@ def _set_manager(
         member_id,
         {"role": "manager" if is_manager else "circle_member"},
         before=row,
+        now=now,
     )
 
 
 def _set_escalation_order(
-    connection: Connection[tuple[object, ...]], home_id: UUID, params: Mapping[str, object]
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    params: Mapping[str, object],
+    now: datetime,
 ) -> list[dict[str, object]]:
     member_ids = [_uuid_from_text(item) for item in _string_list(params, "member_ids")]
     rows = connection.execute(
@@ -760,13 +804,17 @@ def _set_escalation_order(
                 member_id,
                 {"escalation_rank": rank},
                 before=before_by_id[str(member_id)],
+                now=now,
             )
         )
     return snapshots
 
 
 def _set_daily_check_in(
-    connection: Connection[tuple[object, ...]], home_id: UUID, params: Mapping[str, object]
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    params: Mapping[str, object],
+    now: datetime,
 ) -> list[dict[str, object]]:
     enabled = _boolean(params, "enabled")
     current = _select_row(connection, "homes", home_id, home_id)
@@ -782,7 +830,7 @@ def _set_daily_check_in(
         updates["checkin_channel"] = {"tap_text": "text", "tap_push": "push"}.get(channel, channel)
     if "wait_minutes" in params:
         updates["checkin_wait_minutes"] = params["wait_minutes"]
-    return _update_row(connection, "homes", home_id, home_id, updates, before=current)
+    return _update_row(connection, "homes", home_id, home_id, updates, before=current, now=now)
 
 
 def _create_export(
@@ -872,6 +920,7 @@ def _update_home(
     connection: Connection[tuple[object, ...]],
     home_id: UUID,
     updates: Mapping[str, object],
+    now: datetime,
     *,
     include: set[str] | None = None,
     field_names: Mapping[str, str] | None = None,
@@ -882,7 +931,7 @@ def _update_home(
             for name, value in updates.items()
             if name in include
         }
-    return _update_row(connection, "homes", home_id, home_id, updates)
+    return _update_row(connection, "homes", home_id, home_id, updates, now=now)
 
 
 def _update_member_fields(
@@ -892,6 +941,7 @@ def _update_member_fields(
     table: str,
     updates: Mapping[str, object],
     *,
+    now: datetime,
     excluded_roles: set[str] | None = None,
 ) -> list[dict[str, object]]:
     before = _select_row(connection, table, home_id, member_id)
@@ -902,13 +952,19 @@ def _update_member_fields(
         raise ChangeApplicationError(
             "FORBIDDEN_ROLE", "This member cannot be changed by this action"
         )
-    return _update_row(connection, table, home_id, member_id, updates, before=before)
+    return _update_row(connection, table, home_id, member_id, updates, before=before, now=now)
 
 
 def _update_device(
-    connection: Connection[tuple[object, ...]], home_id: UUID, device_id: UUID, enabled: bool
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    device_id: UUID,
+    enabled: bool,
+    now: datetime,
 ) -> list[dict[str, object]]:
-    return _update_row(connection, "devices", home_id, device_id, {"checks_enabled": enabled})
+    return _update_row(
+        connection, "devices", home_id, device_id, {"checks_enabled": enabled}, now=now
+    )
 
 
 def _update_row(
@@ -918,6 +974,7 @@ def _update_row(
     row_id: UUID,
     updates: Mapping[str, object],
     *,
+    now: datetime,
     before: dict[str, object] | None = None,
 ) -> list[dict[str, object]]:
     if not updates:
@@ -965,14 +1022,14 @@ def _update_row(
         sql.SQL("{} = %s").format(sql.Identifier(column)) for column in updates
     )
     scope, scope_params = _target_scope(table, home_id, row_id)
-    query = sql.SQL("UPDATE {} SET {}, updated_at = now() {} RETURNING to_jsonb({})").format(
+    query = sql.SQL("UPDATE {} SET {}, updated_at = %s {} RETURNING to_jsonb({})").format(
         sql.Identifier("app", table), assignments, scope, sql.Identifier(table)
     )
     update_values = tuple(
         Jsonb(value) if column == "quiet_hours" and value is not None else value
         for column, value in updates.items()
     )
-    row = connection.execute(query, (*update_values, *scope_params)).fetchone()
+    row = connection.execute(query, (*update_values, now, *scope_params)).fetchone()
     if row is None:
         raise ChangeApplicationError("NOT_FOUND", "The change target does not exist in this home")
     after = _row_json(row[0])
@@ -1041,7 +1098,10 @@ def _resolve_member(
 
 
 def _restore_snapshot(
-    connection: Connection[tuple[object, ...]], home_id: UUID, snapshot: Mapping[str, object]
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    snapshot: Mapping[str, object],
+    now: datetime,
 ) -> dict[str, object]:
     table = _as_str(snapshot.get("target"))
     row_id = _as_uuid(snapshot.get("id"))
@@ -1055,10 +1115,10 @@ def _restore_snapshot(
     if current != after:
         raise ChangeApplicationError("CONFLICT", "The target changed after the original change")
     if before is None:
-        return _delete_created_target(connection, table, home_id, row_id, current)
+        return _delete_created_target(connection, table, home_id, row_id, current, now)
     if after is None:
         return _restore_removed_target(connection, table, row_id, before)
-    return _restore_existing_target(connection, table, home_id, row_id, before, current, after)
+    return _restore_existing_target(connection, table, home_id, row_id, before, current, after, now)
 
 
 def _delete_created_target(
@@ -1067,6 +1127,7 @@ def _delete_created_target(
     home_id: UUID,
     row_id: UUID,
     current: dict[str, object] | None,
+    now: datetime,
 ) -> dict[str, object]:
     if table not in _RESTORABLE_TABLES or current is None:
         raise ChangeApplicationError("CONFLICT", "The created target is no longer present")
@@ -1074,11 +1135,11 @@ def _delete_created_target(
         connection.execute(
             """
             UPDATE app.worker_jobs
-            SET status = 'skipped', updated_at = now()
+            SET status = 'skipped', updated_at = %s
             WHERE kind = 'member_invitation' AND status = 'queued'
               AND payload ->> 'invitation_id' = %s
             """,
-            (str(row_id),),
+            (now, str(row_id)),
         )
     scope, scope_params = _target_scope(table, home_id, row_id)
     connection.execute(
@@ -1106,7 +1167,12 @@ def _restore_removed_target(
         sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
             sql.Identifier("app", table), columns, placeholders
         ),
-        tuple(before[field] for field in fields),
+        tuple(
+            Jsonb(before[field])
+            if field in {"quiet_hours", "crop_bbox"} and before[field] is not None
+            else before[field]
+            for field in fields
+        ),
     )
     return _snapshot(table, row_id, None, before)
 
@@ -1119,6 +1185,7 @@ def _restore_existing_target(
     before: dict[str, object],
     current: dict[str, object] | None,
     after: dict[str, object],
+    now: datetime,
 ) -> dict[str, object]:
     if current is None:
         raise ChangeApplicationError("CONFLICT", "The target changed after the original change")
@@ -1141,10 +1208,19 @@ def _restore_existing_target(
     )
     scope, scope_params = _target_scope(table, home_id, row_id)
     connection.execute(
-        sql.SQL("UPDATE {} SET {}, updated_at = now() {}").format(
+        sql.SQL("UPDATE {} SET {}, updated_at = %s {}").format(
             sql.Identifier("app", table), assignments, scope
         ),
-        (*(before[field] for field in fields), *scope_params),
+        (
+            *(
+                Jsonb(before[field])
+                if field in {"quiet_hours", "crop_bbox"} and before[field] is not None
+                else before[field]
+                for field in fields
+            ),
+            now,
+            *scope_params,
+        ),
     )
     restored = _select_row(connection, table, home_id, row_id)
     if restored is None:

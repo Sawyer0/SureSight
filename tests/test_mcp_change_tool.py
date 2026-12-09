@@ -91,6 +91,7 @@ def test_caller_only_app_change_returns_url_mode() -> None:
 
     result = pending_change_result(
         confirmation_id,
+        new_ulid(),
         (uuid4(),),
         caller_only=True,
         channel="app",
@@ -107,6 +108,7 @@ def test_multi_party_change_returns_waiting_on_approvers() -> None:
 
     result = pending_change_result(
         confirmation_id,
+        new_ulid(),
         (caller_id, person_at_home_id),
         caller_only=False,
         channel="app",

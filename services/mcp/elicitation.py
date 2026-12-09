@@ -13,12 +13,14 @@ from mcp.types import ElicitRequest, ElicitRequestURLParams, InputRequiredResult
 def confirmation_url_result(
     confirmation_id: UUID | str,
     *,
+    elicitation_id: str,
     app_origin: str,
     message: str = "Review and approve this change in SureSight.",
 ) -> InputRequiredToolResult:
     """Build a modern MCP URL elicitation that resumes with opaque confirmation state."""
     parsed_confirmation_id = _parse_confirmation_id(confirmation_id)
-    confirmation_key = str(parsed_confirmation_id)
+    if not elicitation_id or elicitation_id != elicitation_id.strip():
+        raise ValueError("elicitation_id must be a non-empty opaque identifier")
     confirm_url = _confirmation_url(app_origin, parsed_confirmation_id)
     if not message.strip():
         raise ValueError("The confirmation elicitation message is required")
@@ -31,8 +33,8 @@ def confirmation_url_result(
         )
     )
     input_required = InputRequiredResult(
-        input_requests={confirmation_key: request},
-        request_state=confirmation_key,
+        input_requests={elicitation_id: request},
+        request_state=elicitation_id,
     )
     return InputRequiredToolResult(input_required)
 

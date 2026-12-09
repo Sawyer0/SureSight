@@ -151,7 +151,17 @@ def test_retryable_failure_sets_exponential_backoff(created_job_ids: list[int]) 
     with connect(_dsn()) as connection:
         claimed = claim_worker_job(connection, "worker-retry", now)
         assert claimed is not None
-        assert fail_worker_job(connection, job_id, "worker-retry", "temporary", now) == "queued"
+        assert (
+            fail_worker_job(
+                connection,
+                job_id,
+                "worker-retry",
+                "temporary",
+                now,
+                jitter=lambda: 0.5,
+            )
+            == "queued"
+        )
         row = connection.execute(
             "SELECT run_at, locked_by, lease_until FROM app.worker_jobs WHERE id = %s",
             (job_id,),
@@ -159,6 +169,52 @@ def test_retryable_failure_sets_exponential_backoff(created_job_ids: list[int]) 
     assert row is not None
     assert row[0] == now + timedelta(seconds=5)
     assert row[1:] == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("jitter_fraction", "expected_seconds"),
+    ((0.0, 2.5), (1.0, 7.5)),
+)
+def test_retry_backoff_jitter_is_bounded_and_injectable(
+    created_job_ids: list[int], jitter_fraction: float, expected_seconds: float
+) -> None:
+    """Retry scheduling applies deterministic injected jitter to its capped delay."""
+    now = datetime.now(UTC)
+    job_id = _enqueue(created_job_ids, run_at=now, max_attempts=2)
+    with connect(_dsn()) as connection:
+        claim_worker_job(connection, "worker-jitter", now)
+        assert (
+            fail_worker_job(
+                connection,
+                job_id,
+                "worker-jitter",
+                "temporary",
+                now,
+                jitter=lambda: jitter_fraction,
+            )
+            == "queued"
+        )
+        row = connection.execute(
+            "SELECT run_at FROM app.worker_jobs WHERE id = %s", (job_id,)
+        ).fetchone()
+    assert row == (now + timedelta(seconds=expected_seconds),)
+
+
+def test_retry_backoff_rejects_invalid_jitter_source(created_job_ids: list[int]) -> None:
+    """An invalid random source fails before mutating the durable job row."""
+    now = datetime.now(UTC)
+    job_id = _enqueue(created_job_ids, run_at=now, max_attempts=2)
+    with connect(_dsn()) as connection:
+        claim_worker_job(connection, "worker-jitter", now)
+        with pytest.raises(ValueError, match="between zero and one"):
+            fail_worker_job(
+                connection,
+                job_id,
+                "worker-jitter",
+                "temporary",
+                now,
+                jitter=lambda: 1.5,
+            )
 
 
 def test_retention_deletes_children_before_parents(created_job_ids: list[int]) -> None:

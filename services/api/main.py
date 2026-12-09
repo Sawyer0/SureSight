@@ -16,6 +16,3 @@ def create_app(
     register_status_routes(app, configured)
     register_confirmation_routes(app, configured, resume_client)
     return app
-
-
-app = create_app()

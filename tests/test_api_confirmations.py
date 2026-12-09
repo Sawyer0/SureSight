@@ -89,7 +89,9 @@ def approval_fixture() -> Iterator[tuple[UUID, UUID, tuple[UUID, ...], UUID]]:
         )
     yield home_id, confirmation_id, member_ids, user_ids[1]
     with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute("SET ROLE suresight_migrator")
         connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
+        connection.execute("RESET ROLE")
         connection.execute("DELETE FROM app.users WHERE id = ANY(%s)", (list(user_ids),))
 
 
@@ -255,3 +257,29 @@ def test_declined_caller_confirmation_never_changes_target_state(
         assert connection.execute(
             "SELECT away_note FROM app.homes WHERE holder_user_id = %s", (user_id,)
         ).fetchone() == (None,)
+
+
+def test_final_multi_party_approval_rejects_changed_initiator_membership(
+    approval_fixture: tuple[UUID, UUID, tuple[UUID, ...], UUID],
+) -> None:
+    """A valid second approver cannot apply a batch after its initiator is demoted."""
+    home_id, confirmation_id, member_ids, responder_user_id = approval_fixture
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute(
+            "UPDATE app.members SET role = 'manager' WHERE id = %s",
+            (member_ids[0],),
+        )
+
+    response = _client(responder_user_id).post(
+        f"/confirm/{confirmation_id}", json={"action": "accept"}
+    )
+
+    assert response.status_code == 403
+    with connect(DatabaseSettings.load().database_url) as connection:
+        assert connection.execute(
+            "SELECT status, approved_by_ids FROM app.pending_confirmations WHERE id = %s",
+            (confirmation_id,),
+        ).fetchone() == ("pending", [member_ids[0]])
+        assert connection.execute(
+            "SELECT media_sharing_enabled FROM app.homes WHERE id = %s", (home_id,)
+        ).fetchone() == (False,)

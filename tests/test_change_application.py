@@ -8,7 +8,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from threading import Barrier
-from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -69,6 +68,7 @@ def _approved_confirmation(
     member_id: UUID,
     changes: tuple[ValidatedChange, ...],
     now: datetime,
+    actor_role: SessionRole = "holder",
 ) -> PendingConfirmation:
     confirmation_id = uuid4()
     digest = canonical_batch_hash(changes)
@@ -81,7 +81,7 @@ def _approved_confirmation(
             required_approver_ids, approved_by_ids, changes, batch_hash,
             status, expires_at
         ) VALUES (
-            %s, %s, %s, %s, 'holder', FALSE, %s, 'caller_only', 'app',
+            %s, %s, %s, %s, %s, FALSE, %s, 'caller_only', 'app',
             %s, %s, %s, %s, 'approved', %s
         )
         """,
@@ -90,6 +90,7 @@ def _approved_confirmation(
             home_id,
             member_id,
             user_id,
+            actor_role,
             f"elicit-{confirmation_id}",
             [member_id],
             [member_id],
@@ -103,7 +104,7 @@ def _approved_confirmation(
         home_id=home_id,
         actor_member_id=member_id,
         actor_user_id=user_id,
-        actor_role=cast(SessionRole, "holder"),
+        actor_role=actor_role,
         actor_can_look_in=False,
         elicitation_id=f"elicit-{confirmation_id}",
         langgraph_thread_id=None,
@@ -205,6 +206,139 @@ def test_failed_batch_rolls_back_target_and_audit_rows(
             assert connection.execute(
                 "SELECT count(*) FROM app.change_log WHERE confirmation_id = %s",
                 (confirmation.id,),
+            ).fetchone() == (0,)
+        finally:
+            connection.rollback()
+
+
+@pytest.mark.parametrize("actor_role", ["person_at_home", "circle_member"])
+def test_non_manager_cannot_change_another_membership_or_alerts(
+    home_and_holder: tuple[UUID, UUID, UUID], actor_role: SessionRole
+) -> None:
+    """Self-scoped roles cannot target another member with member actions."""
+    home_id, user_id, _holder_id = home_and_holder
+    actor_id, target_id = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute("BEGIN")
+        try:
+            for member_id, short_ref, role in (
+                (actor_id, "m-2", actor_role),
+                (target_id, "m-3", "circle_member"),
+            ):
+                connection.execute(
+                    """
+                    INSERT INTO app.members (
+                        id, home_id, short_ref, display_name, role, invite_status
+                    ) VALUES (%s, %s, %s, %s, %s, 'accepted')
+                    """,
+                    (member_id, home_id, short_ref, short_ref, role),
+                )
+            cases = (
+                ValidatedChange("remove_member", {"member_id": "m-3"}),
+                ValidatedChange(
+                    "set_alert_preferences",
+                    {"member_id": "m-3", "channels": ["push"], "quiet_hours": None},
+                ),
+            )
+            for change in cases:
+                confirmation = _approved_confirmation(
+                    connection,
+                    home_id=home_id,
+                    user_id=user_id,
+                    member_id=actor_id,
+                    changes=(change,),
+                    now=now,
+                    actor_role=actor_role,
+                )
+                with pytest.raises(ChangeApplicationError, match="only"):
+                    apply_confirmed_changes(connection, confirmation, now)
+            assert connection.execute(
+                "SELECT invite_status FROM app.members WHERE id = %s", (target_id,)
+            ).fetchone() == ("accepted",)
+        finally:
+            connection.rollback()
+
+
+def test_undo_restores_jsonb_and_removes_invitation_and_watch(
+    home_and_holder: tuple[UUID, UUID, UUID],
+) -> None:
+    """Undo restores JSONB member values and removes created invitation/watch rows."""
+    home_id, user_id, member_id = home_and_holder
+    device_id = uuid4()
+    now = datetime.now(UTC)
+    keyring = TokenKeyring(current_version=1, keys={1: b"u" * 32})
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute("BEGIN")
+        try:
+            connection.execute("UPDATE app.members SET channels = '{}' WHERE id = %s", (member_id,))
+            connection.execute(
+                "UPDATE app.members SET quiet_hours = %s WHERE id = %s",
+                (Jsonb({"start": "21:00", "end": "06:00"}), member_id),
+            )
+            connection.execute(
+                """
+                INSERT INTO app.devices (id, home_id, ring_device_id, short_ref, name)
+                VALUES (%s, %s, 'undo-device', 'cam-1', 'Undo device')
+                """,
+                (device_id, home_id),
+            )
+            changes = (
+                ValidatedChange(
+                    "set_alert_preferences",
+                    {
+                        "member_id": "holder-fixture",
+                        "channels": ["email"],
+                        "quiet_hours": {"start": "22:00", "end": "07:00"},
+                    },
+                ),
+                ValidatedChange(
+                    "invite_member",
+                    {"name": "Undo invite", "email": "undo@example.test"},
+                ),
+                ValidatedChange(
+                    "set_watch",
+                    {
+                        "device": "cam-1",
+                        "question": "Is the entry clear?",
+                        "at": ["22:00"],
+                        "notify": [str(member_id)],
+                        "until": (now + timedelta(days=1)).isoformat(),
+                    },
+                ),
+            )
+            for change in changes:
+                confirmation = _approved_confirmation(
+                    connection,
+                    home_id=home_id,
+                    user_id=user_id,
+                    member_id=member_id,
+                    changes=(change,),
+                    now=now,
+                )
+                applied = apply_confirmed_changes(
+                    connection,
+                    confirmation,
+                    now,
+                    invitation_keyring=keyring,
+                )
+                undo_confirmation = _approved_confirmation(
+                    connection,
+                    home_id=home_id,
+                    user_id=user_id,
+                    member_id=member_id,
+                    changes=(ValidatedChange("undo", {"change_id": applied[0].short_ref}),),
+                    now=now,
+                )
+                apply_confirmed_changes(connection, undo_confirmation, now)
+            assert connection.execute(
+                "SELECT channels, quiet_hours FROM app.members WHERE id = %s", (member_id,)
+            ).fetchone() == ([], {"start": "21:00", "end": "06:00"})
+            assert connection.execute(
+                "SELECT count(*) FROM app.member_invitations WHERE home_id = %s", (home_id,)
+            ).fetchone() == (0,)
+            assert connection.execute(
+                "SELECT count(*) FROM app.watches WHERE home_id = %s", (home_id,)
             ).fetchone() == (0,)
         finally:
             connection.rollback()
@@ -395,8 +529,8 @@ def test_invitation_application_persists_only_encrypted_delivery_secret(
                 str(invitation_id) for invitation_id in invitation_ids
             }
             for invitation_id in invitation_ids:
-                assert clear_invitation_delivery_secret(connection, invitation_id) is True
-                assert clear_invitation_delivery_secret(connection, invitation_id) is False
+                assert clear_invitation_delivery_secret(connection, invitation_id, now) is True
+                assert clear_invitation_delivery_secret(connection, invitation_id, now) is False
                 assert connection.execute(
                     "SELECT token_enc FROM app.member_invitations WHERE id = %s",
                     (invitation_id,),
@@ -410,19 +544,31 @@ def test_member_and_home_change_types_update_their_owned_rows(
 ) -> None:
     """Every reversible member, home, device, and watch type reaches its target."""
     home_id, user_id, holder_id = home_and_holder
-    manager_id, resident_id, device_id = uuid4(), uuid4(), uuid4()
+    manager_id, manager_user_id, resident_id, device_id = uuid4(), uuid4(), uuid4(), uuid4()
     now = datetime.now(UTC)
     with connect(DatabaseSettings.load().database_url) as connection:
         connection.execute("BEGIN")
         try:
             connection.execute(
+                "INSERT INTO app.users (id, display_name) VALUES (%s, 'Manager')",
+                (manager_user_id,),
+            )
+            connection.execute(
                 """
                 INSERT INTO app.members (
-                    id, home_id, short_ref, display_name, role, invite_status, gets
-                ) VALUES (%s, %s, 'm-2', 'Manager', 'circle_member', 'accepted', %s),
-                         (%s, %s, 'm-3', 'Resident', 'circle_member', 'accepted', %s)
+                    id, home_id, user_id, short_ref, display_name, role, invite_status, gets
+                ) VALUES (%s, %s, %s, 'm-2', 'Manager', 'circle_member', 'accepted', %s),
+                         (%s, %s, NULL, 'm-3', 'Resident', 'circle_member', 'accepted', %s)
                 """,
-                (manager_id, home_id, ["emergencies"], resident_id, home_id, ["check_ins"]),
+                (
+                    manager_id,
+                    home_id,
+                    manager_user_id,
+                    ["emergencies"],
+                    resident_id,
+                    home_id,
+                    ["check_ins"],
+                ),
             )
             connection.execute(
                 """
@@ -448,6 +594,8 @@ def test_member_and_home_change_types_update_their_owned_rows(
                         {"member_ids": [str(holder_id), str(manager_id)]},
                     ),
                     ValidatedChange("set_look_in_access", {"member_id": "m-2", "allowed": True}),
+                ),
+                (
                     ValidatedChange(
                         "set_alert_preferences",
                         {
@@ -499,13 +647,16 @@ def test_member_and_home_change_types_update_their_owned_rows(
                 ),
             )
             for changes in changes_by_batch:
+                member_id = manager_id if changes[0].kind == "set_alert_preferences" else holder_id
+                actor_role: SessionRole = "manager" if member_id == manager_id else "holder"
                 confirmation = _approved_confirmation(
                     connection,
                     home_id=home_id,
-                    user_id=user_id,
-                    member_id=holder_id,
+                    user_id=manager_user_id if member_id == manager_id else user_id,
+                    member_id=member_id,
                     changes=changes,
                     now=now,
+                    actor_role=actor_role,
                 )
                 applied = apply_confirmed_changes(connection, confirmation, now)
                 assert len(applied) == len(changes)

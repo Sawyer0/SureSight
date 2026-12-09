@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from random import random
 from uuid import UUID
 
 from psycopg import Connection
@@ -188,18 +189,23 @@ def fail_worker_job(
     worker_id: str,
     error_code: str,
     now: datetime,
+    *,
+    jitter: Callable[[], float] = random,
 ) -> str | None:
     """Fence a failure update and return queued or dead, or None if the lease was lost."""
     _require_utc(now, "now")
     if not error_code:
         raise ValueError("error_code is required to record a job failure")
+    jitter_fraction = jitter()
+    if not 0 <= jitter_fraction <= 1:
+        raise ValueError("retry jitter source must return a value between zero and one")
     row = connection.execute(
         """
         UPDATE app.worker_jobs
         SET status = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
             run_at = CASE
                 WHEN attempts >= max_attempts THEN run_at
-                ELSE %s + LEAST(%s * power(2, attempts - 1), %s)
+                ELSE %s + LEAST(%s * power(2, attempts - 1) * %s, %s)
             END,
             locked_by = NULL, lease_until = NULL, last_error = %s, updated_at = %s
         WHERE id = %s AND status = 'running' AND locked_by = %s AND lease_until > %s
@@ -208,6 +214,7 @@ def fail_worker_job(
         (
             now,
             _RETRY_BASE,
+            0.5 + jitter_fraction,
             _RETRY_MAX,
             error_code,
             now,

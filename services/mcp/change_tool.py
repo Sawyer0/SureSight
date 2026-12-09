@@ -10,7 +10,6 @@ from fastmcp import Context
 from fastmcp.tools.base import ToolResult
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
-from services.mcp.change_application import apply_approved_change_batch
 from services.mcp.elicitation import confirmation_url_result
 
 from suresight_core.authz.session_tokens import SessionClaims
@@ -25,6 +24,7 @@ from suresight_core.changes.contracts import (
     validate_change_batch,
 )
 from suresight_core.domain.errors import SureSightError
+from suresight_core.jobs.worker_jobs import enqueue_worker_job
 from suresight_core.ring.crypto import TokenKeyring
 
 
@@ -86,17 +86,14 @@ async def _propose_change(
     digest = canonical_batch_hash(validated)
     database_pool = cast(ConnectionPool[Connection[tuple[object, ...]]], pool_value)
     with database_pool.connection() as connection:
-        prior = _find_confirmation(connection, claims, digest)
-        if prior is not None:
-            return _route_existing_confirmation(
-                connection,
-                claims,
-                changes,
-                prior,
-                now,
-                app_origin,
-                invitation_keyring,
-            )
+        with connection.transaction():
+            prior = _find_confirmation(connection, claims, digest, now)
+            if prior is not None:
+                return _route_existing_confirmation(
+                    claims,
+                    prior,
+                    app_origin,
+                )
 
         required_ids = (claims.member_id,)
         approval_mode: ApprovalMode = "caller_only"
@@ -156,6 +153,7 @@ def _create_confirmation(
         return ToolResult(content=f"VALIDATION: {error}", is_error=True)
     return pending_change_result(
         confirmation.id,
+        confirmation.elicitation_id,
         confirmation.required_approver_ids,
         caller_only=approval_mode == "caller_only",
         channel=claims.channel,
@@ -164,41 +162,16 @@ def _create_confirmation(
 
 
 def _route_existing_confirmation(
-    connection: Connection[tuple[object, ...]],
     claims: SessionClaims,
-    changes: list[dict[str, object]],
-    prior: tuple[UUID, str, tuple[UUID, ...]],
-    now: datetime,
+    prior: tuple[UUID, str, tuple[UUID, ...], str],
     app_origin: str,
-    invitation_keyring: TokenKeyring,
 ) -> object:
-    confirmation_id, status, required_ids = prior
-    if status in {"approved", "applied"}:
-        try:
-            applied = apply_approved_change_batch(
-                connection,
-                claims,
-                confirmation_id,
-                changes,
-                now,
-                invitation_keyring=invitation_keyring,
-            )
-        except SureSightError as error:
-            return _error_result(error)
-        return {
-            "status": "APPLIED",
-            "confirmation_id": str(confirmation_id),
-            "changes": [
-                {"change_id": item.short_ref, "type": item.change_type} for item in applied
-            ],
-        }
+    confirmation_id, status, required_ids, elicitation_id = prior
     if status != "pending":
-        return ToolResult(
-            content=f"{status.upper()}: this confirmation is no longer pending",
-            is_error=True,
-        )
+        raise RuntimeError("Only a pending confirmation can be routed for reuse")
     return pending_change_result(
         confirmation_id,
+        elicitation_id,
         required_ids,
         caller_only=required_ids == (claims.member_id,),
         channel=claims.channel,
@@ -226,12 +199,15 @@ def _find_confirmation(
     connection: Connection[tuple[object, ...]],
     claims: SessionClaims,
     batch_hash: str,
-) -> tuple[UUID, str, tuple[UUID, ...]] | None:
+    now: datetime,
+) -> tuple[UUID, str, tuple[UUID, ...], str] | None:
     row = connection.execute(
         """
-        SELECT id, status, required_approver_ids
+        SELECT id, status, required_approver_ids, elicitation_id, expires_at,
+               home_id, actor_member_id, langgraph_thread_id
         FROM app.pending_confirmations
         WHERE home_id = %s AND actor_member_id = %s AND batch_hash = %s
+          AND status = 'pending'
         ORDER BY created_at DESC, id DESC
         LIMIT 1
         FOR UPDATE
@@ -247,15 +223,52 @@ def _find_confirmation(
         isinstance(value, UUID) for value in cast(list[object], approver_values)
     ):
         raise RuntimeError("Postgres returned invalid required approver identifiers")
+    elicitation_id, expires_at, home_id, member_id, thread_id = row[3:]
+    if not isinstance(elicitation_id, str) or not isinstance(expires_at, datetime):
+        raise RuntimeError("Postgres returned invalid pending confirmation metadata")
+    if not isinstance(home_id, UUID) or not isinstance(member_id, UUID):
+        raise RuntimeError("Postgres returned invalid pending confirmation ownership")
+    if thread_id is not None and not isinstance(thread_id, str):
+        raise RuntimeError("Postgres returned an invalid confirmation thread identifier")
+    if expires_at <= now:
+        connection.execute(
+            "UPDATE app.pending_confirmations SET status = 'expired', updated_at = %s "
+            "WHERE id = %s AND status = 'pending'",
+            (now, confirmation_id),
+        )
+        enqueue_worker_job(
+            connection,
+            kind="change_expired",
+            payload={"confirmation_id": str(confirmation_id), "member_id": str(member_id)},
+            run_at=now,
+            home_id=home_id,
+            idempotency_key=f"change-expired:{confirmation_id}",
+        )
+        if thread_id is not None:
+            enqueue_worker_job(
+                connection,
+                kind="confirmation_resume",
+                payload={
+                    "confirmation_id": str(confirmation_id),
+                    "thread_id": thread_id,
+                    "action": "cancel",
+                },
+                run_at=now,
+                home_id=home_id,
+                idempotency_key=f"confirmation-resume:{confirmation_id}:cancel",
+            )
+        return None
     return (
         confirmation_id,
         status,
         tuple(cast(UUID, value) for value in cast(list[object], approver_values)),
+        elicitation_id,
     )
 
 
 def pending_change_result(
     confirmation_id: UUID,
+    elicitation_id: str,
     required_ids: tuple[UUID, ...],
     *,
     caller_only: bool,
@@ -265,6 +278,7 @@ def pending_change_result(
     if caller_only and channel == "app":
         return confirmation_url_result(
             confirmation_id,
+            elicitation_id=elicitation_id,
             app_origin=app_origin,
         )
     return {

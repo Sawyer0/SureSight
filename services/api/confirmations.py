@@ -114,6 +114,7 @@ def register_confirmation_routes(
                     )
                     confirmation = transition.confirmation
                     if transition.ready_to_apply:
+                        _verify_confirmation_actor(connection, confirmation)
                         apply_confirmed_changes(connection, confirmation, datetime.now(UTC))
                         _enqueue_change_applied(connection, confirmation, datetime.now(UTC))
                         confirmation = replace(confirmation, status="applied")
@@ -173,6 +174,30 @@ def _required_approver_member(
     if not isinstance(row[0], UUID):
         raise RuntimeError("Postgres returned an invalid member ID")
     return row[0]
+
+
+def _verify_confirmation_actor(
+    connection: Connection[tuple[object, ...]],
+    confirmation: PendingConfirmation,
+) -> None:
+    row = connection.execute(
+        """
+        SELECT user_id, role, can_look_in FROM app.members
+        WHERE id = %s AND home_id = %s AND invite_status = 'accepted'
+        FOR SHARE
+        """,
+        (confirmation.actor_member_id, confirmation.home_id),
+    ).fetchone()
+    expected = (
+        confirmation.actor_user_id,
+        confirmation.actor_role,
+        confirmation.actor_can_look_in,
+    )
+    if row != expected:
+        raise HTTPException(
+            status_code=403,
+            detail="The initiating member's active role or permissions have changed",
+        )
 
 
 def _enqueue_change_applied(
