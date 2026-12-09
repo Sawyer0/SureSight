@@ -23,7 +23,7 @@ def set_daily_check_in(
     current = select_target_row(connection, "homes", home_id, home_id)
     if current is None:
         raise ChangeApplicationError("NOT_FOUND", "The home does not exist")
-    updates: dict[str, object] = {"checkin_enabled": enabled}
+    updates: dict[str, object] = {"checkins_enabled": enabled}
     if "days" in params:
         updates["checkin_days"] = params["days"]
     if "time" in params:

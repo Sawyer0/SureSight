@@ -22,6 +22,14 @@ _INTERMEDIATE_REVISIONS = {
     "006_unclaimed_ring_tokens",
     "007_ring_media_sessions",
     "008_ring_integration_completion",
+    "009_checkin_consent",
+    "010_delivery_provider_state",
+    "011_phone_verification_state",
+    "012_worker_job_requeue_audit",
+    "013_web_auth_state",
+    "014_drop_legacy_checkin_flag",
+    "015_sms_inbound_events",
+    "016_agent_thread_registry",
 }
 _TARGET_REVISION = "005_confirmation_notice"
 
@@ -630,4 +638,13 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
         ).fetchone() == (0,)
 
     command.upgrade(config, "head")
-    assert _current_revision(database_url) == "008_ring_integration_completion"
+    assert _current_revision(database_url) == "016_agent_thread_registry"
+    with connect(database_url, autocommit=True) as connection:
+        assert connection.execute(
+            """SELECT count(*) FROM information_schema.columns
+               WHERE table_schema = 'app' AND table_name = 'homes'
+                 AND column_name = 'checkin_enabled'"""
+        ).fetchone() == (0,)
+        assert connection.execute(
+            "SELECT to_regclass('app.worker_job_requeue_audit')"
+        ).fetchone() == ("app.worker_job_requeue_audit",)

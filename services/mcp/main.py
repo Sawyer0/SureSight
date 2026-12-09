@@ -11,7 +11,9 @@ from services.mcp.authentication import (
     verify_authorization_header,
 )
 from services.mcp.change_tool import create_change_tool
+from services.mcp.check_in_tool import create_check_in_tool
 from services.mcp.database import ToolDatabasePools
+from services.mcp.emergency_tool import create_emergency_tool
 from services.mcp.settings import Settings
 from services.mcp.status import register_status_routes
 from starlette.middleware.base import RequestResponseEndpoint
@@ -40,6 +42,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     mcp_server.tool(name="change")(
         create_change_tool(configured.app_origin, configured.invitation_keyring)
     )
+    mcp_server.tool(name="check_in_act")(create_check_in_tool())
+    mcp_server.tool(name="emergency_act")(create_emergency_tool())
     mcp_http_app = mcp_server.http_app(
         path="/",
         transport="streamable-http",

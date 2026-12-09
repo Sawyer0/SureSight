@@ -38,7 +38,7 @@ def update_target_row(
     allowed = {
         "homes": {
             "checkin_days",
-            "checkin_enabled",
+            "checkins_enabled",
             "checkin_time_local",
             "checkin_channel",
             "checkin_wait_minutes",

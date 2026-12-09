@@ -5,7 +5,7 @@ from __future__ import annotations
 RESTORABLE_FIELDS: dict[str, set[str]] = {
     "homes": {
         "checkin_days",
-        "checkin_enabled",
+        "checkins_enabled",
         "checkin_time_local",
         "checkin_channel",
         "checkin_wait_minutes",

@@ -88,16 +88,18 @@ def input_schema_for(name: ToolName, role: SessionRole) -> dict[str, object]:
         action_options = {
             "holder": ("claim", "close", "start"),
             "manager": ("claim", "close", "start"),
-            "person_at_home": ("answer",),
+            "person_at_home": ("answer", "consent"),
             "circle_member": ("claim", "close"),
-            "system_agent": ("start", "escalate"),
+            "system_agent": ("escalate",),
         }[role]
         return _object_schema(
             {
                 "home_id": _string_schema(),
                 "action": _enum_schema(action_options),
                 "check_in": _string_schema(),
-                "answer": _enum_schema(("okay", "help", "later")),
+                "answer": _enum_schema(("okay", "help", "later", "away")),
+                "purpose": _enum_schema(("check_ins", "look_in")),
+                "accepted": {"type": "boolean"},
                 "outcome": _enum_schema(("fine", "helped", "false_alarm", "other")),
                 "note": _string_schema(maximum=280),
             },
