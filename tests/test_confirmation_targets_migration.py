@@ -15,7 +15,8 @@ from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
 from database_settings import DatabaseSettings
 
 _BASE_REVISION = "001_stage1_core"
-_TARGET_REVISION = "002_confirmation_targets"
+_INTERMEDIATE_REVISIONS = {"002_confirmation_targets", "003_checkin_enabled"}
+_TARGET_REVISION = "004_invitation_delivery_secret"
 
 
 def _alembic_config() -> Config:
@@ -44,7 +45,7 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
     config = _alembic_config()
 
     current_revision = _current_revision(database_url)
-    if current_revision == _TARGET_REVISION:
+    if current_revision in _INTERMEDIATE_REVISIONS | {_TARGET_REVISION}:
         command.downgrade(config, _BASE_REVISION)
     elif current_revision != _BASE_REVISION:
         raise AssertionError(
@@ -133,6 +134,9 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
             """,
             (backfill_home_id,),
         ).fetchone() == (True, True)
+        assert connection.execute(
+            "SELECT checkin_enabled FROM app.homes WHERE id = %s", (backfill_home_id,)
+        ).fetchone() == (True,)
         connection.execute("DELETE FROM app.homes WHERE id = %s", (backfill_home_id,))
         connection.execute("DELETE FROM app.users WHERE id = %s", (backfill_user_id,))
 
@@ -162,14 +166,20 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
             )
             defaults = connection.execute(
                 """
-                SELECT checkin_days, checkin_channel, media_photos_enabled,
+                SELECT checkin_enabled, checkin_days, checkin_channel, media_photos_enabled,
                        media_clips_enabled, nightly_sweep_notify_member_ids,
                        storm_check_notify_member_ids
                 FROM app.homes WHERE id = %s
                 """,
                 (home_id,),
             ).fetchone()
-            assert defaults == ([1, 2, 3, 4, 5, 6, 7], "alexa", False, False, [], [])
+            assert defaults == (True, [1, 2, 3, 4, 5, 6, 7], "alexa", False, False, [], [])
+            connection.execute(
+                "UPDATE app.homes SET checkin_enabled = FALSE WHERE id = %s", (home_id,)
+            )
+            assert connection.execute(
+                "SELECT checkin_enabled, checkin_days FROM app.homes WHERE id = %s", (home_id,)
+            ).fetchone() == (False, [1, 2, 3, 4, 5, 6, 7])
 
             connection.execute(
                 """
@@ -417,8 +427,22 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
                 (invitation_id, home_id, member_id, now + timedelta(days=1)),
             )
             assert connection.execute(
-                "SELECT status FROM app.member_invitations WHERE id = %s", (invitation_id,)
-            ).fetchone() == ("pending",)
+                """
+                SELECT status, token_key_version, token_enc
+                FROM app.member_invitations WHERE id = %s
+                """,
+                (invitation_id,),
+            ).fetchone() == ("pending", 1, None)
+            with pytest.raises(CheckViolation), connection.transaction():
+                connection.execute(
+                    "UPDATE app.member_invitations SET token_enc = %s WHERE id = %s",
+                    (b"short", invitation_id),
+                )
+            with pytest.raises(CheckViolation), connection.transaction():
+                connection.execute(
+                    "UPDATE app.member_invitations SET token_key_version = 0 WHERE id = %s",
+                    (invitation_id,),
+                )
             with pytest.raises(UniqueViolation), connection.transaction():
                 connection.execute(
                     """
@@ -591,6 +615,12 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
         assert connection.execute(
             "SELECT to_regclass('app.member_invitations'), to_regclass('app.data_exports')"
         ).fetchone() == (None, None)
+        assert connection.execute(
+            """
+            SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'app' AND table_name = 'homes' AND column_name = 'checkin_enabled'
+            """
+        ).fetchone() == (0,)
 
     command.upgrade(config, "head")
     assert _current_revision(database_url) == _TARGET_REVISION

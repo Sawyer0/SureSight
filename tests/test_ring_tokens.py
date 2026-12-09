@@ -22,7 +22,9 @@ from database_settings import DatabaseSettings
 from suresight_core.ring.crypto import (
     TokenEncryptionError,
     TokenKeyring,
+    decrypt_invitation_token,
     decrypt_token,
+    encrypt_invitation_token,
     encrypt_token,
 )
 from suresight_core.ring.settings import RingSettings
@@ -165,6 +167,17 @@ def test_token_encryption_binds_envelope_to_link_and_kind() -> None:
         decrypt_token(keyring, uuid4(), "access", version, envelope)
     with pytest.raises(TokenEncryptionError):
         decrypt_token(keyring, link_id, "refresh", version, envelope)
+
+
+def test_invitation_token_encryption_binds_envelope_to_invitation() -> None:
+    """AES-GCM rejects invitation ciphertext reused for another invite."""
+    keyring = TokenKeyring(current_version=1, keys={1: b"i" * 32})
+    invitation_id = uuid4()
+    version, envelope = encrypt_invitation_token(keyring, invitation_id, "invite-secret")
+
+    assert decrypt_invitation_token(keyring, invitation_id, version, envelope) == "invite-secret"
+    with pytest.raises(TokenEncryptionError):
+        decrypt_invitation_token(keyring, uuid4(), version, envelope)
 
 
 def test_concurrent_token_refresh_calls_ring_once(

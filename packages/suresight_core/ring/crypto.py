@@ -85,6 +85,54 @@ def decrypt_token(
     return plaintext.decode("utf-8")
 
 
+def encrypt_invitation_token(
+    keyring: TokenKeyring,
+    invitation_id: UUID,
+    token: str,
+) -> tuple[int, bytes]:
+    """Encrypt a delivery token and bind it to its invitation record."""
+    if not token:
+        raise ValueError("A non-empty invitation token is required for encryption")
+    key_version = keyring.current_version
+    nonce = os.urandom(_NONCE_SIZE)
+    ciphertext = AESGCM(keyring.keys[key_version]).encrypt(
+        nonce,
+        token.encode("utf-8"),
+        _invitation_associated_data(invitation_id, key_version),
+    )
+    return key_version, nonce + ciphertext
+
+
+def decrypt_invitation_token(
+    keyring: TokenKeyring,
+    invitation_id: UUID,
+    key_version: int,
+    envelope: bytes,
+) -> str:
+    """Decrypt a delivery token only for its invitation and key version."""
+    key = keyring.keys.get(key_version)
+    if key is None:
+        raise TokenEncryptionError("The stored invitation token key version is unavailable")
+    if len(envelope) < _NONCE_SIZE + _TAG_SIZE:
+        raise TokenEncryptionError("The stored invitation token envelope is truncated")
+    nonce = envelope[:_NONCE_SIZE]
+    ciphertext = envelope[_NONCE_SIZE:]
+    try:
+        plaintext = AESGCM(key).decrypt(
+            nonce,
+            ciphertext,
+            _invitation_associated_data(invitation_id, key_version),
+        )
+    except InvalidTag as error:
+        raise TokenEncryptionError("The stored invitation token failed authentication") from error
+    return plaintext.decode("utf-8")
+
+
 def _associated_data(link_id: UUID, token_kind: TokenKind, key_version: int) -> bytes:
     """Bind ciphertext to its link, token type, and key version."""
     return f"suresight:ring:{link_id}:{token_kind}:{key_version}".encode("ascii")
+
+
+def _invitation_associated_data(invitation_id: UUID, key_version: int) -> bytes:
+    """Bind ciphertext to its invitation record and key version."""
+    return f"suresight:invitation:{invitation_id}:{key_version}".encode("ascii")

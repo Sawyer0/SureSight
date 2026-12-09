@@ -1,0 +1,2 @@
+ALTER TABLE app.homes
+    ADD COLUMN checkin_enabled BOOLEAN NOT NULL DEFAULT TRUE;
