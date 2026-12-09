@@ -10,11 +10,10 @@ from uuid import UUID
 
 from psycopg import Connection
 
+from suresight_core.channels.delivery_preferences import quiet_end, recipient_preferences
 from suresight_core.channels.delivery_records import (
     delivery_row,
     finish_delivery,
-    quiet_end,
-    recipient_preferences,
     require_utc,
     start_delivery,
 )

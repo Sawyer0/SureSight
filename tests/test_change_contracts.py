@@ -10,6 +10,7 @@ from suresight_core.changes.contracts import (
     ChangeValidationError,
     allowed_change_types,
     canonical_batch_hash,
+    validate_alexa_voice_change,
     validate_change_batch,
 )
 
@@ -64,6 +65,21 @@ def test_invite_family_home_is_rejected_before_persistence() -> None:
                 role,
                 [{"type": "invite_family_home", "params": {"name": "Alex"}}],  # type: ignore[arg-type]
             )
+
+
+def test_alexa_daily_check_in_is_an_explicit_resident_voice_exception() -> None:
+    """Alexa permits only the documented low-risk resident voice changes."""
+    change = validate_alexa_voice_change(
+        "person_at_home", {"type": "set_daily_check_in", "params": {"enabled": True}}
+    )
+    assert change.kind == "set_daily_check_in"
+    assert change.params["days"] == [1, 2, 3, 4, 5, 6, 7]
+    with pytest.raises(ChangeValidationError):
+        validate_alexa_voice_change(
+            "holder", {"type": "set_daily_check_in", "params": {"enabled": True}}
+        )
+    with pytest.raises(ChangeValidationError):
+        validate_alexa_voice_change("person_at_home", {"type": "delete_all_data", "params": {}})
 
 
 def test_batch_defaults_hash_and_rejects_ambiguous_or_duplicate_actions() -> None:

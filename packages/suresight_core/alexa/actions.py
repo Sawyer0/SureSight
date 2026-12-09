@@ -14,7 +14,7 @@ from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.changes.contracts import (
     ValidatedChange,
     canonical_batch_hash,
-    validate_change_batch,
+    validate_alexa_voice_change,
 )
 from suresight_core.checkins.actions import answer_check_in
 from suresight_core.checkins.errors import CheckInError
@@ -77,9 +77,7 @@ def apply_alexa_voice_change(
             "params": _checkin_time_params(connection, home_id, value),
         }
 
-    validated = validate_change_batch("holder", [raw_change])
-    if len(validated) != 1:
-        raise RuntimeError("Alexa voice change did not produce one validated change")
+    validated = (validate_alexa_voice_change("person_at_home", raw_change),)
     actor_row = connection.execute(
         """SELECT user_id, can_look_in FROM app.members
            WHERE id = %s AND home_id = %s AND role = 'person_at_home'

@@ -17,7 +17,7 @@ from suresight_core.alexa.actions import (
     apply_alexa_voice_change,
 )
 from suresight_core.alexa.reminders import AlexaRemindersClient
-from suresight_core.checkins.actions import check_in_consent_active
+from suresight_core.checkins.consent import check_in_consent_active
 from suresight_core.domain.errors import SureSightError
 from suresight_core.emergencies.actions import apply_emergency_action
 from suresight_core.jobs.worker_jobs import enqueue_worker_job

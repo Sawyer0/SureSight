@@ -7,9 +7,11 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, time, timedelta
 from typing import cast
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
+
+from suresight_core.alexa.endpoints import validated_alexa_endpoint
 
 REMINDER_TEXT = "It's time for your SureSight check-in."
 
@@ -42,7 +44,7 @@ class AlexaRemindersClient:
             raise ValueError("now must be timezone-aware")
         if not days or any(day < 1 or day > 7 for day in days):
             raise ValueError("days must contain ISO weekdays between 1 and 7")
-        base_url = _validated_endpoint(api_endpoint)
+        base_url = validated_alexa_endpoint(api_endpoint)
         headers_token = _required_access_token(access_token)
         status, response = self._http_request(
             "GET", f"{base_url}/v1/alerts/reminders", headers_token, None
@@ -115,23 +117,6 @@ def _reminder_payload(
         },
         "pushNotification": {"status": "DISABLED"},
     }
-
-
-def _validated_endpoint(endpoint: str) -> str:
-    parsed = urlsplit(endpoint)
-    allowed = {"api.amazonalexa.com", "api.eu.amazonalexa.com", "api.fe.amazonalexa.com"}
-    if (
-        parsed.scheme != "https"
-        or parsed.hostname not in allowed
-        or parsed.port not in (None, 443)
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.path not in {"", "/"}
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Alexa API endpoint is not an approved regional endpoint")
-    return f"https://{parsed.hostname}"
 
 
 def _required_access_token(access_token: str) -> str:

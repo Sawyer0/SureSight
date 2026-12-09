@@ -8,95 +8,18 @@ from uuid import UUID, uuid4
 
 from psycopg import Connection
 
+from suresight_core.checkins.consent import (
+    VerifiedResidentChannel,
+    resident_check_in_consent_active,
+    resident_check_in_consent_member,
+)
 from suresight_core.checkins.errors import CheckInError
 from suresight_core.db.refs import allocate_short_ref
 from suresight_core.db.usage_counters import consume_daily_usage
 from suresight_core.emergencies.actions import open_check_in_help_emergency
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 
-ConsentPurpose = Literal["check_ins", "look_in"]
 CheckInAnswer = Literal["okay", "help", "later", "away"]
-VerifiedResidentChannel = Literal["app", "sms", "alexa"]
-
-
-def record_person_at_home_consent(
-    connection: Connection[tuple[object, ...]],
-    *,
-    home_id: UUID,
-    member_id: UUID,
-    user_id: UUID,
-    purpose: ConsentPurpose,
-    accepted: bool,
-    channel: VerifiedResidentChannel,
-    consent_text_version: str,
-    now: datetime,
-) -> None:
-    """Persist or revoke consent from the active person-at-home member."""
-    member = connection.execute(
-        """
-        SELECT user_id, role FROM app.members
-        WHERE id = %s AND home_id = %s AND invite_status = 'accepted'
-        FOR UPDATE
-        """,
-        (member_id, home_id),
-    ).fetchone()
-    if member is None or member[0] != user_id or member[1] != "person_at_home":
-        raise CheckInError("FORBIDDEN_ROLE", "Only the person at home can set this consent")
-    if channel not in {"app", "sms", "alexa"}:
-        raise CheckInError("FORBIDDEN_ROLE", "This channel cannot record resident consent")
-    if accepted:
-        if not consent_text_version or len(consent_text_version) > 80:
-            raise CheckInError("VALIDATION", "A consent text version is required")
-        connection.execute(
-            """
-            INSERT INTO app.home_consents (
-                home_id, member_id, purpose, accepted_at, channel,
-                consent_text_version, revoked_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, NULL)
-            ON CONFLICT (home_id, member_id, purpose)
-            DO UPDATE SET accepted_at = EXCLUDED.accepted_at, channel = EXCLUDED.channel,
-                consent_text_version = EXCLUDED.consent_text_version, revoked_at = NULL
-            """,
-            (home_id, member_id, purpose, now, channel, consent_text_version),
-        )
-        if purpose == "check_ins":
-            connection.execute(
-                "UPDATE app.homes SET checkins_enabled = TRUE, updated_at = %s WHERE id = %s",
-                (now, home_id),
-            )
-    else:
-        connection.execute(
-            """
-            UPDATE app.home_consents SET revoked_at = %s
-            WHERE home_id = %s AND member_id = %s AND purpose = %s AND revoked_at IS NULL
-            """,
-            (now, home_id, member_id, purpose),
-        )
-        if purpose == "check_ins":
-            connection.execute(
-                "UPDATE app.homes SET checkins_enabled = FALSE, updated_at = %s WHERE id = %s",
-                (now, home_id),
-            )
-
-
-def check_in_consent_active(connection: Connection[tuple[object, ...]], home_id: UUID) -> bool:
-    """Return whether the home has both enabled check-ins and resident consent."""
-    row = connection.execute(
-        """
-        SELECT h.checkins_enabled AND EXISTS (
-            SELECT 1 FROM app.home_consents consent
-            JOIN app.members resident ON resident.id = consent.member_id
-            WHERE consent.home_id = h.id AND consent.purpose = 'check_ins'
-              AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
-              AND resident.invite_status = 'accepted'
-        )
-        FROM app.homes h WHERE h.id = %s
-        """,
-        (home_id,),
-    ).fetchone()
-    if row is None:
-        raise CheckInError("NOT_FOUND", "The home does not exist")
-    return row[0] is True
 
 
 def create_extra_check_in(
@@ -121,7 +44,7 @@ def create_extra_check_in(
     ).fetchone()
     if member is None or member[0] != user_id or member[1] != member_role:
         raise CheckInError("FORBIDDEN_ROLE", "The verified membership is no longer active")
-    resident_id = _resident_check_in_consent_member(connection, home_id)
+    resident_id = resident_check_in_consent_member(connection, home_id)
     home = connection.execute(
         "SELECT timezone, checkins_enabled FROM app.homes WHERE id = %s FOR SHARE",
         (home_id,),
@@ -175,7 +98,7 @@ def answer_check_in(
         member_role=member_role,
         channel=channel,
     )
-    if not _resident_has_check_in_consent(connection, home_id, member_id):
+    if not resident_check_in_consent_active(connection, home_id, member_id):
         raise CheckInError(
             "CONSENT_PENDING", "The person at home has not accepted check-in consent"
         )
@@ -253,46 +176,3 @@ def _require_checkins_enabled(connection: Connection[tuple[object, ...]], home_i
         raise CheckInError("NOT_FOUND", "The home does not exist")
     if home[0] is not True:
         raise CheckInError("NOT_ALLOWED", "Check-ins are disabled for this home")
-
-
-def _resident_has_check_in_consent(
-    connection: Connection[tuple[object, ...]], home_id: UUID, member_id: UUID | None = None
-) -> bool:
-    row = connection.execute(
-        """
-        SELECT EXISTS (
-            SELECT 1 FROM app.home_consents consent
-            JOIN app.members resident ON resident.id = consent.member_id
-            WHERE consent.home_id = %s AND consent.purpose = 'check_ins'
-              AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
-              AND resident.invite_status = 'accepted'
-              AND (%s IS NULL OR resident.id = %s)
-        )
-        """,
-        (home_id, member_id, member_id),
-    ).fetchone()
-    return row is not None and row[0] is True
-
-
-def _resident_check_in_consent_member(
-    connection: Connection[tuple[object, ...]], home_id: UUID
-) -> UUID:
-    """Return the single accepted resident with active check-in consent."""
-    rows = connection.execute(
-        """
-        SELECT consent.member_id FROM app.home_consents consent
-        JOIN app.members resident ON resident.id = consent.member_id
-        WHERE consent.home_id = %s AND consent.purpose = 'check_ins'
-          AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
-          AND resident.invite_status = 'accepted'
-        FOR SHARE OF resident
-        """,
-        (home_id,),
-    ).fetchall()
-    if not rows:
-        raise CheckInError(
-            "CONSENT_PENDING", "The person at home has not accepted check-in consent"
-        )
-    if len(rows) != 1 or not isinstance(rows[0][0], UUID):
-        raise CheckInError("CONFLICT", "The home has more than one active resident consent")
-    return rows[0][0]

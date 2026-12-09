@@ -7,6 +7,8 @@ import posixpath
 import ssl
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from email.message import Message
+from typing import IO
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -22,7 +24,15 @@ _MAX_CERTIFICATE_BYTES = 65536
 class _RejectRedirects(HTTPRedirectHandler):
     """Keep certificate retrieval on the single validated Amazon host."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+    def redirect_request(
+        self,
+        req: Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: Message,
+        newurl: str,
+    ) -> Request | None:
         raise AlexaRequestError("Alexa signing certificate redirect is not allowed")
 
 
@@ -122,10 +132,11 @@ def _verify_leaf_name_and_time(certificate: x509.Certificate) -> None:
 
 def _verify_trusted_chain(chain: list[x509.Certificate]) -> None:
     """Verify each issuer signature and require a system-trusted root certificate."""
-    trusted = {
-        x509.load_der_x509_certificate(raw).fingerprint(hashes.SHA256())
+    trusted_roots = tuple(
+        x509.load_der_x509_certificate(raw)
         for raw in ssl.create_default_context().get_ca_certs(binary_form=True)
-    }
+    )
+    trusted = {root.fingerprint(hashes.SHA256()) for root in trusted_roots}
     for child, issuer in zip(chain, chain[1:], strict=False):
         _verify_issuer(child, issuer)
         _require_ca(issuer)
@@ -134,15 +145,12 @@ def _verify_trusted_chain(chain: list[x509.Certificate]) -> None:
         _require_ca(last)
         return
     root = next(
-        (
-            x509.load_der_x509_certificate(raw)
-            for raw in ssl.create_default_context().get_ca_certs(binary_form=True)
-            if x509.load_der_x509_certificate(raw).subject == last.issuer
-        ),
+        (root for root in trusted_roots if root.subject == last.issuer),
         None,
     )
     if root is None:
         raise AlexaRequestError("Alexa signing certificate chain is not trusted")
+    _require_ca(root)
     _verify_issuer(last, root)
 
 

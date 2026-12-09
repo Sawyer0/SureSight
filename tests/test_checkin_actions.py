@@ -13,8 +13,10 @@ from psycopg import connect
 from database_settings import DatabaseSettings
 from suresight_core.checkins.actions import (
     answer_check_in,
-    check_in_consent_active,
     create_extra_check_in,
+)
+from suresight_core.checkins.consent import (
+    check_in_consent_active,
     record_person_at_home_consent,
 )
 from suresight_core.checkins.errors import CheckInError
