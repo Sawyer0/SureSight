@@ -121,6 +121,26 @@ def _is_invalid_grant(error: HTTPError) -> bool:
     return fields.get("error") == "invalid_grant"
 
 
+def _is_time_range_not_authorized(error: HTTPError) -> bool:
+    """Recognize Ring's consent-window response without exposing response data."""
+    try:
+        payload: object = json.loads(error.read())
+    except (ValueError, OSError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    fields = cast(dict[str, object], payload)
+    errors = fields.get("errors")
+    if not isinstance(errors, list):
+        return False
+    error_records = cast(list[object], errors)
+    return any(
+        isinstance(item, dict)
+        and cast(dict[str, object], item).get("code") == "TIME_RANGE_NOT_AUTHORIZED"
+        for item in error_records
+    )
+
+
 TokenProvider = Callable[[UUID], str]
 Sleep = Callable[[float], None]
 Jitter = Callable[[float, float], float]
@@ -196,6 +216,39 @@ class RingClient:
             except (TimeoutError, URLError, OSError) as error:
                 self._retry_transport(error, attempt)
         raise SureSightError("RING_UNAVAILABLE", "Ring API request failed after retries")
+
+    def request_media(self, method: str, path: str, *, payload: object) -> bytes:
+        """Download binary media through Ring's authenticated 303 redirect flow."""
+        if not path.startswith("/"):
+            raise ValueError("Ring API path must be absolute")
+        body = json.dumps(payload).encode("utf-8")
+        request = Request(
+            urljoin(f"{self._settings.api_base_url}/", path.lstrip("/")),
+            data=body,
+            headers={**self._headers(), "Content-Type": "application/json"},
+            method=method.upper(),
+        )
+        try:
+            with self._opener.open(request, timeout=self._settings.api_timeout_seconds) as response:
+                if response.status not in {200, 206}:
+                    raise SureSightError("RING_INVALID_RESPONSE", "Ring returned invalid media")
+                return response.read()
+        except HTTPError as error:
+            if error.code == 416:
+                raise SureSightError(
+                    "MEDIA_NOT_FOUND", "No Ring media exists at the requested time"
+                ) from error
+            if error.code == 403 and _is_time_range_not_authorized(error):
+                raise SureSightError(
+                    "TIME_RANGE_NOT_AUTHORIZED", "Ring media is outside the consent window"
+                ) from error
+            if error.code in (401, 403):
+                raise RingAuthorizationError(error.code) from error
+            raise SureSightError(
+                "RING_REQUEST_FAILED", f"Ring media returned HTTP {error.code}"
+            ) from error
+        except (TimeoutError, URLError, OSError) as error:
+            raise SureSightError("RING_UNAVAILABLE", "Ring media download failed") from error
 
     def _headers(self) -> dict[str, str]:
         """Build required Ring identity headers and the current bearer token."""
