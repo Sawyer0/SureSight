@@ -9,6 +9,7 @@ dependencies = [
   "fastapi>=0.115,<1",
   "fastmcp>=4.2.7,<5",
   "langchain[mcp]>=1.5.2,<2",
+  "langchain-aws>=1,<2",
   "langgraph>=1.0,<2",
   "langgraph-checkpoint-postgres>=3.2.1,<4",
   "mcp>=2.0,<3",

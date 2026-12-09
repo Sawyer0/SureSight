@@ -1,0 +1,37 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SureSight delivery-only camera media storage and expiration.
+
+Parameters:
+  MediaBucketName:
+    Type: String
+    MinLength: 3
+    MaxLength: 63
+    Description: Globally unique S3 bucket name used by SURESIGHT_VISION_MEDIA_S3_BUCKET.
+
+Resources:
+  SureSightMediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref MediaBucketName
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-delivered-media-after-30-days
+            Status: Enabled
+            Filter:
+              Tag:
+                Key: retention_days
+                Value: "30"
+            ExpirationInDays: 30
+
+Outputs:
+  MediaBucketName:
+    Value: !Ref SureSightMediaBucket
