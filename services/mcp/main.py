@@ -56,6 +56,12 @@ def create_app(
             vision_settings=vision_settings
             or (VisionSettings.load() if settings is None else VisionSettings()),
             ring_settings=ring_settings or (RingSettings.load() if settings is None else None),
+            app_origin=configured.app_origin,
+            live_view_signing_key=(
+                configured.live_view_signing_key.get_secret_value().encode("utf-8")
+                if configured.live_view_signing_key is not None
+                else None
+            ),
             notification_providers=(
                 notification_providers
                 if notification_providers is not None

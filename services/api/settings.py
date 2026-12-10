@@ -41,6 +41,12 @@ class Settings(BaseSettings):
             "SURESIGHT_API_WEB_SESSION_SIGNING_KEY", "SURESIGHT_WEB_SESSION_SIGNING_KEY"
         ),
     )
+    live_view_signing_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SURESIGHT_API_LIVE_VIEW_SIGNING_KEY", "SURESIGHT_LIVE_VIEW_SIGNING_KEY"
+        ),
+    )
     account_purge_database_url: str | None = Field(
         default=None,
         validation_alias=AliasChoices(
