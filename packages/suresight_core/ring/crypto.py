@@ -12,14 +12,19 @@ from uuid import UUID
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from suresight_core.domain.errors import SureSightError
+
 TokenKind = Literal["access", "refresh"]
 _NONCE_SIZE = 12
 _TAG_SIZE = 16
 _KEY_SIZE = 32
 
 
-class TokenEncryptionError(ValueError):
+class TokenEncryptionError(SureSightError):
     """Raised when a token envelope cannot be decrypted or authenticated."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("TOKEN_ENCRYPTION_FAILED", message)
 
 
 @dataclass(frozen=True, slots=True)

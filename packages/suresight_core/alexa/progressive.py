@@ -8,10 +8,14 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from suresight_core.alexa.endpoints import validated_alexa_endpoint
+from suresight_core.domain.errors import SureSightError
 
 
-class AlexaProgressiveResponseError(RuntimeError):
+class AlexaProgressiveResponseError(SureSightError):
     """Alexa rejected or did not receive a Progressive Response."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("ALEXA_PROGRESSIVE_RESPONSE_FAILED", message)
 
 
 ProgressiveRequest = Callable[[str, str, bytes], int]

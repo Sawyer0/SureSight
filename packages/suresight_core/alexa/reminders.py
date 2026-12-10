@@ -12,12 +12,16 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from suresight_core.alexa.endpoints import validated_alexa_endpoint
+from suresight_core.domain.errors import SureSightError
 
 REMINDER_TEXT = "It's time for your SureSight check-in."
 
 
-class AlexaApiError(RuntimeError):
+class AlexaApiError(SureSightError):
     """An Alexa API call failed or returned an invalid response."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("ALEXA_API_ERROR", message)
 
 
 HttpRequest = Callable[[str, str, str, bytes | None], tuple[int, bytes]]

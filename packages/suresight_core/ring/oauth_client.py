@@ -10,16 +10,23 @@ from urllib.request import OpenerDirector, Request
 
 from pydantic import BaseModel, ConfigDict, PositiveInt, SecretStr, ValidationError
 
+from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.http_transport import build_ring_http_opener
 from suresight_core.ring.settings import RingSettings
 
 
-class InvalidGrantError(Exception):
+class InvalidGrantError(SureSightError):
     """Ring rejected a refresh token that is no longer valid."""
 
+    def __init__(self, message: str) -> None:
+        super().__init__("RING_LINK_BROKEN", message)
 
-class RingTokenRefreshError(Exception):
+
+class RingTokenRefreshError(SureSightError):
     """Ring token exchange failed for a reason other than invalid_grant."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("RING_TOKEN_REFRESH_FAILED", message)
 
 
 class RefreshedTokens(BaseModel):

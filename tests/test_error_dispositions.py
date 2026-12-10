@@ -1,0 +1,56 @@
+"""Unit tests for the error-boundaries OpenSpec disposition registry."""
+
+from services.api.confirmations import AgentResumeError
+
+from suresight_core.alexa.progressive import AlexaProgressiveResponseError
+from suresight_core.alexa.reminders import AlexaApiError
+from suresight_core.domain.errors import SureSightError, disposition_for_code
+from suresight_core.ring.crypto import TokenEncryptionError
+from suresight_core.ring.oauth_client import InvalidGrantError, RingTokenRefreshError
+from suresight_core.ring.token_rows import RingLinkNotFoundError
+from suresight_core.ring.tokens import RingLinkBrokenError
+
+
+def test_canonical_dispositions_separate_client_and_upstream_failures() -> None:
+    """Error boundary requirement: coded failures carry deterministic dispositions."""
+    cases = {
+        "UNAUTHORIZED": (401, False),
+        "VALIDATION": (422, False),
+        "FORBIDDEN_ROLE": (403, False),
+        "CONSENT_PENDING": (409, False),
+        "RATE_LIMITED": (429, True),
+        "RING_INVALID_RESPONSE": (502, False),
+        "RING_UNAVAILABLE": (503, True),
+    }
+    for code, expected in cases.items():
+        error = SureSightError(code, "safe detail")
+        assert (error.http_status, error.retryable) == expected
+        assert error.public_code == code
+        assert error.safe_message == "safe detail"
+
+
+def test_unmapped_code_fails_closed_to_internal_error() -> None:
+    """Error boundary requirement: unmapped codes become generic HTTP 500 errors."""
+    error = SureSightError("UNREGISTERED_CODE", "private diagnostic")
+
+    assert disposition_for_code("UNREGISTERED_CODE").http_status == 500
+    assert error.http_status == 500
+    assert error.retryable is False
+    assert error.public_code == "INTERNAL_ERROR"
+    assert error.safe_message == "An internal error occurred"
+
+
+def test_integration_errors_are_coded_suresight_errors() -> None:
+    """Error taxonomy requirement: external integration errors share one base type."""
+    errors = (
+        RingLinkBrokenError("broken"),
+        AlexaApiError("alexa"),
+        AlexaProgressiveResponseError("progressive"),
+        InvalidGrantError("grant"),
+        RingTokenRefreshError("refresh"),
+        RingLinkNotFoundError("missing"),
+        TokenEncryptionError("encryption"),
+        AgentResumeError("resume"),
+    )
+
+    assert all(isinstance(error, SureSightError) for error in errors)
