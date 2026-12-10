@@ -41,6 +41,7 @@ async def test_whep_capture_survives_failed_delete_of_exact_location_url(
     server_peer = RTCPeerConnection()
     server_peer.addTrack(SyntheticVideoTrack())
     delete_urls: list[str] = []
+    cleanup_statuses: list[int | None] = []
 
     async def ring_playground(request: httpx.Request) -> httpx.Response:
         assert request.headers["authorization"] == "Bearer test-token"
@@ -76,11 +77,13 @@ async def test_whep_capture_survives_failed_delete_of_exact_location_url(
             access_token="test-token",
             ice_server_url=None,
             timeout_seconds=10,
+            on_cleanup_status=cleanup_statuses.append,
         )
 
     assert frames
     assert all(frame for frame in frames)
     assert delete_urls == [SESSION_URL]
+    assert cleanup_statuses == [None]
     assert "Ring WHEP session cleanup failed" in caplog.text
 
 

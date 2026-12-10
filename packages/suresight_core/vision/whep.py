@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Protocol, cast
 from urllib.parse import quote, urlsplit
 
@@ -42,6 +43,7 @@ async def receive_whep_frames(
     access_token: str,
     ice_server_url: str | None,
     timeout_seconds: int,
+    on_cleanup_status: Callable[[int | None], None] | None = None,
 ) -> tuple[bytes, ...]:
     """Negotiate one receive-only video session and return JPEG frames in memory."""
     if not device_id:
@@ -100,7 +102,8 @@ async def receive_whep_frames(
             await peer.close()
         finally:
             if session_url is not None:
-                await _safe_delete_session(client, session_url, headers)
+                status_code = await _safe_delete_session(client, session_url, headers)
+                _notify_cleanup_status(on_cleanup_status, status_code)
     return tuple(frames)
 
 
@@ -178,7 +181,7 @@ async def _delete_session(
     client: httpx.AsyncClient,
     session_url: str,
     headers: dict[str, str],
-) -> None:
+) -> int:
     """Delete the exact WHEP Location URL value returned by Ring."""
     try:
         async with asyncio.timeout(SESSION_DELETE_TIMEOUT_SECONDS):
@@ -192,15 +195,32 @@ async def _delete_session(
             "LIVE_SESSION_CLOSE_FAILED",
             f"Ring WHEP session close returned HTTP {response.status_code}",
         )
+    return response.status_code
 
 
 async def _safe_delete_session(
     client: httpx.AsyncClient,
     session_url: str,
     headers: dict[str, str],
-) -> None:
+) -> int | None:
     """Attempt cleanup without replacing the capture result or primary error."""
     try:
-        await asyncio.shield(_delete_session(client, session_url, headers))
+        status_code = await asyncio.shield(_delete_session(client, session_url, headers))
+        logger.info("Ring WHEP session cleanup returned HTTP %s", status_code)
+        return status_code
     except SureSightError as error:
         logger.warning("Ring WHEP session cleanup failed with %s", error.code)
+        return None
+
+
+def _notify_cleanup_status(
+    observer: Callable[[int | None], None] | None,
+    status_code: int | None,
+) -> None:
+    """Report the cleanup outcome without masking stream or cleanup results."""
+    if observer is None:
+        return
+    try:
+        observer(status_code)
+    except Exception as error:
+        logger.warning("Ring WHEP cleanup status observer failed with %s", type(error).__name__)

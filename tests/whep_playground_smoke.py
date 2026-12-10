@@ -53,6 +53,7 @@ async def main() -> None:
             ring_device_id = first_ring_device_id(inventory_response.json())
         except ValueError as error:
             raise SystemExit(str(error)) from None
+        cleanup_statuses: list[int | None] = []
         frames = await receive_whep_frames(
             client,
             api_base_url=settings.api_base_url,
@@ -60,8 +61,14 @@ async def main() -> None:
             access_token=settings.access_token.get_secret_value(),
             ice_server_url=settings.ice_server_url,
             timeout_seconds=30,
+            on_cleanup_status=cleanup_statuses.append,
         )
-    print(f"frames_received={len(frames)}")
+    if len(cleanup_statuses) != 1:
+        raise SystemExit("Ring WHEP cleanup did not produce a status")
+    cleanup_status = cleanup_statuses[0]
+    print(f"frames_received={len(frames)} delete_status={cleanup_status}")
+    if cleanup_status not in {200, 204, 404}:
+        raise SystemExit("Ring WHEP session cleanup failed")
 
 
 if __name__ == "__main__":
