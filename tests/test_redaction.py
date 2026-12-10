@@ -10,7 +10,9 @@ def test_nested_payload_redacts_keys_tokens_contact_data_and_signed_urls() -> No
         "headers": {"authorization": "Bearer abc.def", "x": "contact a@example.com"},
         "nested": [
             {"refresh_token": "ring-secret"},
+            {"signature": "signed-value"},
             "client_secret=private",
+            "sig=private-signature",
             "https://bucket.example/object?X-Amz-Signature=private",
             {"raw_webhook_body": "sensitive event"},
         ],
@@ -21,9 +23,11 @@ def test_nested_payload_redacts_keys_tokens_contact_data_and_signed_urls() -> No
     assert safe["headers"]["authorization"] == "[REDACTED]"
     assert "[REDACTED]" in safe["headers"]["x"]
     assert safe["nested"][0]["refresh_token"] == "[REDACTED]"
-    assert "private" not in safe["nested"][1]
+    assert safe["nested"][1]["signature"] == "[REDACTED]"
     assert "private" not in safe["nested"][2]
-    assert safe["nested"][3]["raw_webhook_body"] == "[REDACTED]"
+    assert "private-signature" not in safe["nested"][3]
+    assert "private" not in safe["nested"][4]
+    assert safe["nested"][5]["raw_webhook_body"] == "[REDACTED]"
 
 
 def test_langchain_messages_redact_content_and_tool_call_secrets() -> None:

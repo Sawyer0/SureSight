@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
+from opentelemetry.metrics import CallbackOptions, Observation
 from services.worker.camera_contracts import CameraLookExecutor
 from services.worker.camera_executor import RingCameraLookExecutor, build_camera_executor
 from services.worker.confirmation_expiry import Clock, run_confirmation_expiry_loop
@@ -19,7 +20,9 @@ from services.worker.settings import Settings
 from services.worker.status import register_status_routes
 from services.worker.supervision import LoopHealth
 
+from suresight_core.http.error_boundaries import register_fastapi_error_boundaries
 from suresight_core.ring.settings import RingSettings
+from suresight_core.telemetry import configure_service_telemetry, create_observable_gauge
 from suresight_core.vision.settings import VisionSettings
 
 logger = logging.getLogger(__name__)
@@ -150,8 +153,44 @@ def create_app(
                 await asyncio.gather(*task_health, return_exceptions=True)
 
     app = FastAPI(title="SureSight Worker", lifespan=lifespan)
+    configure_service_telemetry(
+        app,
+        "worker",
+        configured.otlp_endpoint,
+        configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
+    )
+    register_fastapi_error_boundaries(app)
     app.state.worker_loop_health = loop_health
     app.state.worker_fatal_loop = None
+
+    def loop_heartbeat_observations(
+        _callback_options: CallbackOptions,
+    ) -> list[Observation]:
+        return [
+            Observation(
+                health.last_heartbeat_timestamp_seconds,
+                attributes={"loop_name": loop_name},
+            )
+            for loop_name, health in loop_health.items()
+            if health.last_heartbeat_timestamp_seconds is not None
+        ]
+
+    def expiry_success_observations(
+        _callback_options: CallbackOptions,
+    ) -> list[Observation]:
+        last_success = loop_health["confirmation_expiry"].last_success_timestamp_seconds
+        return [] if last_success is None else [Observation(last_success)]
+
+    app.state.worker_loop_heartbeat_gauge = create_observable_gauge(
+        "suresight_worker_loop_heartbeat_timestamp_seconds",
+        loop_heartbeat_observations,
+        unit="s",
+    )
+    app.state.confirmation_expiry_success_gauge = create_observable_gauge(
+        "suresight_confirmation_expiry_last_success_timestamp_seconds",
+        expiry_success_observations,
+        unit="s",
+    )
     register_status_routes(app, configured, loop_health)
     app.state.worker_metrics = metrics
     from services.worker.admin_jobs import register_admin_job_routes

@@ -60,6 +60,14 @@ class Settings(BaseSettings):
     max_tool_calls: int = Field(default=12, ge=1, le=100)
     health_host: str = "0.0.0.0"
     health_port: int = 8080
+    otlp_endpoint: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SURESIGHT_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"),
+    )
+    otlp_headers: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SURESIGHT_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_HEADERS"),
+    )
 
     @field_validator("internal_token")
     @classmethod

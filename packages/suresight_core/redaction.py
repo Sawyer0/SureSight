@@ -20,6 +20,7 @@ _RING_SECRET = re.compile(
     r"(?i)\b(client_secret|refresh_token|access_token|ring_token|"
     r"appstore_hmac_key|webhook_signing_key)(\s*[:=]\s*)[^\s,;]+"
 )
+_SIGNATURE = re.compile(r"(?i)\b(sig|signature)(\s*[:=]\s*)[^\s,;]+")
 _WEBHOOK_BODY = re.compile(r"(?i)(raw[_ -]?webhook[_ -]?body)\s*[:=]\s*.+")
 
 
@@ -78,6 +79,9 @@ def _redact_text(value: str) -> str:
     redacted = _AWS_URL.sub(_REDACTED, value)
     redacted = _BEARER.sub(_REDACTED, redacted)
     redacted = _RING_SECRET.sub(
+        lambda match: f"{match.group(1)}{match.group(2)}{_REDACTED}", redacted
+    )
+    redacted = _SIGNATURE.sub(
         lambda match: f"{match.group(1)}{match.group(2)}{_REDACTED}", redacted
     )
     redacted = _WEBHOOK_BODY.sub(lambda match: f"{match.group(1)}={_REDACTED}", redacted)
