@@ -142,7 +142,7 @@ def create_app(
                 task_health[ring_completion_task] = "ring_integration_completions"
             for task, loop_name in task_health.items():
                 task.add_done_callback(
-                    lambda completed, name=loop_name: _loop_finished(
+                    lambda completed, name=loop_name: on_worker_loop_finished(
                         completed, name, loop_health, _application
                     )
                 )
@@ -199,7 +199,7 @@ def create_app(
     return app
 
 
-def _loop_finished(
+def on_worker_loop_finished(
     task: asyncio.Task[None],
     loop_name: str,
     loop_health: dict[str, LoopHealth],

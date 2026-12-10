@@ -5,9 +5,10 @@ from time import monotonic
 
 from fastapi import FastAPI, HTTPException
 from services.worker.settings import Settings
-from services.worker.supervision import LoopHealth, connect_worker_database
+from services.worker.supervision import LoopHealth
 
 from suresight_core.db.readiness import check_app_readiness
+from suresight_core.db.worker_connections import connect_worker_database
 
 logger = logging.getLogger(__name__)
 

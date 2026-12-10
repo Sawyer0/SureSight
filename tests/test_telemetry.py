@@ -1,11 +1,14 @@
 """Tests for OpenSpec distributed-tracing-and-telemetry correlation safeguards."""
 
 import json
+from contextlib import contextmanager
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
+from suresight_core import telemetry
 from suresight_core.telemetry import (
     JsonLogFormatter,
     RequestCorrelationMiddleware,
@@ -17,6 +20,7 @@ from suresight_core.telemetry import (
     internal_trace_headers,
     span_link_for_traceparent,
     trace_context_for_parent,
+    worker_job_span,
 )
 
 
@@ -56,6 +60,52 @@ def test_trace_context_can_start_as_child_or_link() -> None:
     assert span_link_for_traceparent(traceparent) is not None
     assert trace_context_for_parent(None) is None
     assert span_link_for_traceparent(None) is None
+
+
+def test_worker_job_span_uses_parent_for_immediate_work_and_link_for_delayed_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Delayed work links to producers; immediate work continues the producer trace."""
+    calls: list[dict[str, Any]] = []
+
+    class FakeSpan:
+        def set_attribute(self, name: str, value: object) -> None:
+            calls[-1].setdefault("attributes", {})[name] = value
+
+    class FakeTracer:
+        @contextmanager
+        def start_as_current_span(self, name: str, **kwargs: Any) -> Any:
+            calls.append({"name": name, **kwargs})
+            yield FakeSpan()
+
+    def get_tracer(_name: str) -> FakeTracer:
+        return FakeTracer()
+
+    monkeypatch.setattr(telemetry.trace, "get_tracer", get_tracer)
+    traceparent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
+
+    with worker_job_span(
+        "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        traceparent,
+        delayed=False,
+        operation="worker.job.process",
+        job_kind="camera_look",
+    ):
+        pass
+    with worker_job_span(
+        "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        traceparent,
+        delayed=True,
+        operation="worker.job.process",
+        job_kind="nightly_sweep",
+    ):
+        pass
+
+    assert calls[0]["context"] is not None
+    assert calls[0]["links"] == []
+    assert calls[1]["context"] is None
+    assert len(calls[1]["links"]) == 1
+    assert calls[1]["links"][0].context.trace_id == int("0123456789abcdef0123456789abcdef", 16)
 
 
 @pytest.mark.asyncio
@@ -137,5 +187,6 @@ def test_json_log_formatter_redacts_secrets_and_contact_fields() -> None:
 
     assert "person@example.com" not in payload["message"]
     assert "abc.def" not in payload["message"]
+    assert "[REDACTED]" not in payload["timestamp"]
     assert payload["request_id"] == "01ARZ3NDEKTSV4RRFFQ69G5FAV"
     assert payload["error_code"] == "INTERNAL_ERROR"

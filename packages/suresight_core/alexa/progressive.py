@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 
 from suresight_core.alexa.endpoints import validated_alexa_endpoint
 from suresight_core.domain.errors import SureSightError
+from suresight_core.telemetry import client_span
 
 
 class AlexaProgressiveResponseError(SureSightError):
@@ -59,7 +60,7 @@ def _request(endpoint: str, token: str, body: bytes) -> int:
         method="POST",
     )
     try:
-        with urlopen(request, timeout=2.0) as response:
+        with client_span("alexa.progressive_response"), urlopen(request, timeout=2.0) as response:
             return response.status
     except HTTPError as error:
         return error.code

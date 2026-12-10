@@ -8,8 +8,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from psycopg import connect
+from opentelemetry import trace
 
+from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.jobs.worker_jobs import (
     claim_worker_job,
@@ -19,6 +20,7 @@ from suresight_core.jobs.worker_jobs import (
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import get_ring_token
+from suresight_core.telemetry import record_redacted_exception, worker_job_span
 
 logger = logging.getLogger(__name__)
 CompletionAttempt = Literal["completed", "pending"]
@@ -34,7 +36,7 @@ def process_ring_integration_completion(
     observe_refresh_failure: Callable[[], None] | None = None,
 ) -> CompletionAttempt | None:
     """Claim one durable job, PATCH Ring, and fence the completion or retry."""
-    with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
+    with connect_worker_database(database_url) as connection:
         job = claim_worker_job(
             connection,
             worker_id,
@@ -44,48 +46,59 @@ def process_ring_integration_completion(
         )
     if job is None:
         return None if job_id is None else "pending"
-    try:
-        link_id = _ring_link_id(job)
-        client = RingClient(
-            ring_settings,
-            link_id,
-            lambda requested_id: _provide_ring_auth(
-                database_url,
+    with worker_job_span(
+        job.request_id,
+        job.traceparent,
+        delayed=True,
+        operation="worker.ring_integration_completion",
+        job_kind=job.kind,
+    ) as job_span:
+        try:
+            link_id = _ring_link_id(job)
+            client = RingClient(
                 ring_settings,
-                requested_id,
-                job.request_id,
-                observe_refresh_failure,
-            ),
-        )
-        client.request_json(
-            "PATCH",
-            "/v1/accounts/me/app-integrations",
-            payload={"status": "completed"},
-        )
-        with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
-            if not complete_worker_job(
-                connection,
-                job.id,
-                worker_id,
-                {"integration_status": "completed"},
-                now,
-            ):
-                raise RuntimeError("Ring integration completion lease was lost")
-        return "completed"
-    except Exception:
-        logger.exception(
-            "worker_ring_integration_completion_failed",
-            extra={"job_id": job.id, "event": "worker_ring_integration_completion_failed"},
-        )
-        with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
-            fail_worker_job(
-                connection,
-                job.id,
-                worker_id,
-                "ring_integration_completion_failed",
-                now,
+                link_id,
+                lambda requested_id: _provide_ring_auth(
+                    database_url,
+                    ring_settings,
+                    requested_id,
+                    job.request_id,
+                    observe_refresh_failure,
+                ),
             )
-        return "pending"
+            client.request_json(
+                "PATCH",
+                "/v1/accounts/me/app-integrations",
+                payload={"status": "completed"},
+            )
+            with connect_worker_database(database_url) as connection:
+                if not complete_worker_job(
+                    connection,
+                    job.id,
+                    worker_id,
+                    {"integration_status": "completed"},
+                    now,
+                ):
+                    raise RuntimeError("Ring integration completion lease was lost")
+            return "completed"
+        except Exception as error:
+            record_redacted_exception(job_span, error)
+            job_span.set_status(trace.Status(trace.StatusCode.ERROR))
+            logger.exception(
+                "worker_ring_integration_completion_failed",
+                extra={"job_id": job.id, "event": "worker_ring_integration_completion_failed"},
+            )
+            if isinstance(error, RuntimeError):
+                raise
+            with connect_worker_database(database_url) as connection:
+                fail_worker_job(
+                    connection,
+                    job.id,
+                    worker_id,
+                    "ring_integration_completion_failed",
+                    now,
+                )
+            return "pending"
 
 
 def _ring_link_id(job: WorkerJob) -> UUID:
@@ -108,7 +121,7 @@ def _provide_ring_auth(
     observe_refresh_failure: Callable[[], None] | None,
 ) -> str:
     """Refresh and retrieve one Ring access token through the shared lock path."""
-    with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
+    with connect_worker_database(database_url) as connection:
         return get_ring_token(
             connection,
             link_id,

@@ -68,7 +68,15 @@ _METRIC_VALUE_ALLOWLIST: dict[str, frozenset[str]] = {
         }
     ),
     "tool_name": frozenset(
-        {"change", "check_in_act", "emergency_act", "home_read", "camera_check", "media_get"}
+        {
+            "change",
+            "check_in_act",
+            "emergency_act",
+            "home_read",
+            "camera_check",
+            "media_get",
+            "unknown",
+        }
     ),
     "role": frozenset({"holder", "manager", "person_at_home", "circle_member", "system_agent"}),
     "delivery_channel": frozenset({"text", "push", "email", "alexa"}),
@@ -345,6 +353,22 @@ def client_span(operation: str) -> Generator[Span, None, None]:
         operation,
         kind=SpanKind.CLIENT,
     ) as span:
+        try:
+            yield span
+        except Exception as error:
+            record_redacted_exception(span, error)
+            span.set_status(trace.Status(trace.StatusCode.ERROR))
+            raise
+
+
+@contextmanager
+def traced_span(
+    operation: str,
+    *,
+    instrumentation_name: str,
+) -> Generator[Span, None, None]:
+    """Record one internal operation and redact exception events."""
+    with trace.get_tracer(instrumentation_name).start_as_current_span(operation) as span:
         try:
             yield span
         except Exception as error:

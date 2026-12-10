@@ -6,8 +6,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from uuid import UUID
 
-from psycopg import connect
-
+from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.jobs.worker_jobs import complete_worker_job
 from suresight_core.ring.settings import RingSettings
@@ -25,7 +24,7 @@ def complete_webhook_job(
 ) -> None:
     """Complete a webhook job and inbox event under the same lease fence."""
     with (
-        connect(database_url, autocommit=True, prepare_threshold=None) as connection,
+        connect_worker_database(database_url) as connection,
         connection.transaction(),
     ):
         if not complete_worker_job(connection, job.id, worker_id, result, now):
@@ -41,7 +40,7 @@ def provide_ring_auth(
     observe_refresh_failure: Callable[[], None] | None,
 ) -> str:
     """Retrieve a Ring token through the serialized refresh path."""
-    with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
+    with connect_worker_database(database_url) as connection:
         return get_ring_token(
             connection,
             link_id,

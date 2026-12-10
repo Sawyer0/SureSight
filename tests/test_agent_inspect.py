@@ -70,7 +70,8 @@ def test_checkpoint_inspection_reveal_audit_excludes_checkpoint_payload(
         audit_reveal("thread-1", "triage stuck confirmation")
 
     record = caplog.records[-1]
-    assert '"os_user": "operator"' in record.message
-    assert '"thread_id": "thread-1"' in record.message
-    assert '"reason": "triage stuck confirmation"' in record.message
-    assert '"timestamp":' in record.message
+    message = record.getMessage()
+    assert '"os_user": "operator"' in message
+    assert '"thread_id": "thread-1"' in message
+    assert '"reason": "triage stuck confirmation"' in message
+    assert '"timestamp":' in message

@@ -26,8 +26,9 @@ from suresight_core.changes.confirmations import (
     record_confirmation_response,
 )
 from suresight_core.domain.errors import SureSightError
-from suresight_core.jobs.ids import new_ulid
+from suresight_core.jobs.ids import new_ulid, require_ulid
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
+from suresight_core.telemetry import internal_trace_headers
 
 logger = logging.getLogger(__name__)
 ConfirmationAction = Literal["accept", "decline"]
@@ -82,6 +83,7 @@ class HttpConfirmationResumeClient:
             headers={
                 "Content-Type": "application/json",
                 "X-SureSight-Agent-Token": self._token,
+                **internal_trace_headers(),
             },
             method="POST",
         )
@@ -108,7 +110,7 @@ def register_confirmation_routes(
         request: Request,
     ) -> dict[str, str]:
         user_id = trusted_user_id(request)
-        request_id = new_ulid()
+        request_id = require_ulid(request.state.request_id)
         active_resume_client = resume_client
         with connect(
             settings.database_url,

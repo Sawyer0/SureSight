@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from time import monotonic
 from typing import Any, cast
 
@@ -11,6 +12,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
 from services.worker import status
+from services.worker.main import on_worker_loop_finished
 from services.worker.settings import Settings
 from services.worker.status import register_status_routes
 from services.worker.supervision import LoopHealth
@@ -63,3 +65,30 @@ def test_readyz_reports_unhealthy_worker_loop(
     with pytest.raises(HTTPException) as error_info:
         readyz()
     assert error_info.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_fatal_loop_requests_shutdown_without_cancelling_siblings() -> None:
+    """OpenSpec worker-loop-supervision: fatal loops trigger shutdown in isolation."""
+    from types import SimpleNamespace
+
+    async def fail_loop() -> None:
+        raise RuntimeError("fatal worker configuration")
+
+    app = FastAPI()
+    app.state.worker_fatal_loop = None
+    app.state.uvicorn_server = SimpleNamespace(should_exit=False)
+    health = LoopHealth(poll_interval_seconds=1)
+    fatal_task = asyncio.create_task(fail_loop())
+    sibling_task = asyncio.create_task(asyncio.Event().wait())
+    with pytest.raises(RuntimeError, match="fatal worker configuration"):
+        await fatal_task
+
+    on_worker_loop_finished(fatal_task, "job_loop", {"job_loop": health}, app)
+
+    assert app.state.worker_fatal_loop == "job_loop"
+    assert app.state.uvicorn_server.should_exit is True
+    assert sibling_task.cancelled() is False
+    sibling_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await sibling_task

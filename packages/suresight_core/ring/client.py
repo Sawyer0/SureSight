@@ -15,6 +15,7 @@ from uuid import UUID
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.http_transport import build_ring_http_opener
 from suresight_core.ring.settings import RingSettings
+from suresight_core.telemetry import client_span
 
 
 class RingAuthorizationError(SureSightError):
@@ -93,9 +94,12 @@ class RingClient:
             if body is not None:
                 request.add_header("Content-Type", "application/json")
             try:
-                with self._opener.open(
-                    request, timeout=self._settings.api_timeout_seconds
-                ) as response:
+                with (
+                    client_span("ring.api.request"),
+                    self._opener.open(
+                        request, timeout=self._settings.api_timeout_seconds
+                    ) as response,
+                ):
                     try:
                         return json.loads(response.read())
                     except (ValueError, UnicodeDecodeError) as error:
@@ -123,7 +127,10 @@ class RingClient:
             method=method.upper(),
         )
         try:
-            with self._opener.open(request, timeout=self._settings.api_timeout_seconds) as response:
+            with (
+                client_span("ring.api.media_request"),
+                self._opener.open(request, timeout=self._settings.api_timeout_seconds) as response,
+            ):
                 if response.status not in {200, 206}:
                     raise SureSightError("RING_INVALID_RESPONSE", "Ring returned invalid media")
                 return response.read()

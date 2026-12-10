@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.job_records import WorkerJob
+from suresight_core.telemetry import current_traceparent
 
 
 def enqueue_once(
@@ -24,9 +25,19 @@ def enqueue_once(
     idempotency_key: str,
 ) -> int:
     row = connection.execute(
-        """INSERT INTO app.worker_jobs (kind, home_id, payload, run_at, idempotency_key, request_id)
-           VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id""",
-        (kind, home_id, Jsonb(dict(payload)), run_at, idempotency_key, new_ulid()),
+        """INSERT INTO app.worker_jobs
+             (kind, home_id, payload, run_at, idempotency_key, request_id, traceparent)
+           VALUES (%s, %s, %s, %s, %s, %s, %s)
+           ON CONFLICT (idempotency_key) DO NOTHING RETURNING id""",
+        (
+            kind,
+            home_id,
+            Jsonb(dict(payload)),
+            run_at,
+            idempotency_key,
+            new_ulid(),
+            current_traceparent(),
+        ),
     ).fetchone()
     return 1 if row is not None else 0
 
@@ -44,10 +55,19 @@ def enqueue_child_once(
 ) -> int | None:
     row = connection.execute(
         """INSERT INTO app.worker_jobs
-             (kind, home_id, payload, run_at, parent_job_id, idempotency_key, request_id)
-           VALUES ('camera_look', %s, %s, %s, %s, %s, %s)
+             (kind, home_id, payload, run_at, parent_job_id, idempotency_key,
+              request_id, traceparent)
+           VALUES ('camera_look', %s, %s, %s, %s, %s, %s, %s)
            ON CONFLICT (idempotency_key) DO NOTHING RETURNING id""",
-        (home_id, Jsonb(dict(payload)), run_at, parent_job_id, idempotency_key, request_id),
+        (
+            home_id,
+            Jsonb(dict(payload)),
+            run_at,
+            parent_job_id,
+            idempotency_key,
+            request_id,
+            current_traceparent(),
+        ),
     ).fetchone()
     return row[0] if row is not None and isinstance(row[0], int) else None
 

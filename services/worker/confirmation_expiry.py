@@ -12,12 +12,14 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from services.worker.settings import Settings
-from services.worker.supervision import LoopHealth, connect_worker_database
+from services.worker.supervision import LoopHealth
 
 from suresight_core.changes.confirmation_expiry import expire_pending_confirmations
 from suresight_core.changes.confirmation_types import PendingConfirmation
+from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.oauth import delete_expired_unclaimed_ring_tokens
+from suresight_core.telemetry import internal_trace_headers
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +67,7 @@ def _resume_expired_confirmation(settings: Settings, confirmation: PendingConfir
         headers={
             "Content-Type": "application/json",
             "X-SureSight-Agent-Token": settings.agent_internal_token.get_secret_value(),
+            **internal_trace_headers(),
         },
         method="POST",
     )

@@ -14,9 +14,9 @@ from services.worker.camera_contracts import (
     CameraLookRequest,
     CameraLookResult,
 )
-from services.worker.supervision import connect_worker_database
 from services.worker.worker_metrics import WorkerMetrics
 
+from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.settings import RingSettings

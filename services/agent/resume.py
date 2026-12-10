@@ -6,7 +6,7 @@ import hmac
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Literal, Protocol, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Header, HTTPException
 from fastmcp.client.transports import StreamableHttpTransport
@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict
 from services.agent.graph import AgentGraph, create_agent_graph
 from services.agent.metrics import AgentMetrics
 from services.agent.settings import Settings
+from services.agent.tracing import agent_trace_context
 
 from suresight_core.authz.session_tokens import (
     SessionChannel,
@@ -24,6 +25,12 @@ from suresight_core.authz.session_tokens import (
     mint_session_token,
 )
 from suresight_core.jobs.ids import new_ulid
+from suresight_core.telemetry import (
+    current_request_id,
+    current_trace_id,
+    internal_trace_headers,
+    traced_span,
+)
 
 ResumeAction = Literal["accept", "decline", "cancel"]
 ResumeClock = Callable[[], datetime]
@@ -86,6 +93,7 @@ def register_resume_route(
         if len(request.thread_id) >= 255:
             raise HTTPException(status_code=409, detail="Invalid checkpoint thread")
 
+        selected_request_id = request.request_id or current_request_id() or new_ulid()
         now = int(clock().timestamp())
         claims = SessionClaims(
             iss=settings.token_issuer,
@@ -101,13 +109,14 @@ def register_resume_route(
             channel=session_channel(request.channel),
             thread_id=request.thread_id,
             confirmation_id=request.confirmation_id,
-            request_id=request.request_id or new_ulid(),
+            request_id=selected_request_id,
         )
         token = mint_session_token(claims, settings.session_signing_key.get_secret_value().encode())
 
         graph_factory = getattr(app.state, "resume_graph_factory", None)
         transport = StreamableHttpTransport(
-            settings.mcp_url, headers={"Authorization": f"Bearer {token}"}
+            settings.mcp_url,
+            headers={"Authorization": f"Bearer {token}", **internal_trace_headers()},
         )
         async with MCPAdapter(transport) as adapter:
             tools = await adapter.list_tools(cache_mode="bypass")
@@ -123,10 +132,35 @@ def register_resume_route(
                     cast(BaseCheckpointSaver[str], checkpointer),
                     metrics=_agent_metrics(app),
                 )
-            await graph.ainvoke(
-                Command(resume={"responses": {request.elicitation_id: {"action": request.action}}}),
-                {"configurable": {"thread_id": request.thread_id}},
-            )
+            langsmith_run_id = uuid4()
+            with traced_span(
+                "agent.turn.resume", instrumentation_name="suresight.agent"
+            ) as resume_span:
+                resume_span.set_attribute("request_id", selected_request_id)
+                resume_span.set_attribute("thread_id", request.thread_id)
+                resume_span.set_attribute("langsmith_run_id", str(langsmith_run_id))
+                active_trace_id = current_trace_id()
+                with agent_trace_context(
+                    settings,
+                    selected_request_id,
+                    trace_id=active_trace_id,
+                    langsmith_run_id=langsmith_run_id,
+                ):
+                    await graph.ainvoke(
+                        Command(
+                            resume={
+                                "responses": {request.elicitation_id: {"action": request.action}}
+                            }
+                        ),
+                        {
+                            "configurable": {"thread_id": request.thread_id},
+                            "metadata": {
+                                "request_id": selected_request_id,
+                                "trace_id": active_trace_id,
+                            },
+                            "run_id": langsmith_run_id,
+                        },
+                    )
         return ResumeResult(confirmation_id=request.confirmation_id, resumed=True)
 
 

@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, PositiveInt, SecretStr, ValidationEr
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.http_transport import build_ring_http_opener
 from suresight_core.ring.settings import RingSettings
+from suresight_core.telemetry import client_span
 
 
 class InvalidGrantError(SureSightError):
@@ -86,9 +87,12 @@ class RingTokenClient:
             method="POST",
         )
         try:
-            with self._opener.open(
-                request, timeout=self._settings.refresh_timeout_seconds
-            ) as response:
+            with (
+                client_span("ring.oauth.token_request"),
+                self._opener.open(
+                    request, timeout=self._settings.refresh_timeout_seconds
+                ) as response,
+            ):
                 payload = json.loads(response.read())
         except HTTPError as error:
             if _is_invalid_grant(error):

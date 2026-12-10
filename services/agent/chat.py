@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from datetime import UTC, datetime
 from typing import cast
+from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException
 from fastmcp.client.transports import StreamableHttpTransport
@@ -37,6 +38,7 @@ from starlette.responses import StreamingResponse
 
 from suresight_core.authz.session_tokens import SessionClaims, mint_session_token
 from suresight_core.jobs.ids import new_ulid
+from suresight_core.telemetry import current_trace_id, internal_trace_headers, traced_span
 
 logger = logging.getLogger(__name__)
 _CARD_ADAPTER = TypeAdapter(AgentCard)
@@ -88,7 +90,10 @@ async def stream_turn(
     authorization = "Bearer " + mint_session_token(
         claims, settings.session_signing_key.get_secret_value().encode("utf-8")
     )
-    transport = StreamableHttpTransport(settings.mcp_url, headers={"Authorization": authorization})
+    transport = StreamableHttpTransport(
+        settings.mcp_url,
+        headers={"Authorization": authorization, **internal_trace_headers()},
+    )
     try:
         async with MCPAdapter(transport) as adapter:
             discovered_tools = await adapter.list_tools(cache_mode="bypass")
@@ -98,38 +103,53 @@ async def stream_turn(
             answer_parts: list[str] = []
             answer_message_id: str | None = None
             confirmation_required = False
-            with agent_trace_context(settings, request.request_id):
-                async with aclosing(
-                    graph.astream(
-                        {"messages": [HumanMessage(content=request.message)]},
-                        {
-                            "configurable": {"thread_id": request.thread_id},
-                            "metadata": {"request_id": request.request_id},
-                        },
-                        stream_mode=["messages", "updates"],
-                        version="v2",
-                    )
-                ) as event_stream:
-                    async for event in event_stream:
-                        confirmation = confirmation_url_part(event)
-                        if confirmation is not None:
-                            confirmation_required = True
-                            yield sse("confirmation", confirmation)
-                        message_id, text_part = assistant_text_part(event)
-                        if message_id is not None and message_id != answer_message_id:
-                            answer_parts.clear()
-                            answer_message_id = message_id
-                        if text_part:
-                            answer_parts.append(text_part)
-                        if is_progress_event(event):
-                            yield sse("progress", {"status": "working"})
-                answer = "".join(answer_parts).strip()
-                if confirmation_required:
-                    yield sse("done", {"request_id": request.request_id})
-                    return
-                if not answer:
-                    raise RuntimeError("Agent graph completed without assistant text")
-                structured_card = await _format_card(model, answer)
+            langsmith_run_id = uuid4()
+            with traced_span("agent.turn", instrumentation_name="suresight.agent") as turn_span:
+                turn_span.set_attribute("request_id", request.request_id)
+                turn_span.set_attribute("thread_id", request.thread_id)
+                turn_span.set_attribute("langsmith_run_id", str(langsmith_run_id))
+                active_trace_id = current_trace_id()
+                with agent_trace_context(
+                    settings,
+                    request.request_id,
+                    trace_id=active_trace_id,
+                    langsmith_run_id=langsmith_run_id,
+                ):
+                    async with aclosing(
+                        graph.astream(
+                            {"messages": [HumanMessage(content=request.message)]},
+                            {
+                                "configurable": {"thread_id": request.thread_id},
+                                "metadata": {
+                                    "request_id": request.request_id,
+                                    "trace_id": active_trace_id,
+                                },
+                                "run_id": langsmith_run_id,
+                            },
+                            stream_mode=["messages", "updates"],
+                            version="v2",
+                        )
+                    ) as event_stream:
+                        async for event in event_stream:
+                            confirmation = confirmation_url_part(event)
+                            if confirmation is not None:
+                                confirmation_required = True
+                                yield sse("confirmation", confirmation)
+                            message_id, text_part = assistant_text_part(event)
+                            if message_id is not None and message_id != answer_message_id:
+                                answer_parts.clear()
+                                answer_message_id = message_id
+                            if text_part:
+                                answer_parts.append(text_part)
+                            if is_progress_event(event):
+                                yield sse("progress", {"status": "working"})
+                    answer = "".join(answer_parts).strip()
+                    if confirmation_required:
+                        yield sse("done", {"request_id": request.request_id})
+                        return
+                    if not answer:
+                        raise RuntimeError("Agent graph completed without assistant text")
+                    structured_card = await _format_card(model, answer)
             card = enforce_card_safety(
                 _CARD_ADAPTER.validate_python(structured_card.model_dump(exclude_none=True))
             )

@@ -8,7 +8,8 @@ from datetime import datetime, timedelta
 from fastapi import FastAPI, Header, HTTPException
 from services.worker.runner import Clock, SystemClock
 from services.worker.settings import Settings
-from services.worker.supervision import connect_worker_database
+
+from suresight_core.db.worker_connections import connect_worker_database
 
 
 def register_admin_job_routes(

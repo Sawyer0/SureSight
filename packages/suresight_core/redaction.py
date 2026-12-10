@@ -14,7 +14,7 @@ _SENSITIVE_KEY = re.compile(
 )
 _BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*")
 _EMAIL = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
-_PHONE = re.compile(r"(?<!\w)(?:\+?\d[\d ().-]{7,}\d)(?!\w)")
+_PHONE = re.compile(r"(?<![\w:])(?:\+?\d[\d ().-]{7,}\d)(?!\w)")
 _AWS_URL = re.compile(r"https?://[^\s\"']+\?(?:[^\s\"']*(?:X-Amz-|Signature=))[^\s\"']*", re.I)
 _RING_SECRET = re.compile(
     r"(?i)\b(client_secret|refresh_token|access_token|ring_token|"
