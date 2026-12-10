@@ -77,7 +77,9 @@ def attach_live_view_link(
         result["live_view_status"] = "AVAILABLE"
         if result.get("status") == "LIVE_VIEW_UNAVAILABLE":
             result["status"] = "LIVE_VIEW_AVAILABLE"
-        result["summary"] = "A live camera view is ready."
+            result["summary"] = "A live camera view is ready."
+        elif result.get("status") == "LIVE_TRANSPORT_UNVERIFIED":
+            result["summary"] = "A live camera view is ready."
     elif notice_status == "deferred":
         result["live_view_status"] = "NOTICE_DEFERRED"
         result["summary"] = (
