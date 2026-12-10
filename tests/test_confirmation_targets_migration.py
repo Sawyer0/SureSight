@@ -11,6 +11,7 @@ from alembic import command
 from alembic.config import Config
 from psycopg import connect
 from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
+from sqlalchemy.engine import make_url
 
 from database_settings import DatabaseSettings
 
@@ -34,6 +35,7 @@ _INTERMEDIATE_REVISIONS = {
     "018_census_weather_locations",
     "019_camera_check_delivery",
     "020_camera_consent_read_access",
+    "021_battery_watch_per_camera",
 }
 _TARGET_REVISION = "005_confirmation_notice"
 
@@ -60,7 +62,10 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
 ) -> None:
     """Check defaults, checks, same-home scoping, and repeatable Alembic transitions."""
     database_url = DatabaseSettings.load().database_url
-    monkeypatch.setenv("DATABASE_URL_DIRECT", database_url)
+    migration_url = make_url(database_url).update_query_dict(
+        {"options": "-c role=suresight_migrator"}
+    )
+    monkeypatch.setenv("DATABASE_URL_DIRECT", migration_url.render_as_string(hide_password=False))
     config = _alembic_config()
 
     current_revision = _current_revision(database_url)
@@ -642,8 +647,16 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
         ).fetchone() == (0,)
 
     command.upgrade(config, "head")
-    assert _current_revision(database_url) == "020_camera_consent_read_access"
+    assert _current_revision(database_url) == "021_battery_watch_per_camera"
     with connect(database_url, autocommit=True) as connection:
+        assert connection.execute(
+            """SELECT pg_get_userbyid(relowner) FROM pg_class
+               WHERE oid = 'app.home_consents'::regclass"""
+        ).fetchone() == ("suresight_migrator",)
+        assert connection.execute(
+            """SELECT has_table_privilege('suresight_rw', 'app.home_consents', 'DELETE'),
+                      has_table_privilege('suresight_ro', 'app.home_consents', 'SELECT')"""
+        ).fetchone() == (True, True)
         assert connection.execute(
             """SELECT count(*) FROM information_schema.columns
                WHERE table_schema = 'app' AND table_name = 'homes'
@@ -652,3 +665,16 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
         assert connection.execute(
             "SELECT to_regclass('app.worker_job_requeue_audit')"
         ).fetchone() == ("app.worker_job_requeue_audit",)
+
+    command.downgrade(config, "019_camera_check_delivery")
+    assert _current_revision(database_url) == "019_camera_check_delivery"
+    with connect(database_url, autocommit=True) as connection:
+        assert connection.execute(
+            """SELECT has_table_privilege('suresight_rw', 'app.home_consents', 'SELECT'),
+                      has_table_privilege('suresight_rw', 'app.home_consents', 'INSERT'),
+                      has_table_privilege('suresight_rw', 'app.home_consents', 'UPDATE'),
+                      has_table_privilege('suresight_rw', 'app.home_consents', 'DELETE'),
+                      has_table_privilege('suresight_ro', 'app.home_consents', 'SELECT')"""
+        ).fetchone() == (True, True, True, True, False)
+
+    command.upgrade(config, "head")
