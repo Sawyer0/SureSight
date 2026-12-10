@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
@@ -30,16 +30,32 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(30.0, read=None), follow_redirects=False
-        ) as agent_client:
+        async with AsyncExitStack() as clients:
+            agent_client = await clients.enter_async_context(
+                httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=None), follow_redirects=False)
+            )
             app.state.agent_http_client = agent_client
+            ring_http_client: httpx.AsyncClient | None = None
+            if ring_settings is not None:
+                ring_proxy = (
+                    ring_settings.static_egress_proxy_url.get_secret_value()
+                    if ring_settings.static_egress_proxy_url is not None
+                    else None
+                )
+                ring_http_client = await clients.enter_async_context(
+                    httpx.AsyncClient(
+                        timeout=httpx.Timeout(30.0, read=None),
+                        follow_redirects=False,
+                        proxy=ring_proxy,
+                    )
+                )
+                app.state.ring_http_client = ring_http_client
             stop = asyncio.Event()
             expiry_task = (
                 asyncio.create_task(
-                    run_live_camera_expiry_loop(configured, ring_settings, agent_client, stop)
+                    run_live_camera_expiry_loop(configured, ring_settings, ring_http_client, stop)
                 )
-                if ring_settings is not None
+                if ring_settings is not None and ring_http_client is not None
                 else None
             )
             try:

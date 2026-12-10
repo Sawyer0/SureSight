@@ -46,6 +46,8 @@ async def test_expiry_loop_deletes_due_location_and_marks_session_closed(
     def ring_delete(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == session.ring_location_url
         assert request.headers["authorization"] == "Bearer hidden-test-token"
+        assert request.headers["user-agent"] == "SureSight/test"
+        assert request.headers["hardware_id"] == "00000000-0000-4000-8000-000000000001"
         return httpx.Response(204)
 
     async with httpx.AsyncClient(
@@ -53,7 +55,11 @@ async def test_expiry_loop_deletes_due_location_and_marks_session_closed(
     ) as client:
         count = await live_camera_expiry.close_overdue_live_sessions(
             Settings(database_url="postgresql://localhost/test", app_alembic_head="head"),
-            RingSettings.model_construct(),
+            RingSettings.model_construct(
+                app_name="SureSight",
+                app_version="test",
+                hardware_id=UUID("00000000-0000-4000-8000-000000000001"),
+            ),
             client,
             now,
         )
@@ -93,7 +99,11 @@ async def test_expiry_loop_persists_retry_without_logging_location(
     ) as client:
         count = await live_camera_expiry.close_overdue_live_sessions(
             Settings(database_url="postgresql://localhost/test", app_alembic_head="head"),
-            RingSettings.model_construct(),
+            RingSettings.model_construct(
+                app_name="SureSight",
+                app_version="test",
+                hardware_id=UUID("00000000-0000-4000-8000-000000000001"),
+            ),
             client,
             datetime.now(UTC),
         )

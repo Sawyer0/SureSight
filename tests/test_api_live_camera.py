@@ -49,10 +49,15 @@ def _api(user_id: UUID, handler: Callable[[httpx.Request], httpx.Response]) -> F
         app_alembic_head="head",
         live_view_signing_key=SecretStr("a" * 32),
     )
-    ring_settings = RingSettings.model_construct(api_base_url="https://api.amazonvision.com")
+    ring_settings = RingSettings.model_construct(
+        api_base_url="https://api.amazonvision.com",
+        app_name="SureSight",
+        app_version="test",
+        hardware_id=UUID("00000000-0000-4000-8000-000000000001"),
+    )
     app = FastAPI()
     register_live_camera_start_route(app, settings, ring_settings)
-    app.state.agent_http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    app.state.ring_http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
     class AuthMiddleware(BaseHTTPMiddleware):
         """Supply a known verified identity to the request under test."""
@@ -96,11 +101,16 @@ async def test_start_proxies_video_offer_and_keeps_ring_location_server_side(
     def ring(request: httpx.Request) -> httpx.Response:
         if request.method == "DELETE":
             deleted_locations.append(str(request.url))
+            assert request.headers["user-agent"] == "SureSight/test"
+            assert request.headers["hardware_id"] == "00000000-0000-4000-8000-000000000001"
             return httpx.Response(204)
         assert request.method == "POST"
         assert "/v1/devices/ring-camera/media/streaming/whep/sessions" in str(request.url)
         assert request.headers["authorization"] == "Bearer ring-secret-test"
         assert request.headers["content-type"] == "application/sdp"
+        assert request.headers["accept"] == "application/sdp"
+        assert request.headers["user-agent"] == "SureSight/test"
+        assert request.headers["hardware_id"] == "00000000-0000-4000-8000-000000000001"
         assert request.content == _OFFER.encode()
         return httpx.Response(
             201,
@@ -159,7 +169,7 @@ async def test_start_proxies_video_offer_and_keeps_ring_location_server_side(
                 "X-SureSight-Live-View-Ticket": ticket,
             },
         )
-    await app.state.agent_http_client.aclose()
+    await app.state.ring_http_client.aclose()
     assert response.status_code == 200
     result = response.json()
     assert UUID(result["session_id"])
@@ -200,7 +210,7 @@ async def test_start_rejects_audio_before_consuming_ticket_or_contacting_ring(
                 "X-SureSight-Live-View-Ticket": _ticket(user_id, camera_id),
             },
         )
-    await app.state.agent_http_client.aclose()
+    await app.state.ring_http_client.aclose()
     assert response.status_code == 422
     assert calls == []
 
@@ -224,5 +234,5 @@ async def test_start_rejects_ticket_bound_to_another_signed_in_user() -> None:
                 "X-SureSight-Live-View-Ticket": _ticket(other_user_id, camera_id),
             },
         )
-    await app.state.agent_http_client.aclose()
+    await app.state.ring_http_client.aclose()
     assert response.status_code == 403

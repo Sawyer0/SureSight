@@ -19,8 +19,9 @@ function trustedSnapshotUrl(value: string | undefined): string | null {
   }
 }
 
-function waitForIceGathering(peer: RTCPeerConnection): Promise<void> {
+function waitForIceGathering(peer: RTCPeerConnection, signal: AbortSignal): Promise<void> {
   if (peer.iceGatheringState === "complete") return Promise.resolve();
+  if (signal.aborted) return Promise.reject(new Error("ICE gathering was cancelled"));
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(() => {
       cleanup();
@@ -32,11 +33,19 @@ function waitForIceGathering(peer: RTCPeerConnection): Promise<void> {
         resolve();
       }
     };
+    const aborted = (): void => {
+      cleanup();
+      reject(new Error("ICE gathering was cancelled"));
+    };
     const cleanup = (): void => {
       window.clearTimeout(timeout);
       peer.removeEventListener("icegatheringstatechange", changed);
+      signal.removeEventListener("abort", aborted);
     };
     peer.addEventListener("icegatheringstatechange", changed);
+    signal.addEventListener("abort", aborted, { once: true });
+    if (signal.aborted) aborted();
+    else if (peer.iceGatheringState === "complete") changed();
   });
 }
 
@@ -44,35 +53,38 @@ export function LiveCameraView({ ticket, snapshotUrl: suppliedSnapshot }: LiveCa
   const videoRef = useRef<HTMLVideoElement>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const sessionIdRef = useRef<string | null>(null);
-  const closingRef = useRef(false);
   const [state, setState] = useState<ViewState>("connecting");
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const snapshotUrl = trustedSnapshotUrl(suppliedSnapshot);
 
-  const closeSession = useCallback(async (): Promise<void> => {
+  const closeSession = useCallback(async (expectedPeer?: RTCPeerConnection): Promise<void> => {
+    if (expectedPeer !== undefined && peerRef.current !== expectedPeer) {
+      expectedPeer.close();
+      return;
+    }
     const peer = peerRef.current;
     peerRef.current = null;
     peer?.close();
     const sessionId = sessionIdRef.current;
     sessionIdRef.current = null;
-    if (sessionId === null || closingRef.current) return;
-    closingRef.current = true;
+    if (sessionId === null) return;
     try {
       await api.stopLiveSession(sessionId);
     } catch {
       // The server expiry loop is the cleanup backstop if the browser is offline.
-    } finally {
-      closingRef.current = false;
     }
   }, []);
 
   useEffect(() => {
     let mounted = true;
     let timer: number | null = null;
+    const controller = new AbortController();
+    let effectPeer: RTCPeerConnection | null = null;
     const videoElement = videoRef.current;
     async function connect(): Promise<void> {
       try {
         const peer = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+        effectPeer = peer;
         peerRef.current = peer;
         peer.addTransceiver("video", { direction: "recvonly" });
         peer.ontrack = (event): void => {
@@ -83,15 +95,19 @@ export function LiveCameraView({ ticket, snapshotUrl: suppliedSnapshot }: LiveCa
         peer.onconnectionstatechange = (): void => {
           if (mounted && ["failed", "disconnected"].includes(peer.connectionState)) {
             setState("failed");
-            void closeSession();
+            void closeSession(peer);
           }
         };
         const offer = await peer.createOffer();
+        if (!mounted || controller.signal.aborted) return;
         await peer.setLocalDescription(offer);
-        await waitForIceGathering(peer);
+        if (!mounted || controller.signal.aborted) return;
+        await waitForIceGathering(peer, controller.signal);
+        if (!mounted || controller.signal.aborted) return;
         if (!peer.localDescription?.sdp) throw new Error("The browser did not create an SDP offer");
+        if (!mounted || controller.signal.aborted) return;
         const session = await api.startLiveSession(ticket, peer.localDescription.sdp);
-        if (!mounted) {
+        if (!mounted || controller.signal.aborted) {
           await api.stopLiveSession(session.session_id);
           return;
         }
@@ -103,24 +119,27 @@ export function LiveCameraView({ ticket, snapshotUrl: suppliedSnapshot }: LiveCa
           setSecondsLeft(remaining);
           if (remaining === 0) {
             if (timer !== null) window.clearInterval(timer);
-            void closeSession();
+            void closeSession(peer);
             setState("ended");
           }
         }, 250);
         await peer.setRemoteDescription({ type: "answer", sdp: session.answer_sdp });
       } catch {
-        if (mounted) setState("failed");
-        await closeSession();
+        if (mounted && !controller.signal.aborted) setState("failed");
+        if (effectPeer !== null) await closeSession(effectPeer);
       }
     }
     void connect();
-    const onPageHide = (): void => { void closeSession(); };
+    const onPageHide = (): void => {
+      if (effectPeer !== null) void closeSession(effectPeer);
+    };
     window.addEventListener("pagehide", onPageHide);
     return () => {
       mounted = false;
+      controller.abort();
       if (timer !== null) window.clearInterval(timer);
       window.removeEventListener("pagehide", onPageHide);
-      void closeSession();
+      if (effectPeer !== null) void closeSession(effectPeer);
       if (videoElement !== null) videoElement.srcObject = null;
     };
   }, [ticket, closeSession]);

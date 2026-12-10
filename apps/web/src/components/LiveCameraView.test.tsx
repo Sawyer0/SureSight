@@ -28,6 +28,27 @@ class ConnectionFailurePeer extends FailedPeerConnection {
   });
 }
 
+class GatheringPeerConnection extends FailedPeerConnection {
+  override iceGatheringState = "gathering";
+  static active: GatheringPeerConnection | null = null;
+  static waitingForGathering = false;
+
+  constructor() {
+    super();
+    GatheringPeerConnection.active = this;
+    GatheringPeerConnection.waitingForGathering = false;
+  }
+
+  override addEventListener(
+    type: string,
+    callback: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions,
+  ): void {
+    super.addEventListener(type, callback, options);
+    if (type === "icegatheringstatechange") GatheringPeerConnection.waitingForGathering = true;
+  }
+}
+
 describe("LiveCameraView", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
   it("shows the signed snapshot after live setup fails", async () => {
@@ -53,5 +74,15 @@ describe("LiveCameraView", () => {
     render(<LiveCameraView ticket="header.payload.signature" snapshotUrl="https://media.example/snapshot" />);
     expect(await screen.findByRole("img", { name: "Latest camera snapshot" })).toBeInTheDocument();
     await waitFor(() => expect(stopLiveSession).toHaveBeenCalledWith("camera-session"));
+  });
+
+  it("cancels ICE gathering on unmount without consuming the single-use ticket", async () => {
+    vi.stubGlobal("RTCPeerConnection", GatheringPeerConnection);
+    const view = render(<LiveCameraView ticket="header.payload.signature" />);
+    await waitFor(() => expect(GatheringPeerConnection.waitingForGathering).toBe(true));
+    const peer = GatheringPeerConnection.active;
+    view.unmount();
+    await waitFor(() => expect(peer?.close).toHaveBeenCalled());
+    expect(startLiveSession).not.toHaveBeenCalled();
   });
 });

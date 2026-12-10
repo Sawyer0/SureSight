@@ -12,6 +12,7 @@ from services.api.live_camera_storage import access_token
 from services.api.settings import Settings
 from starlette.concurrency import run_in_threadpool
 
+from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.settings import RingSettings
 from suresight_core.vision.live_session_transport import delete_ring_live_session
 
@@ -39,11 +40,17 @@ class LiveCameraStopRoute:
         token = await run_in_threadpool(
             access_token, self.settings, self.ring_settings, session.ring_link_id
         )
-        await delete_ring_live_session(
-            request.app.state.agent_http_client,
-            session.ring_location_url,
-            token,
-            float(self.ring_settings.api_timeout_seconds),
-        )
+        try:
+            await delete_ring_live_session(
+                request.app.state.ring_http_client,
+                session.ring_location_url,
+                token,
+                float(self.ring_settings.api_timeout_seconds),
+                self.ring_settings,
+            )
+        except SureSightError as error:
+            raise HTTPException(
+                status_code=502, detail="Ring could not close the live session"
+            ) from error
         await run_in_threadpool(mark_closed, self.settings, session_id, datetime.now(UTC))
         return Response(status_code=204)

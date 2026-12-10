@@ -5,6 +5,26 @@ from __future__ import annotations
 import httpx
 
 from suresight_core.domain.errors import SureSightError
+from suresight_core.ring.settings import RingSettings
+
+
+def ring_whep_headers(
+    ring_settings: RingSettings,
+    access_token: str,
+    *,
+    content_type: str | None = None,
+    accept: str = "application/json",
+) -> dict[str, str]:
+    """Build authenticated Ring identity headers for WHEP requests."""
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "User-Agent": f"{ring_settings.app_name}/{ring_settings.app_version}",
+        "Hardware_Id": str(ring_settings.hardware_id),
+        "Accept": accept,
+    }
+    if content_type is not None:
+        headers["Content-Type"] = content_type
+    return headers
 
 
 async def delete_ring_live_session(
@@ -12,12 +32,13 @@ async def delete_ring_live_session(
     location_url: str,
     access_token: str,
     timeout_seconds: float,
+    ring_settings: RingSettings,
 ) -> None:
     """DELETE the exact Ring Location URL and accept an already-closed session."""
     try:
         response = await client.delete(
             location_url,
-            headers={"Authorization": f"Bearer {access_token}"},
+            headers=ring_whep_headers(ring_settings, access_token),
             timeout=timeout_seconds,
         )
     except httpx.HTTPError as error:

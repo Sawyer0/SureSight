@@ -38,6 +38,7 @@ from suresight_core.db.live_camera_sessions import (
 )
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import new_ulid
+from suresight_core.ring.settings import RingSettings
 from suresight_core.vision.live_session_transport import delete_ring_live_session
 from suresight_core.vision.media_store import MediaStore
 from suresight_core.vision.settings import VisionSettings
@@ -408,10 +409,17 @@ async def test_live_camera_session_survives_restart_and_deletes_exact_location(
         assert recovered == (active,)
 
     deleted_urls: list[str] = []
+    ring_settings = RingSettings.model_construct(
+        app_name="SureSight",
+        app_version="test",
+        hardware_id=UUID("00000000-0000-4000-8000-000000000001"),
+    )
 
     def ring_delete(request: httpx.Request) -> httpx.Response:
         deleted_urls.append(str(request.url))
         assert request.headers["authorization"] == "Bearer ring-token-test"
+        assert request.headers["user-agent"] == "SureSight/test"
+        assert request.headers["hardware_id"] == "00000000-0000-4000-8000-000000000001"
         return httpx.Response(503 if len(deleted_urls) == 1 else 204)
 
     async with httpx.AsyncClient(
@@ -419,7 +427,11 @@ async def test_live_camera_session_survives_restart_and_deletes_exact_location(
     ) as client:
         with pytest.raises(SureSightError, match="HTTP 503"):
             await delete_ring_live_session(
-                client, active.ring_location_url, "ring-token-test", timeout_seconds=2
+                client,
+                active.ring_location_url,
+                "ring-token-test",
+                timeout_seconds=2,
+                ring_settings=ring_settings,
             )
         failed_at = opened_at + timedelta(seconds=31)
         with connect(fixture.database_url, autocommit=True) as connection:
@@ -428,7 +440,11 @@ async def test_live_camera_session_survives_restart_and_deletes_exact_location(
             recovered = due_live_camera_sessions(connection, failed_at + timedelta(seconds=2))
             assert recovered == (active,)
         await delete_ring_live_session(
-            client, active.ring_location_url, "ring-token-test", timeout_seconds=2
+            client,
+            active.ring_location_url,
+            "ring-token-test",
+            timeout_seconds=2,
+            ring_settings=ring_settings,
         )
     assert deleted_urls == [location_url, location_url]
     with connect(fixture.database_url, autocommit=True) as connection:

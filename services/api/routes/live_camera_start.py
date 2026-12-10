@@ -23,7 +23,10 @@ from starlette.concurrency import run_in_threadpool
 from suresight_core.authz.live_view_tokens import LiveViewClaims
 from suresight_core.db.live_camera_sessions import LiveCameraTicket
 from suresight_core.ring.settings import RingSettings
-from suresight_core.vision.live_session_transport import delete_ring_live_session
+from suresight_core.vision.live_session_transport import (
+    delete_ring_live_session,
+    ring_whep_headers,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,10 +81,15 @@ class LiveCameraStartRoute:
                 f"{self.ring_settings.api_base_url}/v1/devices/"
                 f"{quote(discovered.ring_device_id, safe='')}/media/streaming/whep/sessions"
             )
-            response = await request.app.state.agent_http_client.post(
+            response = await request.app.state.ring_http_client.post(
                 endpoint,
                 content=sdp,
-                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/sdp"},
+                headers=ring_whep_headers(
+                    self.ring_settings,
+                    token,
+                    content_type="application/sdp",
+                    accept="application/sdp",
+                ),
                 timeout=self.ring_settings.api_timeout_seconds,
             )
             returned_location = response.headers.get("location")
@@ -147,10 +155,11 @@ class LiveCameraStartRoute:
                 access_token, self.settings, self.ring_settings, ring_link_id
             )
             await delete_ring_live_session(
-                request.app.state.agent_http_client,
+                request.app.state.ring_http_client,
                 location,
                 token,
                 float(self.ring_settings.api_timeout_seconds),
+                self.ring_settings,
             )
         except Exception:
             logger.exception(

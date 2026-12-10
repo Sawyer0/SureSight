@@ -37,13 +37,18 @@ def make_app(user_id: UUID, ring_transport: Callable[[httpx.Request], httpx.Resp
         live_view_signing_key=SecretStr("a" * 32),
     )
     app = FastAPI()
-    ring_settings = RingSettings.model_construct(api_base_url="https://api.amazonvision.com")
+    ring_settings = RingSettings.model_construct(
+        api_base_url="https://api.amazonvision.com",
+        app_name="SureSight",
+        app_version="test",
+        hardware_id=UUID("00000000-0000-4000-8000-000000000001"),
+    )
     register_live_camera_stop_route(
         app,
         settings,
         ring_settings,
     )
-    app.state.agent_http_client = httpx.AsyncClient(transport=httpx.MockTransport(ring_transport))
+    app.state.ring_http_client = httpx.AsyncClient(transport=httpx.MockTransport(ring_transport))
 
     class AuthMiddleware(BaseHTTPMiddleware):
         async def dispatch(
@@ -67,6 +72,8 @@ async def test_owner_stop_deletes_exact_location_once_and_is_idempotent(
     def ring(request: httpx.Request) -> httpx.Response:
         deleted.append(str(request.url))
         assert request.headers["authorization"] == "Bearer ring-token-test"
+        assert request.headers["user-agent"] == "SureSight/test"
+        assert request.headers["hardware_id"] == "00000000-0000-4000-8000-000000000001"
         return httpx.Response(204)
 
     def access_token(*_: object) -> str:
@@ -90,7 +97,7 @@ async def test_owner_stop_deletes_exact_location_once_and_is_idempotent(
     ) as client:
         first = await client.delete(f"/v1/live/sessions/{session_id}")
         second = await client.delete(f"/v1/live/sessions/{session_id}")
-    await app.state.agent_http_client.aclose()
+    await app.state.ring_http_client.aclose()
     assert first.status_code == second.status_code == 204
     assert deleted == [_LOCATION]
 
@@ -116,6 +123,39 @@ async def test_non_owner_cannot_stop_another_members_live_session(
         transport=httpx.ASGITransport(app=app), base_url="http://suresight"
     ) as client:
         response = await client.delete(f"/v1/live/sessions/{session_id}")
-    await app.state.agent_http_client.aclose()
+    await app.state.ring_http_client.aclose()
     assert response.status_code == 404
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_ring_close_failure_returns_gateway_error_and_keeps_session_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id, session_id, link_id = uuid4(), uuid4(), uuid4()
+    closed: list[UUID] = []
+
+    def ring(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(503)
+
+    def access_token(*_: object) -> str:
+        return "ring-token-test"
+
+    def load_session(*_: object) -> tuple[str, DueLiveCameraSession]:
+        return "active", DueLiveCameraSession(session_id, link_id, _LOCATION)
+
+    def mark_closed(*_: object) -> None:
+        closed.append(session_id)
+
+    monkeypatch.setattr(live_camera_stop, "run_in_threadpool", run_inline)
+    monkeypatch.setattr(live_camera_stop, "access_token", access_token)
+    monkeypatch.setattr(live_camera_stop, "load_owned_session", load_session)
+    monkeypatch.setattr(live_camera_stop, "mark_closed", mark_closed)
+    app = make_app(user_id, ring)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://suresight"
+    ) as client:
+        response = await client.delete(f"/v1/live/sessions/{session_id}")
+    await app.state.ring_http_client.aclose()
+    assert response.status_code == 502
+    assert closed == []
