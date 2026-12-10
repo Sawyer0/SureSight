@@ -1,0 +1,57 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LiveCameraView } from "@/components/LiveCameraView";
+
+const startLiveSession = vi.hoisted(() => vi.fn());
+const stopLiveSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", () => ({ api: { startLiveSession, stopLiveSession } }));
+
+class FailedPeerConnection extends EventTarget {
+  iceGatheringState = "complete";
+  connectionState = "new";
+  localDescription: RTCSessionDescription | null = null;
+  ontrack: ((event: RTCTrackEvent) => void) | null = null;
+  onconnectionstatechange: (() => void) | null = null;
+  addTransceiver = vi.fn();
+  createOffer = vi.fn(async () => ({ type: "offer" as const, sdp: "video offer" }));
+  setLocalDescription = vi.fn(async (description: RTCSessionDescriptionInit) => {
+    this.localDescription = description as RTCSessionDescription;
+  });
+  setRemoteDescription = vi.fn(async () => undefined);
+  close = vi.fn();
+}
+
+class ConnectionFailurePeer extends FailedPeerConnection {
+  connectionState = "failed";
+  setRemoteDescription = vi.fn(async () => {
+    this.onconnectionstatechange?.();
+  });
+}
+
+describe("LiveCameraView", () => {
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+  it("shows the signed snapshot after live setup fails", async () => {
+    vi.stubGlobal("RTCPeerConnection", FailedPeerConnection);
+    startLiveSession.mockRejectedValue(new Error("live setup failed"));
+    render(<LiveCameraView ticket="header.payload.signature" snapshotUrl="https://media.example/snapshot?sig=short-lived" />);
+    expect(await screen.findByRole("img", { name: "Latest camera snapshot" })).toHaveAttribute(
+      "src", "https://media.example/snapshot?sig=short-lived",
+    );
+  });
+
+  it("does not render a snapshot URL that is not HTTPS", async () => {
+    vi.stubGlobal("RTCPeerConnection", FailedPeerConnection);
+    startLiveSession.mockRejectedValue(new Error("live setup failed"));
+    render(<LiveCameraView ticket="header.payload.signature" snapshotUrl="http://media.example/snapshot" />);
+    expect(await screen.findByText(/latest snapshot is still available/)).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("shows the snapshot and closes Ring when the connection fails before video starts", async () => {
+    vi.stubGlobal("RTCPeerConnection", ConnectionFailurePeer);
+    startLiveSession.mockResolvedValue({ session_id: "camera-session", answer_sdp: "answer", expires_in_seconds: 30 });
+    render(<LiveCameraView ticket="header.payload.signature" snapshotUrl="https://media.example/snapshot" />);
+    expect(await screen.findByRole("img", { name: "Latest camera snapshot" })).toBeInTheDocument();
+    await waitFor(() => expect(stopLiveSession).toHaveBeenCalledWith("camera-session"));
+  });
+});
