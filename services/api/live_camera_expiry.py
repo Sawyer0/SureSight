@@ -42,7 +42,12 @@ async def close_overdue_live_sessions(
             token = await run_in_threadpool(
                 _access_token, settings.database_url, ring_settings, session.ring_link_id
             )
-            await delete_ring_live_session(http_client, session.ring_location_url, token)
+            await delete_ring_live_session(
+                http_client,
+                session.ring_location_url,
+                token,
+                float(ring_settings.api_timeout_seconds),
+            )
             if await run_in_threadpool(
                 _mark_closed, settings.database_url, session.session_id, now
             ):

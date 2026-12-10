@@ -8,13 +8,17 @@ from suresight_core.domain.errors import SureSightError
 
 
 async def delete_ring_live_session(
-    client: httpx.AsyncClient, location_url: str, access_token: str
+    client: httpx.AsyncClient,
+    location_url: str,
+    access_token: str,
+    timeout_seconds: float,
 ) -> None:
     """DELETE the exact Ring Location URL and accept an already-closed session."""
     try:
         response = await client.delete(
             location_url,
             headers={"Authorization": f"Bearer {access_token}"},
+            timeout=timeout_seconds,
         )
     except httpx.HTTPError as error:
         raise SureSightError("LIVE_SESSION_CLOSE_FAILED", "Ring session close failed") from error

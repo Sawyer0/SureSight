@@ -1,5 +1,6 @@
 """FastAPI application entrypoint for SureSight ingress."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -7,6 +8,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from services.api.confirmations import ConfirmationResumeClient, register_confirmation_routes
+from services.api.live_camera_expiry import run_live_camera_expiry_loop
 from services.api.login_challenges import EmailCodeSender
 from services.api.metrics import ApiMetrics
 from services.api.settings import Settings
@@ -28,9 +30,24 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=None)) as agent_client:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, read=None), follow_redirects=False
+        ) as agent_client:
             app.state.agent_http_client = agent_client
-            yield
+            stop = asyncio.Event()
+            expiry_task = (
+                asyncio.create_task(
+                    run_live_camera_expiry_loop(configured, ring_settings, agent_client, stop)
+                )
+                if ring_settings is not None
+                else None
+            )
+            try:
+                yield
+            finally:
+                stop.set()
+                if expiry_task is not None:
+                    await expiry_task
 
     app = FastAPI(title="SureSight API", lifespan=lifespan)
     app.state.api_metrics = ApiMetrics()
@@ -40,7 +57,12 @@ def create_app(
             allow_origins=[configured.app_origin],
             allow_credentials=True,
             allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-            allow_headers=["Accept", "Authorization", "Content-Type"],
+            allow_headers=[
+                "Accept",
+                "Authorization",
+                "Content-Type",
+                "X-SureSight-Live-View-Ticket",
+            ],
         )
     from services.api.routes.account import register_account_routes
     from services.api.routes.auth import register_auth_routes
@@ -77,9 +99,11 @@ def create_app(
     register_push_subscription_routes(app, configured)
     register_alexa_routes(app, configured)
     if ring_settings is not None:
+        from services.api.routes.live_camera import register_live_camera_start_route
         from services.api.routes.ring_oauth import register_ring_oauth_routes
         from services.api.routes.ring_webhooks import register_ring_webhook_routes
 
+        register_live_camera_start_route(app, configured, ring_settings)
         register_ring_oauth_routes(app, configured, ring_settings)
         register_ring_webhook_routes(app, configured, ring_settings)
     return app

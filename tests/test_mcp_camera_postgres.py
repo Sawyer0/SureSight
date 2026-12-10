@@ -23,6 +23,7 @@ from services.mcp.database import ToolDatabasePools
 from services.mcp.media_get_tool import create_media_get_tool
 
 from database_settings import DatabaseSettings
+from suresight_core.authz.live_camera_access import live_camera_access_error
 from suresight_core.authz.live_view_tokens import verify_live_view_ticket
 from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.channels.delivery_types import Notification, ProviderReceipt
@@ -407,15 +408,68 @@ async def test_live_camera_session_survives_restart_and_deletes_exact_location(
         transport=httpx.MockTransport(ring_delete), follow_redirects=False
     ) as client:
         with pytest.raises(SureSightError, match="HTTP 503"):
-            await delete_ring_live_session(client, active.ring_location_url, "ring-token-test")
+            await delete_ring_live_session(
+                client, active.ring_location_url, "ring-token-test", timeout_seconds=2
+            )
         failed_at = opened_at + timedelta(seconds=31)
         with connect(fixture.database_url, autocommit=True) as connection:
             assert record_live_camera_close_failure(connection, session_id, failed_at)
             assert due_live_camera_sessions(connection, failed_at) == ()
             recovered = due_live_camera_sessions(connection, failed_at + timedelta(seconds=2))
             assert recovered == (active,)
-        await delete_ring_live_session(client, active.ring_location_url, "ring-token-test")
+        await delete_ring_live_session(
+            client, active.ring_location_url, "ring-token-test", timeout_seconds=2
+        )
     assert deleted_urls == [location_url, location_url]
     with connect(fixture.database_url, autocommit=True) as connection:
         assert mark_live_camera_session_closed(connection, session_id, datetime.now(UTC))
         assert active_live_camera_session(connection, session_id, claims.user_id) is None
+
+
+def test_live_camera_access_rechecks_current_consent_and_pause(
+    camera_tool_fixture: CameraToolFixture,
+) -> None:
+    fixture = camera_tool_fixture
+    claims = fixture.claims
+    assert claims.user_id is not None and claims.member_id is not None
+    with connect(fixture.database_url, autocommit=True) as connection:
+        assert (
+            live_camera_access_error(
+                connection,
+                claims.user_id,
+                claims.member_id,
+                fixture.home_id,
+                claims.role,
+            )
+            is None
+        )
+        connection.execute(
+            "UPDATE app.homes SET look_in_paused = TRUE WHERE id = %s", (fixture.home_id,)
+        )
+        assert (
+            live_camera_access_error(
+                connection,
+                claims.user_id,
+                claims.member_id,
+                fixture.home_id,
+                claims.role,
+            )
+            == "LOOK_IN_PAUSED"
+        )
+        connection.execute(
+            "UPDATE app.homes SET look_in_paused = FALSE WHERE id = %s", (fixture.home_id,)
+        )
+        connection.execute(
+            "UPDATE app.home_consents SET revoked_at = now() WHERE home_id = %s",
+            (fixture.home_id,),
+        )
+        assert (
+            live_camera_access_error(
+                connection,
+                claims.user_id,
+                claims.member_id,
+                fixture.home_id,
+                claims.role,
+            )
+            == "CONSENT_REQUIRED"
+        )
