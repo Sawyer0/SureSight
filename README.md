@@ -21,7 +21,7 @@ Built as one monorepo with a shared Python 3.12 core (`uv`), a thin Next.js 15 U
 ```text
 suresight/
 ├── apps/
-│   └── web/                    # Next.js 15 + React 18: companion UI, /link, /confirm/<id> only
+│   └── web/                    # Next.js 15 + React 19 companion UI and live-view route
 ├── packages/
 │   └── suresight_core/         # Single rulebook: domain, authz, ring, vision, db, alembic, changes, jobs
 ├── services/
@@ -29,29 +29,30 @@ suresight/
 │   ├── mcp/                    # FastMCP (Streamable HTTP, internal only): 7 role-filtered tools
 │   ├── agent/                  # LangGraph host (langchain.mcp + Bedrock + Postgres checkpointer)
 │   └── worker/                 # Plain Python: SKIP LOCKED jobs, timers, watches, sweeps, storm, expiry
-├── evals/                      # 29+ role-scoped evals + suresight-mcp-tools.json contract lock
+├── evals/                      # MCP tool contract lock
 ├── docs/                       # Product brief, MCP tool spec, architecture, and quality rulebooks
 ├── openspec/                   # OpenSpec specifications, designs, and task plans
-└── docker-compose.yml          # Local Postgres + all 5 services + mock Ring
+└── docker-compose.yml          # Local Postgres + API, MCP, agent, worker, and mock Ring
 ```
 
 See [docs/concepts_brief.md](docs/concepts_brief.md) and [docs/architecture.md](docs/architecture.md) for full details.
+The web app runs separately; `docker-compose.web-e2e.yml` provides its test API
+and Postgres services.
 
 ---
 
-## 3. Core Engineering Invariants
+## 3. Product and safety boundaries
 
-- **Human confirmation is mandatory:** The agent never approves its own changes; `app.change_log.confirmation_id` (`UNIQUE`) guarantees at-most-once mutation.
-- **Identity is verified at the FastMCP boundary:** Signed session header tokens are re-checked against `app.members` at both tool start and resume; `home_read` connects as read-only `suresight_ro`.
-- **Single Ring token refresh lock:** Every caller routes through `get_ring_token(link_id)` (`SELECT ... FOR UPDATE` on `app.ring_links`).
-- **Postgres-backed durability (no SQS/Lambda/DynamoDB):** `app.worker_jobs` uses `FOR UPDATE SKIP LOCKED` with lease fencing, bounded `ffmpeg` concurrency, and idempotency keys.
-- **Privacy & non-emergency bounds:** Frames stay in memory; only delivered frames land in S3 (30-day TTL, 10-minute signed URLs). No facial recognition, no intruder claims, no automated 911 dispatch.
+See [the product brief](docs/concepts_brief.md) for roles, user-visible
+workflows, and safety bounds. Active OpenSpec scenarios define behavioral
+acceptance, and tests name the requirement they enforce.
 
 ---
 
 ## 4. Development & Verification
 
-> **Note:** Repository scaffolding (`pyproject.toml`, `packages/suresight_core/`, `services/`, `apps/web/`) is scheduled in Stage 1 via `openspec/changes/stage1-core-and-fastmcp-boundary/tasks.md`. Once scaffolded, run:
+Run the local checks from the repository root, then the web checks from
+`apps/web/`:
 
 ```bash
 # Python core & services (uv, Python >= 3.12)
@@ -70,4 +71,9 @@ uv run alembic upgrade head
 npm run typecheck
 npm run lint
 npm run build
+npm run test
+npm run e2e
 ```
+
+The repo-level Python tests include Postgres integration tests. Start the
+Postgres service from `docker-compose.yml` before running the full suite.
