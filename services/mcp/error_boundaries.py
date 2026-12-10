@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import re
+from collections.abc import Mapping
 from typing import Any
 
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -16,6 +18,7 @@ from suresight_core.redaction import redact_sensitive_data
 from suresight_core.telemetry import current_request_id, record_redacted_exception
 
 _LOG = logging.getLogger(__name__)
+_CODE_PREFIX = re.compile(r"^([A-Z][A-Z0-9_]*):\s*(.*)$", re.DOTALL)
 
 
 class ToolErrorBoundary(Middleware):
@@ -34,7 +37,8 @@ class ToolErrorBoundary(Middleware):
                 tool_span.set_attribute("tool_name", context.message.name)
                 tool_span.set_attribute("request_id", request_id)
                 try:
-                    return await call_next(context)
+                    result = await call_next(context)
+                    return _normalize_tool_result(result, request_id)
                 except Exception as error:
                     record_redacted_exception(tool_span, error)
                     tool_span.set_status(trace.Status(trace.StatusCode.ERROR))
@@ -76,6 +80,48 @@ class ToolErrorBoundary(Middleware):
             structured_content=envelope,
             is_error=True,
         )
+
+
+def _normalize_tool_result(result: ToolResult, request_id: str) -> ToolResult:
+    """Give tool-returned errors the same bounded envelope as raised errors."""
+    if not result.is_error:
+        return result
+    existing = result.structured_content
+    if isinstance(existing, Mapping):
+        raw_code = existing.get("error_code")
+        raw_message = existing.get("message")
+    else:
+        raw_code = None
+        raw_message = None
+    if not isinstance(raw_code, str):
+        match = _CODE_PREFIX.match(_tool_result_text(result))
+        raw_code = match.group(1) if match is not None else "INTERNAL_ERROR"
+        raw_message = match.group(2) if match is not None else None
+    disposition = disposition_for_code(raw_code)
+    code = disposition.public_code
+    if code == "INTERNAL_ERROR":
+        message = "An internal error occurred"
+    elif isinstance(raw_message, str) and raw_message:
+        redacted_message = redact_sensitive_data(raw_message)
+        message = redacted_message if isinstance(redacted_message, str) else "Request failed"
+    else:
+        message = "The tool could not complete the request"
+    envelope: dict[str, Any] = {
+        "error_code": code,
+        "message": message,
+        "retryable": disposition.retryable,
+        "request_id": request_id,
+    }
+    return ToolResult(
+        content=[TextContent(type="text", text=message)],
+        structured_content=envelope,
+        is_error=True,
+    )
+
+
+def _tool_result_text(result: ToolResult) -> str:
+    """Read only textual error content for code extraction."""
+    return "\n".join(item.text for item in result.content if isinstance(item, TextContent))
 
 
 async def _tool_request_id(context: MiddlewareContext[CallToolRequestParams]) -> str:

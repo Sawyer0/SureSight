@@ -96,3 +96,24 @@ async def test_tool_boundary_preserves_successful_results() -> None:
 
     assert result is successful_result
     assert not result.is_error
+
+
+@pytest.mark.asyncio
+async def test_tool_boundary_normalizes_returned_error_results() -> None:
+    """MCP tool boundary requirement: returned errors use the shared envelope."""
+
+    async def invalid_tool(
+        context: MiddlewareContext[CallToolRequestParams],
+    ) -> ToolResult:
+        del context
+        return ToolResult(content="VALIDATION: selected option is invalid", is_error=True)
+
+    result = await ToolErrorBoundary().on_call_tool(_context(), invalid_tool)
+    envelope = result.structured_content
+
+    assert result.is_error
+    assert envelope is not None
+    assert envelope["error_code"] == "VALIDATION"
+    assert envelope["message"] == "selected option is invalid"
+    assert envelope["retryable"] is False
+    assert require_ulid(envelope["request_id"])
