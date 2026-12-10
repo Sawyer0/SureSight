@@ -675,7 +675,7 @@ def test_member_and_home_change_types_update_their_owned_rows(
                 "SELECT invite_status FROM app.members WHERE id = %s", (resident_id,)
             ).fetchone() == ("revoked",)
             assert connection.execute(
-                "SELECT checkin_enabled, checkin_days, checkin_channel, checkin_time_local "
+                "SELECT checkins_enabled, checkin_days, checkin_channel, checkin_time_local "
                 "FROM app.homes WHERE id = %s",
                 (home_id,),
             ).fetchone() == (True, [1, 3], "text", time(8, 30))

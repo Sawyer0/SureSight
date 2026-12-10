@@ -27,6 +27,7 @@ htmlcov/
 # Node / Next.js (apps/web)
 node_modules/
 .next/
+*.tsbuildinfo
 out/
 dist/
 playwright-report/

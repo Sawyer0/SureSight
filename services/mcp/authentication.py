@@ -20,6 +20,7 @@ from suresight_core.authz.session_tokens import (
     SessionTokenError,
     verify_session_token,
 )
+from suresight_core.authz.thread_registry import register_verified_session_thread
 
 _IDENTITY_ARGUMENTS = frozenset(
     {"user_id", "member_id", "role", "can_look_in", "channel", "thread_id"}
@@ -84,6 +85,7 @@ class SessionAuthMiddleware(Middleware):
             if arguments is not None and _IDENTITY_ARGUMENTS.intersection(arguments):
                 raise SessionIdentityError("Tool arguments cannot supply caller identity or role")
             await asyncio.to_thread(self._verify_current_membership, claims)
+            await asyncio.to_thread(self._register_session_thread, claims)
             if context.fastmcp_context is not None:
                 await context.fastmcp_context.set_state("suresight_session_claims", claims)
                 await context.fastmcp_context.set_state(
@@ -116,3 +118,11 @@ class SessionAuthMiddleware(Middleware):
         if claims.role != "system_agent":
             with self._database_pools.readonly.connection() as connection:
                 verify_membership(connection, claims)
+
+    def _register_session_thread(self, claims: SessionClaims) -> None:
+        """Persist home-scoped thread ownership before dispatching a verified tool call."""
+        with (
+            self._database_pools.readwrite.connection() as connection,
+            connection.transaction(),
+        ):
+            register_verified_session_thread(connection, claims)

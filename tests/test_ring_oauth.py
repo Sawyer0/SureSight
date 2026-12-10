@@ -179,6 +179,24 @@ def ring_identity() -> Iterator[tuple[UUID, UUID, UUID]]:
     user_id, home_id = uuid4(), uuid4()
     with connect(database_url) as connection:
         connection.execute(
+            """DELETE FROM app.homes
+               WHERE name = 'Other Ring location home'
+                 AND holder_user_id IN (
+                     SELECT id FROM app.users WHERE email LIKE 'ring-%@example.invalid'
+                 )"""
+        )
+        connection.execute(
+            """DELETE FROM app.homes
+               WHERE name = 'Ring integration home'
+                 AND holder_user_id IN (
+                     SELECT id FROM app.users WHERE email LIKE 'ring-%@example.invalid'
+                 )"""
+        )
+        connection.execute("DELETE FROM app.users WHERE email LIKE 'ring-%@example.invalid'")
+        connection.execute(
+            "DELETE FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s", (_ACCOUNT_ID,)
+        )
+        connection.execute(
             "INSERT INTO app.users (id, email, display_name) VALUES (%s, %s, %s)",
             (user_id, f"ring-{user_id}@example.invalid", "Ring integration holder"),
         )
@@ -219,7 +237,7 @@ def _api_client(
 ) -> TestClient:
     """Create an app with only the test's verified session identity injected."""
     app = create_app(
-        ApiSettings(database_url=database_url, app_alembic_head="008_ring_integration_completion"),
+        ApiSettings(database_url=database_url, app_alembic_head="016_agent_thread_registry"),
         ring_settings=ring_settings,
     )
 
@@ -434,23 +452,26 @@ def test_ring_location_owned_by_another_home_returns_conflict(
             """,
             (other_link_id, other_home_id, f"other-{other_link_id}", _LOCATION_ID),
         )
-    settings = _test_settings(token_endpoint, api_base_url)
-    with _api_client(database_url, settings, user_id) as client:
-        _exchange(client)
-        response_status, _, _ = _claim_link(client, settings, home_id)
+    try:
+        settings = _test_settings(token_endpoint, api_base_url)
+        with _api_client(database_url, settings, user_id) as client:
+            _exchange(client)
+            response_status, _, _ = _claim_link(client, settings, home_id)
 
-    assert response_status == 409
-    with connect(database_url) as connection:
-        claim = connection.execute(
-            "SELECT claimed_at FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
-            (_ACCOUNT_ID,),
-        ).fetchone()
-        home_link = connection.execute(
-            "SELECT 1 FROM app.ring_links WHERE home_id = %s", (home_id,)
-        ).fetchone()
-        connection.execute("DELETE FROM app.homes WHERE id = %s", (other_home_id,))
-    assert claim == (None,)
-    assert home_link is None
+        assert response_status == 409
+        with connect(database_url) as connection:
+            claim = connection.execute(
+                "SELECT claimed_at FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
+                (_ACCOUNT_ID,),
+            ).fetchone()
+            home_link = connection.execute(
+                "SELECT 1 FROM app.ring_links WHERE home_id = %s", (home_id,)
+            ).fetchone()
+        assert claim == (None,)
+        assert home_link is None
+    finally:
+        with connect(database_url) as connection:
+            connection.execute("DELETE FROM app.homes WHERE id = %s", (other_home_id,))
 
 
 def test_ring_camera_sync_failure_rolls_back_and_same_nonce_can_retry(
@@ -648,7 +669,7 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
         )
     worker_settings = WorkerSettings(
         database_url=database_url,
-        app_alembic_head="008_ring_integration_completion",
+        app_alembic_head="016_agent_thread_registry",
         agent_internal_url="http://agent.invalid",
         agent_internal_token=SecretStr("synthetic-agent-token-for-tests"),
     )

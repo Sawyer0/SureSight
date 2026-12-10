@@ -106,6 +106,23 @@ def validate_change_batch(
     return tuple(normalized)
 
 
+def validate_alexa_voice_change(role: SessionRole, change: Mapping[str, object]) -> ValidatedChange:
+    """Validate only the low-risk voice changes available to an accepted resident."""
+    if role != "person_at_home":
+        raise ChangeValidationError("Alexa voice changes require an accepted resident")
+    if set(change) != {"type", "params"}:
+        raise ChangeValidationError("A voice change must contain only type and params")
+    kind, params = change.get("type"), change.get("params")
+    allowed_voice_types = {"set_look_in_pause", "set_away", "set_daily_check_in"}
+    if not isinstance(kind, str) or kind not in allowed_voice_types:
+        raise ChangeValidationError("The requested voice change is not allowed")
+    if not isinstance(params, Mapping):
+        raise ChangeValidationError("A voice change must include a parameter object")
+    return ValidatedChange(
+        kind, validate_change_parameters(kind, cast(Mapping[str, object], params))
+    )
+
+
 def canonical_batch_hash(changes: Sequence[ValidatedChange]) -> str:
     """Hash a normalized batch with stable object-key ordering."""
     encoded = json.dumps(

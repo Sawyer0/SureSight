@@ -26,6 +26,15 @@ class RingTokenRefreshError(Exception):
     """Ring token refresh failed for a reason other than invalid_grant."""
 
 
+class RingAuthorizationError(SureSightError):
+    """Ring refused an API request with an authentication or authorization status."""
+
+    def __init__(self, status_code: int) -> None:
+        """Preserve the upstream status without retaining response details."""
+        super().__init__("RING_AUTHORIZATION_FAILED", "Ring rejected API authorization")
+        self.status_code = status_code
+
+
 class RefreshedTokens(BaseModel):
     """Validated access and rotating refresh tokens returned by Ring."""
 
@@ -205,9 +214,7 @@ class RingClient:
                 "Ring rejected the configured egress IP or required request headers",
             ) from error
         if error.code in (401, 403):
-            raise SureSightError(
-                "RING_AUTHORIZATION_FAILED", "Ring rejected API authorization"
-            ) from error
+            raise RingAuthorizationError(error.code) from error
         if error.code == 429 or 500 <= error.code <= 599:
             if attempt + 1 < self._settings.api_max_attempts:
                 self._pause(attempt)

@@ -88,6 +88,22 @@ def test_draft_38_errata_and_role_change_types_are_serialized() -> None:
     )["change"]["inputSchema"]["properties"]["changes"]["items"]["properties"]["type"]["enum"]
     assert "invite_family_home" not in holder_types
 
+    holder_messages = holder_tools["message_send"]["inputSchema"]["properties"]["message"]["enum"]
+    system_tools = cast(
+        dict[str, Any],
+        {tool["name"]: tool for tool in tool_contract("system_agent", False)},
+    )
+    system_messages = system_tools["message_send"]["inputSchema"]["properties"]["message"]["enum"]
+    assert "link_ring" in holder_messages and "relink_ring" in holder_messages
+    assert "link_ring" not in system_messages and "relink_ring" not in system_messages
+
+    resident_tools = cast(
+        dict[str, Any],
+        {tool["name"]: tool for tool in tool_contract("person_at_home", False)},
+    )
+    resident_actions = resident_tools["check_in_act"]["inputSchema"]["properties"]["action"]["enum"]
+    assert "consent" in resident_actions and "answer" in resident_actions
+
 
 def test_checked_in_contract_matches_generator_and_holder_token_budget() -> None:
     """The tracked JSON is generated output and Holder stays within 2,200 tokens."""

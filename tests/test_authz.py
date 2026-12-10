@@ -94,6 +94,7 @@ def member_session() -> Iterator[MemberSession]:
         role="manager",
         can_look_in=True,
         channel="app",
+        thread_id=f"authz-{uuid4()}",
     )
     yield MemberSession(user_id=user_id, home_id=home_id, member_id=member_id, claims=claims)
     with connect(dsn) as connection:

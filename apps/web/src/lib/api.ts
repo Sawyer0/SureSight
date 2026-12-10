@@ -1,0 +1,120 @@
+import { z } from "zod";
+
+const ApiErrorSchema = z.object({ detail: z.unknown().optional() });
+const ConfirmationSchema = z.object({
+  id: z.string().uuid(), status: z.enum(["pending", "approved", "declined", "expired", "applied"]),
+  summary: z.string().min(1), requestedBy: z.string().min(1),
+  expiresAt: z.string().datetime({ offset: true }), timezone: z.string().min(1),
+});
+const ConfirmationResultSchema = z.object({ status: z.string() });
+const AuthenticatedSchema = z.object({ user_id: z.string().uuid() });
+const HomeStatusSchema = z.object({
+  timezone: z.string().min(1),
+  checkin: z.object({ status: z.enum(["okay", "due", "missed", "none"]), scheduledFor: z.string().datetime({ offset: true }).nullable() }),
+  emergency: z.object({ active: z.boolean() }), ring: z.object({ status: z.enum(["active", "broken", "unlinked", "pending"]) }),
+});
+const AuthResponseSchema = z.object({ status: z.string() });
+const PushSubscriptionSchema = z.object({ subscription_id: z.string().uuid() });
+const PushRemovalSchema = z.object({ removed: z.boolean() });
+const AuthMeSchema = z.object({
+  user_id: z.string().uuid(),
+  email: z.string().email(),
+  memberships: z.array(z.object({ home_id: z.string().uuid(), member_id: z.string().uuid(), role: z.string() })),
+  phone_e164: z.string().nullable(),
+  phone_verified_at: z.string().datetime({ offset: true }).nullable(),
+});
+
+export type Confirmation = z.infer<typeof ConfirmationSchema>;
+export type HomeStatus = z.infer<typeof HomeStatusSchema>;
+export type ConfirmationAction = "accept" | "decline";
+export type AuthMe = z.infer<typeof AuthMeSchema>;
+
+function apiOrigin(): string {
+  const origin = process.env.NEXT_PUBLIC_SURESIGHT_API_URL;
+  if (origin === undefined || origin.trim() === "") throw new Error("NEXT_PUBLIC_SURESIGHT_API_URL must be configured");
+  const parsed = z.string().url().parse(origin);
+  const endpoint = new URL(parsed);
+  const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
+  if (endpoint.protocol !== "https:" && !isLocal) throw new Error("NEXT_PUBLIC_SURESIGHT_API_URL must use HTTPS");
+  return parsed.replace(/\/$/, "");
+}
+
+async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${apiOrigin()}${path}`, { ...init, credentials: "include", headers: { Accept: "application/json", ...init?.headers } });
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`;
+    try {
+      const parsed = ApiErrorSchema.safeParse(await response.json());
+      if (parsed.success && typeof parsed.data.detail === "string") detail = parsed.data.detail;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    throw new ApiHttpError(detail, response.status);
+  }
+  return schema.parse(await response.json());
+}
+
+class ApiHttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+export const api = {
+  requestEmailCode(email: string): Promise<{ status: string }> {
+    return request("/auth/login", AuthResponseSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }),
+    });
+  },
+  verifyEmailCode(email: string, code: string): Promise<{ user_id: string }> {
+    return request("/auth/verify", AuthenticatedSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, code }),
+    });
+  },
+  me(): Promise<AuthMe> { return request("/auth/me", AuthMeSchema); },
+  async logout(): Promise<void> {
+    const response = await fetch(`${apiOrigin()}/auth/logout`, {
+      method: "POST", credentials: "include", headers: { Accept: "application/json" },
+    });
+    if (!response.ok && response.status !== 204) throw new Error(`Request failed (${response.status})`);
+  },
+  registerPushSubscription(homeId: string, subscription: PushSubscription): Promise<{ subscription_id: string }> {
+    const serialized = subscription.toJSON();
+    if (!serialized.endpoint || !serialized.keys?.p256dh || !serialized.keys.auth) {
+      throw new Error("The browser returned an incomplete push subscription");
+    }
+    return request("/push/subscriptions", PushSubscriptionSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ home_id: z.string().uuid().parse(homeId), endpoint: serialized.endpoint,
+        p256dh: serialized.keys.p256dh, auth: serialized.keys.auth }),
+    });
+  },
+  removePushSubscription(homeId: string, endpoint: string): Promise<{ removed: boolean }> {
+    return request("/push/subscriptions", PushRemovalSchema, {
+      method: "DELETE", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ home_id: z.string().uuid().parse(homeId), endpoint }),
+    });
+  },
+  requestPhoneCode(phoneE164: string): Promise<{ status: string }> {
+    return request("/auth/phone-challenge", AuthResponseSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone_e164: phoneE164 }),
+    });
+  },
+  verifyPhoneCode(code: string): Promise<{ status: string }> {
+    return request("/auth/phone-verify", AuthResponseSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }),
+    });
+  },
+  httpStatus(error: unknown): number | null {
+    return error instanceof ApiHttpError ? error.status : null;
+  },
+  confirmation(id: string): Promise<Confirmation> {
+    return request(`/confirm/${encodeURIComponent(z.string().uuid().parse(id))}`, ConfirmationSchema);
+  },
+  respondToConfirmation(id: string, action: ConfirmationAction): Promise<{ status: string }> {
+    return request(`/confirm/${encodeURIComponent(z.string().uuid().parse(id))}`, ConfirmationResultSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
+    });
+  },
+  homeStatus(): Promise<HomeStatus> { return request("/home/status", HomeStatusSchema); },
+};
