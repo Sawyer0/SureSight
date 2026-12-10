@@ -107,6 +107,11 @@ def sweep_expired_confirmations(
     """Expire a bounded batch of confirmations in the application database."""
     global _oldest_expired_pending_expires_at
     with connect_worker_database(settings.database_url) as connection:
+        expired = expire_pending_confirmations(
+            connection,
+            now,
+            limit=settings.confirmation_expiry_batch_size,
+        )
         age_row = connection.execute(
             """SELECT min(expires_at)
                FROM app.pending_confirmations
@@ -120,11 +125,6 @@ def sweep_expired_confirmations(
             raise RuntimeError("Postgres returned an invalid confirmation expiry timestamp")
         with _OLDEST_EXPIRED_PENDING_AGE_LOCK:
             _oldest_expired_pending_expires_at = expiry_value
-        expired = expire_pending_confirmations(
-            connection,
-            now,
-            limit=settings.confirmation_expiry_batch_size,
-        )
         deleted_ring_tokens = delete_expired_unclaimed_ring_tokens(connection, now)
     if deleted_ring_tokens:
         logger.info(

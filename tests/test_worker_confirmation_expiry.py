@@ -10,6 +10,7 @@ from psycopg import connect
 from psycopg.types.json import Jsonb
 from pydantic import SecretStr
 from services.worker.confirmation_expiry import (
+    oldest_expired_pending_age_seconds,
     run_confirmation_expiry_loop,
     sweep_expired_confirmations,
 )
@@ -126,11 +127,29 @@ def test_postgres_expiry_sweep_uses_injected_instant_and_queues_terminal_jobs() 
                 "SELECT status FROM app.pending_confirmations WHERE id = %s",
                 (confirmation_id,),
             ).fetchone() == ("expired",)
+            remaining_expiry = connection.execute(
+                """SELECT min(expires_at)
+                   FROM app.pending_confirmations
+                   WHERE status = 'pending' AND expires_at <= %s""",
+                (now,),
+            ).fetchone()
             job_kinds = connection.execute(
                 "SELECT kind FROM app.worker_jobs WHERE payload ->> 'confirmation_id' = %s",
                 (str(confirmation_id),),
             ).fetchall()
             assert {row[0] for row in job_kinds} == {"confirmation_resume", "change_expired"}
+        assert remaining_expiry is not None
+        expected_age = (
+            None
+            if remaining_expiry[0] is None
+            else max(0.0, (datetime.now(UTC) - remaining_expiry[0]).total_seconds())
+        )
+        measured_age = oldest_expired_pending_age_seconds()
+        if expected_age is None:
+            assert measured_age is None
+        else:
+            assert measured_age is not None
+            assert abs(measured_age - expected_age) < 0.1
     finally:
         with connect(database_url) as connection:
             connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
