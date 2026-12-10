@@ -99,9 +99,8 @@ async def _run_camera_check(
         source = create_frame_source(
             runtime, state.pools, state.read_pool, claims.home_id, request_id
         )
-    except (SureSightError, RuntimeError) as error:
-        code = error.code if isinstance(error, SureSightError) else "RING_LINK_BROKEN"
-        return ToolResult(content=f"{code}: {error}", is_error=True)
+    except SureSightError as error:
+        return ToolResult(content=f"{error.code}: {error}", is_error=True)
     with state.pools.readwrite.connection() as connection:
         if not consume_camera_check(connection, claims, now):
             return ToolResult(
@@ -268,7 +267,7 @@ async def _answer_question(
         )
     try:
         answer = await vision.answer(selected, question)
-    except (SureSightError, RuntimeError, ValueError) as error:
+    except (SureSightError, ValueError) as error:
         code = error.code if isinstance(error, SureSightError) else "UNCLEAR"
         return camera_metadata_result(camera, code, str(error))
     return await deliver_camera_frame(runtime, camera, "CLEAR", answer.answer, selected)

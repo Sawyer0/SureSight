@@ -62,7 +62,7 @@ def issue_live_view_links(
                     now,
                     (snapshot_urls or {}).get(camera.id),
                 )
-        except (SureSightError, RuntimeError, ValueError) as error:
+        except (SureSightError, ValueError) as error:
             code = error.code if isinstance(error, SureSightError) else "INVALID_LIVE_VIEW_CONFIG"
             logger.warning("live_view_link_unavailable", extra={"reason": code})
     return links, owner_status

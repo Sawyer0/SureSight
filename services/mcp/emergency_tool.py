@@ -57,7 +57,9 @@ async def _verified_state(
     claims_value = await context.get_state("suresight_session_claims")
     pool_value = await context.get_state("suresight_database_pool")
     if not isinstance(claims_value, SessionClaims) or not isinstance(pool_value, ConnectionPool):
-        return ToolResult(content="Verified MCP session state is unavailable", is_error=True)
+        return ToolResult(
+            content="UNAUTHORIZED: verified MCP session state is unavailable", is_error=True
+        )
     try:
         requested_home_id = UUID(home_id)
     except ValueError:

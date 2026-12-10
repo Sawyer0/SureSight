@@ -131,12 +131,6 @@ def create_app(
             database_pools.close()
 
     app = FastAPI(title="SureSight MCP", lifespan=lifespan)
-    configure_service_telemetry(
-        app,
-        "mcp",
-        configured.otlp_endpoint,
-        configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
-    )
     register_fastapi_error_boundaries(app)
     register_status_routes(app, configured)
     app.mount("/mcp", mcp_http_app)
@@ -159,6 +153,12 @@ def create_app(
                 return coded_error_response(request, error)
         return await call_next(request)
 
+    configure_service_telemetry(
+        app,
+        "mcp",
+        configured.otlp_endpoint,
+        configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
+    )
     app.state.mcp_server = mcp_server
     app.state.database_pools = database_pools
     app.state.camera_tool_runtime = configured_camera_runtime

@@ -29,7 +29,7 @@ def register_fastapi_error_boundaries(app: FastAPI) -> None:
         code = "UNAUTHORIZED" if error.status_code == 401 else "HTTP_ERROR"
         return JSONResponse(
             status_code=error.status_code,
-            content={"code": code, "detail": detail, "request_id": _request_id(request)},
+            content={"code": code, "detail": detail, "request_id": request_id_for_request(request)},
             headers=error.headers,
         )
 
@@ -41,7 +41,7 @@ def register_fastapi_error_boundaries(app: FastAPI) -> None:
             content={
                 "code": "VALIDATION",
                 "detail": "The request is invalid",
-                "request_id": _request_id(request),
+                "request_id": request_id_for_request(request),
             },
         )
 
@@ -51,7 +51,7 @@ def register_fastapi_error_boundaries(app: FastAPI) -> None:
             "unhandled_service_error",
             extra={
                 "error_code": "INTERNAL_ERROR",
-                "request_id": _request_id(request),
+                "request_id": request_id_for_request(request),
                 "exception_type": type(error).__name__,
                 "exception": redact_sensitive_data(str(error)),
             },
@@ -61,12 +61,12 @@ def register_fastapi_error_boundaries(app: FastAPI) -> None:
             content={
                 "code": "INTERNAL_ERROR",
                 "detail": "An internal error occurred",
-                "request_id": _request_id(request),
+                "request_id": request_id_for_request(request),
             },
         )
 
 
-def _request_id(request: Request) -> str:
+def request_id_for_request(request: Request) -> str:
     """Use a validated ingress correlation ID or generate one for this response."""
     state_value: Any = getattr(request.state, "request_id", None)
     if isinstance(state_value, str):
@@ -89,7 +89,7 @@ def coded_error_response(request: Request, error: SureSightError) -> JSONRespons
     """Build the canonical response for coded failures outside route handlers."""
     disposition = disposition_for_code(error.code)
     failed_closed = disposition.public_code == "INTERNAL_ERROR"
-    request_id = _request_id(request)
+    request_id = request_id_for_request(request)
     response = JSONResponse(
         status_code=disposition.http_status,
         content={

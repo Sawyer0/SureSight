@@ -8,6 +8,7 @@ from urllib.parse import parse_qs
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
+from psycopg import Error as PsycopgError
 from psycopg import connect
 from services.api.routes.ring_clients import ring_client_with_access_token
 from services.api.settings import Settings
@@ -103,7 +104,7 @@ class RingTokenExchangeRoute:
                         now,
                     ),
                 )
-        except Exception as error:
+        except PsycopgError as error:
             logger.exception("ring_unclaimed_token_store_failed")
             raise HTTPException(
                 status_code=503, detail="Ring account could not be staged"

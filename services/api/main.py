@@ -68,12 +68,6 @@ def create_app(
                     await expiry_task
 
     app = FastAPI(title="SureSight API", lifespan=lifespan)
-    configure_service_telemetry(
-        app,
-        "api",
-        configured.otlp_endpoint,
-        configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
-    )
     register_fastapi_error_boundaries(app)
     app.state.api_metrics = ApiMetrics()
     if configured.app_origin is not None:
@@ -135,4 +129,10 @@ def create_app(
         register_live_camera_stop_route(app, configured, ring_settings)
         register_ring_oauth_routes(app, configured, ring_settings)
         register_ring_webhook_routes(app, configured, ring_settings)
+    configure_service_telemetry(
+        app,
+        "api",
+        configured.otlp_endpoint,
+        configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
+    )
     return app

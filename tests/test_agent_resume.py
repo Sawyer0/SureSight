@@ -183,7 +183,9 @@ async def test_resume_mints_fresh_token_and_invokes_injected_graph_after_fourtee
     assert len(graph_calls) == 1
     command, config = graph_calls[0]
     assert command.resume == {"responses": {"el-01": {"action": "accept"}}}  # type: ignore[attr-defined]
-    assert config == {"configurable": {"thread_id": "langgraph-thread-01"}}
+    assert config["configurable"] == {"thread_id": "langgraph-thread-01"}
+    assert "metadata" in config
+    assert "run_id" in config
 
 
 @pytest.mark.asyncio

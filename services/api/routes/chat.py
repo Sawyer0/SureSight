@@ -18,7 +18,8 @@ from services.api.routes.chat_confirmations import SupersededResume, supersede_t
 from services.api.settings import Settings
 from starlette.responses import StreamingResponse
 
-from suresight_core.jobs.ids import new_ulid, require_ulid
+from suresight_core.http.error_boundaries import request_id_for_request
+from suresight_core.jobs.ids import new_ulid
 from suresight_core.telemetry import internal_trace_headers
 
 
@@ -40,7 +41,7 @@ def register_chat_routes(app: FastAPI, settings: Settings) -> None:
         user_id = trusted_user_id(request)
         if settings.agent_internal_url is None or settings.agent_internal_token is None:
             raise HTTPException(status_code=503, detail="Chat service is not configured")
-        request_id = require_ulid(request.state.request_id)
+        request_id = request_id_for_request(request)
         now = datetime.now(UTC)
         member_id, role, can_look_in, thread_id, superseded = await asyncio.to_thread(
             _prepare_chat_context, settings, body, user_id, now

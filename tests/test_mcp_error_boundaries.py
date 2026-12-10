@@ -117,3 +117,31 @@ async def test_tool_boundary_normalizes_returned_error_results() -> None:
     assert envelope["message"] == "selected option is invalid"
     assert envelope["retryable"] is False
     assert require_ulid(envelope["request_id"])
+
+
+@pytest.mark.asyncio
+async def test_tool_boundary_preserves_registered_domain_tool_errors() -> None:
+    """MCP tool boundary requirement: intentional tool codes remain actionable."""
+    for code in (
+        "HOME_REQUIRED",
+        "VIEW_NOT_ALLOWED",
+        "DEVICE_NOT_FOUND",
+        "MEDIA_NOT_ALLOWED",
+        "NOTIFICATION_UNAVAILABLE",
+        "DECLINED",
+        "EXPIRED",
+        "SUPERSEDED",
+    ):
+
+        async def tool(
+            context: MiddlewareContext[CallToolRequestParams],
+            selected_code: str = code,
+        ) -> ToolResult:
+            del context
+            return ToolResult(content=f"{selected_code}: actionable detail", is_error=True)
+
+        result = await ToolErrorBoundary().on_call_tool(_context(), tool)
+
+        assert result.structured_content is not None
+        assert result.structured_content["error_code"] == code
+        assert result.structured_content["message"] == "actionable detail"

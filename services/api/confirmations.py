@@ -26,7 +26,8 @@ from suresight_core.changes.confirmations import (
     record_confirmation_response,
 )
 from suresight_core.domain.errors import SureSightError
-from suresight_core.jobs.ids import new_ulid, require_ulid
+from suresight_core.http.error_boundaries import request_id_for_request
+from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 from suresight_core.telemetry import internal_trace_headers
 
@@ -110,7 +111,7 @@ def register_confirmation_routes(
         request: Request,
     ) -> dict[str, str]:
         user_id = trusted_user_id(request)
-        request_id = require_ulid(request.state.request_id)
+        request_id = request_id_for_request(request)
         active_resume_client = resume_client
         with connect(
             settings.database_url,
