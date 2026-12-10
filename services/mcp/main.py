@@ -73,9 +73,16 @@ def create_app(
         readonly_dsn=configured.database_url,
         readwrite_dsn=configured.write_database_url,
     )
+    whep_ring_settings = configured_camera_runtime.ring_settings
+    whep_proxy = (
+        whep_ring_settings.static_egress_proxy_url.get_secret_value()
+        if whep_ring_settings is not None and whep_ring_settings.static_egress_proxy_url is not None
+        else None
+    )
     whep_http_client = httpx.AsyncClient(
         timeout=httpx.Timeout(30.0, read=None),
         follow_redirects=False,
+        proxy=whep_proxy,
     )
     configured_camera_runtime = replace(
         configured_camera_runtime,

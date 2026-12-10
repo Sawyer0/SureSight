@@ -16,6 +16,7 @@ from numpy import uint8
 from numpy.typing import NDArray
 
 from suresight_core.domain.errors import SureSightError
+from suresight_core.vision.live_session_transport import RingWhepIdentity, ring_whep_headers
 
 MAX_RECEIVED_FRAMES = 5
 FRAME_INTERVAL_TIMEOUT_SECONDS = 2
@@ -41,6 +42,7 @@ async def receive_whep_frames(
     api_base_url: str,
     device_id: str,
     access_token: str,
+    ring_settings: RingWhepIdentity,
     ice_server_url: str | None,
     timeout_seconds: int,
     on_cleanup_status: Callable[[int | None], None] | None = None,
@@ -61,7 +63,7 @@ async def receive_whep_frames(
     peer = RTCPeerConnection(RTCConfiguration(iceServers=ice_servers))
     peer.addTransceiver("video", direction="recvonly")
     session_url: str | None = None
-    headers = {"Authorization": f"Bearer {access_token}"}
+    headers = ring_whep_headers(ring_settings, access_token)
     frames: list[bytes] = []
     try:
         async with asyncio.timeout(timeout_seconds):
@@ -73,7 +75,12 @@ async def receive_whep_frames(
 
             response = await client.post(
                 endpoint,
-                headers={**headers, "Content-Type": "application/sdp"},
+                headers=ring_whep_headers(
+                    ring_settings,
+                    access_token,
+                    content_type="application/sdp",
+                    accept="application/sdp",
+                ),
                 content=local_description.sdp.encode("utf-8"),
             )
             session_url = _validated_session_location(

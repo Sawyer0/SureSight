@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+from typing import Protocol
+from uuid import UUID
+
 import httpx
 
 from suresight_core.domain.errors import SureSightError
-from suresight_core.ring.settings import RingSettings
+
+
+class RingWhepIdentity(Protocol):
+    """Ring identity fields used by WHEP requests."""
+
+    app_name: str
+    app_version: str
+    hardware_id: UUID
 
 
 def ring_whep_headers(
-    ring_settings: RingSettings,
+    ring_settings: RingWhepIdentity,
     access_token: str,
     *,
     content_type: str | None = None,
@@ -32,7 +42,7 @@ async def delete_ring_live_session(
     location_url: str,
     access_token: str,
     timeout_seconds: float,
-    ring_settings: RingSettings,
+    ring_settings: RingWhepIdentity,
 ) -> None:
     """DELETE the exact Ring Location URL and accept an already-closed session."""
     try:

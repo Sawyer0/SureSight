@@ -32,10 +32,11 @@ def issue_live_view_links(
     cameras: list[CameraRecord],
     request_id: str,
     now: datetime,
-) -> dict[UUID, str]:
+    snapshot_urls: Mapping[UUID, str] | None = None,
+) -> tuple[dict[UUID, str], str]:
     """Notify the owner, persist one-use tickets, and return camera-bound links."""
     if not cameras:
-        return {}
+        return {}, "not_required"
     require_ulid(request_id)
     with write_pool.connection() as connection:
         owner_status = notify_live_view_owner(
@@ -48,28 +49,42 @@ def issue_live_view_links(
         )
     if owner_status not in {"sent", "not_required"}:
         logger.warning("live_view_link_unavailable", extra={"reason": owner_status})
-        return {}
+        return {}, owner_status
     links: dict[UUID, str] = {}
     for camera in cameras:
         try:
             with write_pool.connection() as connection, connection.transaction():
-                links[camera.id] = issue_live_view_link(runtime, connection, claims, camera.id, now)
+                links[camera.id] = issue_live_view_link(
+                    runtime,
+                    connection,
+                    claims,
+                    camera.id,
+                    now,
+                    (snapshot_urls or {}).get(camera.id),
+                )
         except (SureSightError, RuntimeError, ValueError) as error:
             code = error.code if isinstance(error, SureSightError) else "INVALID_LIVE_VIEW_CONFIG"
             logger.warning("live_view_link_unavailable", extra={"reason": code})
-    return links
+    return links, owner_status
 
 
-def attach_live_view_link(result: dict[str, object], link: str | None) -> dict[str, object]:
+def attach_live_view_link(
+    result: dict[str, object], link: str | None, *, notice_status: str = "sent"
+) -> dict[str, object]:
     """Expose a viewer link alongside a successful snapshot fallback."""
     if link is not None:
-        snapshot_url = result.get("media_url")
-        if isinstance(snapshot_url, str) and snapshot_url:
-            link = f"{link}?snapshot={quote(snapshot_url, safe='')}"
         result["live_view_url"] = link
+        result["live_view_status"] = "AVAILABLE"
         if result.get("status") == "LIVE_VIEW_UNAVAILABLE":
             result["status"] = "LIVE_VIEW_AVAILABLE"
-            result["summary"] = "A live camera view is ready."
+        result["summary"] = "A live camera view is ready."
+    elif notice_status == "deferred":
+        result["live_view_status"] = "NOTICE_DEFERRED"
+        result["summary"] = (
+            "The owner notice is deferred during quiet hours; no live link was issued."
+        )
+    elif result.get("status") == "LIVE_TRANSPORT_UNVERIFIED":
+        result["summary"] = "Live transport is unverified and no recent snapshot is available."
     return result
 
 
@@ -79,6 +94,7 @@ def issue_live_view_link(
     claims: SessionClaims,
     camera_id: UUID,
     now: datetime,
+    snapshot_url: str | None = None,
 ) -> str:
     """Persist a one-use ticket and return its browser viewer URL."""
     if runtime.live_view_signing_key is None or runtime.app_origin is None:
@@ -93,6 +109,7 @@ def issue_live_view_link(
         home_id=claims.home_id,
         camera_id=camera_id,
         role=_ticket_role(claims.role),
+        snapshot_url=snapshot_url,
         now=int(now.timestamp()),
     )
     connection.execute(

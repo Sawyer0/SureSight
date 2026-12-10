@@ -47,6 +47,11 @@ def create_app(
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(30.0, read=None),
             follow_redirects=False,
+            proxy=(
+                ring_settings.static_egress_proxy_url.get_secret_value()
+                if ring_settings is not None and ring_settings.static_egress_proxy_url is not None
+                else None
+            ),
         ) as whep_http_client:
             if isinstance(selected_camera_executor, RingCameraLookExecutor):
                 selected_camera_executor.bind_whep_transport(

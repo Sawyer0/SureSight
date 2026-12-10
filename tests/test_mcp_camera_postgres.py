@@ -106,7 +106,7 @@ class FakeS3:
         ExpiresIn: int,
     ) -> str:
         assert ClientMethod == "get_object" and ExpiresIn == 600
-        return f"https://media.invalid/{Params['Key']}"
+        return f"https://suresight-media.s3.us-east-1.amazonaws.com/{Params['Key']}"
 
 
 class FakeNotificationProvider:
@@ -264,10 +264,11 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     snapshot_media_value = cast(Mapping[str, object], checked)["media_url"]
     assert isinstance(snapshot_media_value, str)
     snapshot_media = snapshot_media_value
-    assert parse_qs(urlsplit(live_url).query)["snapshot"] == [snapshot_media]
+    assert "snapshot" not in parse_qs(urlsplit(live_url).query)
     ticket = urlsplit(live_url).path.rsplit("/", maxsplit=1)[-1]
     assert runtime.live_view_signing_key is not None
     ticket_claims = verify_live_view_ticket(ticket, runtime.live_view_signing_key)
+    assert ticket_claims.snapshot_url == snapshot_media
     assert ticket_claims.member_id == member_id
     assert ticket_claims.home_id == home_id
     assert ticket_claims.role == "person_at_home"

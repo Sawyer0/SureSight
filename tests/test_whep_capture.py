@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from fractions import Fraction
+from uuid import UUID
 
 import httpx
 import pytest
@@ -10,11 +11,17 @@ from aiortc.mediastreams import VideoStreamTrack
 from av import VideoFrame
 
 from suresight_core.domain.errors import SureSightError
+from suresight_core.ring.settings import RingSettings
 from suresight_core.vision.whep import receive_whep_frames
 
 API_BASE_URL = "https://api.amazonvision.com"
 SESSION_URL = (
     f"{API_BASE_URL}/v1/devices/device-id/media/streaming/whep/sessions/session-id?location=zone-a"
+)
+RING_SETTINGS = RingSettings.model_construct(
+    app_name="SureSight",
+    app_version="test",
+    hardware_id=UUID("00000000-0000-4000-8000-000000000000"),
 )
 
 
@@ -45,11 +52,14 @@ async def test_whep_capture_survives_failed_delete_of_exact_location_url(
 
     async def ring_playground(request: httpx.Request) -> httpx.Response:
         assert request.headers["authorization"] == "Bearer test-token"
+        assert request.headers["user-agent"] == "SureSight/test"
+        assert request.headers["hardware_id"] == "00000000-0000-4000-8000-000000000000"
         if request.method == "POST":
             assert request.url == httpx.URL(
                 f"{API_BASE_URL}/v1/devices/device-id/media/streaming/whep/sessions"
             )
             assert request.headers["content-type"] == "application/sdp"
+            assert request.headers["accept"] == "application/sdp"
             offer_sdp = request.content.decode("utf-8")
             await server_peer.setRemoteDescription(
                 RTCSessionDescription(sdp=offer_sdp, type="offer")
@@ -75,6 +85,7 @@ async def test_whep_capture_survives_failed_delete_of_exact_location_url(
             api_base_url=API_BASE_URL,
             device_id="device-id",
             access_token="test-token",
+            ring_settings=RING_SETTINGS,
             ice_server_url=None,
             timeout_seconds=10,
             on_cleanup_status=cleanup_statuses.append,
@@ -111,6 +122,7 @@ async def test_whep_does_not_delete_untrusted_location_url() -> None:
                 api_base_url=API_BASE_URL,
                 device_id="device-id",
                 access_token="test-token",
+                ring_settings=RING_SETTINGS,
                 ice_server_url=None,
                 timeout_seconds=5,
             )
@@ -139,6 +151,7 @@ async def test_whep_cleanup_failure_does_not_mask_capture_error() -> None:
                 api_base_url=API_BASE_URL,
                 device_id="device-id",
                 access_token="test-token",
+                ring_settings=RING_SETTINGS,
                 ice_server_url=None,
                 timeout_seconds=5,
             )

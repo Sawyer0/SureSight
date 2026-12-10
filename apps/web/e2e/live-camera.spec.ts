@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 const cameraId = "b46ad4a6-1f6c-4c29-b5c5-73b880317f23";
-const ticketPayload = btoa(JSON.stringify({ camera_id: cameraId }))
+const snapshotUrl = "https://suresight-media.s3.us-east-1.amazonaws.com/snapshot.jpg?signature=short-lived";
+const ticketPayload = btoa(JSON.stringify({ camera_id: cameraId, snapshot_url: snapshotUrl }))
   .replaceAll("+", "-")
   .replaceAll("/", "_")
   .replaceAll("=", "");
 const ticket = `header.${ticketPayload}.signature`;
-const snapshotUrl = "https://media.example/snapshot.jpg?signature=short-lived";
 const sessionId = "d0458f49-e2ce-47a4-b2f5-aad8a3c9e6e0";
 
 async function installPeerConnectionMock(page: import("@playwright/test").Page): Promise<void> {
@@ -70,7 +70,7 @@ test("Browser negotiation is proxied without Ring credentials: signed links star
   });
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(viewport);
-    await page.goto(`/live/${ticket}?snapshot=${encodeURIComponent(snapshotUrl)}`);
+    await page.goto(`/live/${ticket}`);
     await expect(page.getByRole("status").filter({ hasText: "Live view ends in" })).toBeVisible();
     await page.getByRole("button", { name: "Stop live view" }).click();
     await expect(page.getByText("Live view has ended.")).toBeVisible();
@@ -85,7 +85,7 @@ test("Snapshot remains the live-view fallback when Ring refuses setup", async ({
     await route.fulfill({ status: 503, json: { detail: "Live viewing is unavailable" } });
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/live/${ticket}?snapshot=${encodeURIComponent(snapshotUrl)}`);
+  await page.goto(`/live/${ticket}?snapshot=${encodeURIComponent("https://attacker.example/image.jpg")}`);
   await expect(page.getByText("Live view is unavailable. Here is the latest snapshot.")).toBeVisible();
   await expect(page.getByRole("img", { name: "Latest camera snapshot" })).toHaveAttribute(
     "src",

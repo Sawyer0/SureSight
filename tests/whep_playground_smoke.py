@@ -8,6 +8,8 @@ import httpx
 from pydantic import ValidationError
 
 from suresight_core.ring.device_discovery import RingDeviceCollection
+from suresight_core.ring.settings import RingSettings
+from suresight_core.vision.live_session_transport import ring_whep_headers
 from suresight_core.vision.whep import receive_whep_frames
 from whep_playground_settings import WhepPlaygroundSettings
 
@@ -37,13 +39,20 @@ async def main() -> None:
         raise SystemExit(
             f"Set required environment variables: {', '.join(missing_variables)}"
         ) from None
+    ring_settings = RingSettings.load()
+    proxy = (
+        ring_settings.static_egress_proxy_url.get_secret_value()
+        if ring_settings.static_egress_proxy_url is not None
+        else None
+    )
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(30.0, read=None),
         follow_redirects=False,
+        proxy=proxy,
     ) as client:
         inventory_response = await client.get(
             f"{settings.api_base_url.rstrip('/')}/v1/devices",
-            headers={"Authorization": f"Bearer {settings.access_token.get_secret_value()}"},
+            headers=ring_whep_headers(ring_settings, settings.access_token.get_secret_value()),
         )
         if inventory_response.status_code != 200:
             raise SystemExit(
@@ -59,6 +68,7 @@ async def main() -> None:
             api_base_url=settings.api_base_url,
             device_id=ring_device_id,
             access_token=settings.access_token.get_secret_value(),
+            ring_settings=ring_settings,
             ice_server_url=settings.ice_server_url,
             timeout_seconds=30,
             on_cleanup_status=cleanup_statuses.append,

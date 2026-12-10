@@ -138,6 +138,7 @@ class RingCameraLookExecutor:
             http_client=self._whep_http_client,
             api_base_url=self._ring_settings.api_base_url,
             ice_server_url=self._vision_settings.whep_stun_url,
+            ring_settings=self._ring_settings,
         )
 
     def _ring_token(self, link_id: UUID, request_id: str) -> str:

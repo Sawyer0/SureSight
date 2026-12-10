@@ -8,6 +8,7 @@ import hmac
 import json
 import time
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StrictInt, ValidationError
@@ -36,6 +37,7 @@ class LiveViewClaims(BaseModel):
     home_id: UUID
     camera_id: UUID
     role: LiveViewRole
+    snapshot_url: str | None = None
 
     def validate_time_bounds(self, now: int) -> None:
         """Require a short positive lifetime and a canonical nonce."""
@@ -43,6 +45,19 @@ class LiveViewClaims(BaseModel):
             raise LiveViewTokenError("Live-view ticket lifetime is invalid")
         if self.iat > now + 5 or self.exp <= now:
             raise LiveViewTokenError("Live-view ticket is expired or not yet valid")
+        if self.snapshot_url is not None:
+            parsed = urlsplit(self.snapshot_url)
+            if (
+                len(self.snapshot_url) > 4096
+                or parsed.scheme != "https"
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.hostname is None
+                or not (
+                    parsed.hostname == "amazonaws.com" or parsed.hostname.endswith(".amazonaws.com")
+                )
+            ):
+                raise LiveViewTokenError("Live-view snapshot URL is invalid")
         try:
             require_ulid(self.jti)
         except ValueError as error:
@@ -65,6 +80,7 @@ def mint_live_view_ticket(
     home_id: UUID,
     camera_id: UUID,
     role: LiveViewRole,
+    snapshot_url: str | None = None,
     now: int | None = None,
 ) -> tuple[str, LiveViewClaims]:
     """Mint a three-minute ticket; callers persist its nonce for one-use enforcement."""
@@ -81,6 +97,7 @@ def mint_live_view_ticket(
         home_id=home_id,
         camera_id=camera_id,
         role=role,
+        snapshot_url=snapshot_url,
     )
     claims.validate_time_bounds(issued_at)
     header = _encode(_HEADER)

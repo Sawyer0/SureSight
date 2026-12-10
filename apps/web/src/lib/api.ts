@@ -77,7 +77,7 @@ export const api = {
   },
   async stopLiveSession(sessionId: string): Promise<void> {
     const response = await fetch(`${apiOrigin()}/v1/live/sessions/${encodeURIComponent(z.string().uuid().parse(sessionId))}`, {
-      method: "DELETE", credentials: "include", headers: { Accept: "application/json" },
+      method: "DELETE", credentials: "include", keepalive: true, headers: { Accept: "application/json" },
     });
     if (!response.ok && response.status !== 204) throw new Error(`Request failed (${response.status})`);
   },

@@ -21,6 +21,7 @@ from services.mcp.camera_tool_queries import CameraRecord, select_cameras
 from services.mcp.camera_tool_runtime import CameraToolRuntime
 from services.mcp.camera_tool_sources import create_frame_source
 
+from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.domain.errors import SureSightError
 from suresight_core.vision.bedrock_vision import BedrockVision
 from suresight_core.vision.capture import capture_frames
@@ -121,26 +122,72 @@ async def _run_camera_check(
             ),
             is_error=True,
         )
-    live_view_links = (
-        issue_live_view_links(
+    results = await _check_cameras(runtime, cameras, source, question, now)
+    if question is None:
+        results = _attach_camera_live_view_links(
             runtime,
-            state.pools.readwrite,
+            state,
             claims,
+            cameras,
             eligible_cameras,
+            results,
             request_id,
             now,
         )
-        if question is None
-        else {}
-    )
-    vision = BedrockVision(runtime.vision_settings)
-    results: list[dict[str, object]] = []
-    for camera in cameras:
-        result = await _check_camera(runtime, camera, source, vision, question, now)
-        results.append(attach_live_view_link(result, live_view_links.get(camera.id)))
     if selector.casefold() == "all":
         return {"cameras": results}
     return results[0]
+
+
+async def _check_cameras(
+    runtime: CameraToolRuntime,
+    cameras: list[CameraRecord],
+    source: FrameSource,
+    question: str | None,
+    now: datetime,
+) -> list[dict[str, object]]:
+    """Evaluate the selected cameras against the same frame and vision settings."""
+    vision = BedrockVision(runtime.vision_settings)
+    results: list[dict[str, object]] = []
+    for camera in cameras:
+        results.append(await _check_camera(runtime, camera, source, vision, question, now))
+    return results
+
+
+def _attach_camera_live_view_links(
+    runtime: CameraToolRuntime,
+    state: CameraToolState,
+    claims: SessionClaims,
+    cameras: list[CameraRecord],
+    eligible_cameras: list[CameraRecord],
+    results: list[dict[str, object]],
+    request_id: str,
+    now: datetime,
+) -> list[dict[str, object]]:
+    """Issue ticket-bound snapshots after capture and attach explicit notice state."""
+    snapshot_urls = {
+        camera.id: str(result["media_url"])
+        for camera, result in zip(cameras, results, strict=True)
+        if isinstance(result.get("media_url"), str)
+    }
+    links, notice_status = issue_live_view_links(
+        runtime,
+        state.pools.readwrite,
+        claims,
+        eligible_cameras,
+        request_id,
+        now,
+        snapshot_urls,
+    )
+    eligible_ids = {camera.id for camera in eligible_cameras}
+    return [
+        attach_live_view_link(
+            result,
+            links.get(camera.id),
+            notice_status=notice_status if camera.id in eligible_ids else "not_required",
+        )
+        for camera, result in zip(cameras, results, strict=True)
+    ]
 
 
 async def _check_camera(

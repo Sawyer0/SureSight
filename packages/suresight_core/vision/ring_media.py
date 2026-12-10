@@ -11,6 +11,7 @@ from urllib.parse import quote
 import httpx
 
 from suresight_core.domain.errors import SureSightError
+from suresight_core.ring.settings import RingSettings
 from suresight_core.vision.capture_contracts import LiveStreamUrlProvider
 from suresight_core.vision.ffmpeg_capture import FfmpegLiveCapture
 from suresight_core.vision.whep import receive_whep_frames
@@ -32,12 +33,14 @@ class RingMediaSource:
         http_client: httpx.AsyncClient | None,
         api_base_url: str,
         ice_server_url: str | None,
+        ring_settings: RingSettings,
     ) -> None:
         self._ring_client = ring_client
         self._live_urls = live_urls
         self._http_client = http_client
         self._api_base_url = api_base_url
         self._ice_server_url = ice_server_url
+        self._ring_settings = ring_settings
 
     async def latest_in_range(self, device_id: str, start: datetime, end: datetime) -> bytes | None:
         payload = {
@@ -133,6 +136,7 @@ class RingMediaSource:
                 api_base_url=self._api_base_url,
                 device_id=device_id,
                 access_token=self._ring_client.authorization_token(),
+                ring_settings=self._ring_settings,
                 ice_server_url=self._ice_server_url,
                 timeout_seconds=timeout_seconds,
             )

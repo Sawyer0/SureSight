@@ -5,15 +5,25 @@ import Image from "next/image";
 import { api } from "@/lib/api";
 import { strings } from "@/strings";
 
-type LiveCameraViewProps = { ticket: string; snapshotUrl?: string };
+type LiveCameraViewProps = { ticket: string };
 type ViewState = "connecting" | "live" | "failed" | "ended";
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 
-function trustedSnapshotUrl(value: string | undefined): string | null {
-  if (value === undefined) return null;
+function trustedSnapshotUrl(ticket: string): string | null {
   try {
+    const payload = ticket.split(".")[1];
+    if (payload === undefined) return null;
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const decoded = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "="));
+    const claims: unknown = JSON.parse(decoded);
+    if (typeof claims !== "object" || claims === null || !("snapshot_url" in claims)) return null;
+    const value = (claims as { snapshot_url?: unknown }).snapshot_url;
+    if (typeof value !== "string") return null;
     const url = new URL(value);
-    return url.protocol === "https:" ? url.toString() : null;
+    return url.protocol === "https:" && url.username === "" && url.password === ""
+      && (url.hostname === "amazonaws.com" || url.hostname.endsWith(".amazonaws.com"))
+      ? url.toString()
+      : null;
   } catch {
     return null;
   }
@@ -49,13 +59,13 @@ function waitForIceGathering(peer: RTCPeerConnection, signal: AbortSignal): Prom
   });
 }
 
-export function LiveCameraView({ ticket, snapshotUrl: suppliedSnapshot }: LiveCameraViewProps) {
+export function LiveCameraView({ ticket }: LiveCameraViewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const [state, setState] = useState<ViewState>("connecting");
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
-  const snapshotUrl = trustedSnapshotUrl(suppliedSnapshot);
+  const snapshotUrl = trustedSnapshotUrl(ticket);
 
   const closeSession = useCallback(async (expectedPeer?: RTCPeerConnection): Promise<void> => {
     if (expectedPeer !== undefined && peerRef.current !== expectedPeer) {

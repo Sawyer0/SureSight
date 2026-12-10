@@ -58,6 +58,7 @@ def create_frame_source(
         http_client=runtime.whep_http_client,
         api_base_url=settings.api_base_url,
         ice_server_url=runtime.vision_settings.whep_stun_url,
+        ring_settings=settings,
     )
 
 

@@ -49,21 +49,35 @@ class GatheringPeerConnection extends FailedPeerConnection {
   }
 }
 
+function ticketWithSnapshot(snapshotUrl: string): string {
+  const payload = btoa(JSON.stringify({ snapshot_url: snapshotUrl }))
+    .replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  return `header.${payload}.signature`;
+}
+
 describe("LiveCameraView", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
   it("shows the signed snapshot after live setup fails", async () => {
     vi.stubGlobal("RTCPeerConnection", FailedPeerConnection);
     startLiveSession.mockRejectedValue(new Error("live setup failed"));
-    render(<LiveCameraView ticket="header.payload.signature" snapshotUrl="https://media.example/snapshot?sig=short-lived" />);
+    render(<LiveCameraView ticket={ticketWithSnapshot("https://suresight-media.s3.us-east-1.amazonaws.com/snapshot?sig=short-lived")} />);
     expect(await screen.findByRole("img", { name: "Latest camera snapshot" })).toHaveAttribute(
-      "src", "https://media.example/snapshot?sig=short-lived",
+      "src", "https://suresight-media.s3.us-east-1.amazonaws.com/snapshot?sig=short-lived",
     );
   });
 
   it("does not render a snapshot URL that is not HTTPS", async () => {
     vi.stubGlobal("RTCPeerConnection", FailedPeerConnection);
     startLiveSession.mockRejectedValue(new Error("live setup failed"));
-    render(<LiveCameraView ticket="header.payload.signature" snapshotUrl="http://media.example/snapshot" />);
+    render(<LiveCameraView ticket={ticketWithSnapshot("http://suresight-media.s3.us-east-1.amazonaws.com/snapshot")} />);
+    expect(await screen.findByText(/latest snapshot is still available/)).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("does not render a snapshot from an external origin", async () => {
+    vi.stubGlobal("RTCPeerConnection", FailedPeerConnection);
+    startLiveSession.mockRejectedValue(new Error("live setup failed"));
+    render(<LiveCameraView ticket={ticketWithSnapshot("https://attacker.example/snapshot")} />);
     expect(await screen.findByText(/latest snapshot is still available/)).toBeInTheDocument();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
@@ -71,7 +85,7 @@ describe("LiveCameraView", () => {
   it("shows the snapshot and closes Ring when the connection fails before video starts", async () => {
     vi.stubGlobal("RTCPeerConnection", ConnectionFailurePeer);
     startLiveSession.mockResolvedValue({ session_id: "camera-session", answer_sdp: "answer", expires_in_seconds: 30 });
-    render(<LiveCameraView ticket="header.payload.signature" snapshotUrl="https://media.example/snapshot" />);
+    render(<LiveCameraView ticket={ticketWithSnapshot("https://suresight-media.s3.us-east-1.amazonaws.com/snapshot")} />);
     expect(await screen.findByRole("img", { name: "Latest camera snapshot" })).toBeInTheDocument();
     await waitFor(() => expect(stopLiveSession).toHaveBeenCalledWith("camera-session"));
   });
