@@ -26,11 +26,15 @@ from services.mcp.status import register_status_routes
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from suresight_core.authz.session_tokens import SessionTokenError
 from suresight_core.channels.delivery_metrics import DeliveryMetrics
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
 from suresight_core.channels.provider_factory import configured_providers
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
-from suresight_core.http.error_boundaries import register_fastapi_error_boundaries
+from suresight_core.http.error_boundaries import (
+    coded_error_response,
+    register_fastapi_error_boundaries,
+)
 from suresight_core.ring.settings import RingSettings
 from suresight_core.telemetry import configure_service_telemetry
 from suresight_core.vision.settings import VisionSettings
@@ -144,12 +148,15 @@ def create_app(
     ) -> Response:
         """Require a signed header on every MCP HTTP request, including initialize."""
         if request.url.path == "/mcp" or request.url.path.startswith("/mcp/"):
-            verify_authorization_header(
-                request.headers.get("authorization", ""),
-                configured.session_signing_key.get_secret_value().encode("utf-8"),
-                configured.token_issuer,
-                configured.token_audience,
-            )
+            try:
+                verify_authorization_header(
+                    request.headers.get("authorization", ""),
+                    configured.session_signing_key.get_secret_value().encode("utf-8"),
+                    configured.token_issuer,
+                    configured.token_audience,
+                )
+            except SessionTokenError as error:
+                return coded_error_response(request, error)
         return await call_next(request)
 
     app.state.mcp_server = mcp_server

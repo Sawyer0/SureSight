@@ -21,16 +21,7 @@ def register_fastapi_error_boundaries(app: FastAPI) -> None:
 
     @app.exception_handler(SureSightError)
     async def coded_error(request: Request, error: SureSightError) -> JSONResponse:
-        disposition = disposition_for_code(error.code)
-        failed_closed = disposition.public_code == "INTERNAL_ERROR"
-        return JSONResponse(
-            status_code=disposition.http_status,
-            content={
-                "code": disposition.public_code,
-                "detail": "An internal error occurred" if failed_closed else error.safe_message,
-                "request_id": _request_id(request),
-            },
-        )
+        return coded_error_response(request, error)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, error: HTTPException) -> JSONResponse:
@@ -92,3 +83,20 @@ def _request_id(request: Request) -> str:
     selected_id = new_ulid()
     request.state.request_id = selected_id
     return selected_id
+
+
+def coded_error_response(request: Request, error: SureSightError) -> JSONResponse:
+    """Build the canonical response for coded failures outside route handlers."""
+    disposition = disposition_for_code(error.code)
+    failed_closed = disposition.public_code == "INTERNAL_ERROR"
+    request_id = _request_id(request)
+    response = JSONResponse(
+        status_code=disposition.http_status,
+        content={
+            "code": disposition.public_code,
+            "detail": "An internal error occurred" if failed_closed else error.safe_message,
+            "request_id": request_id,
+        },
+    )
+    response.headers["X-Request-ID"] = request_id
+    return response
