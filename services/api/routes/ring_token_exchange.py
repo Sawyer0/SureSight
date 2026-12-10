@@ -24,7 +24,6 @@ from suresight_core.ring.oauth_client import (
     InvalidGrantError,
     RefreshedTokens,
     RingTokenClient,
-    RingTokenRefreshError,
 )
 from suresight_core.ring.settings import RingSettings
 
@@ -144,9 +143,6 @@ async def _exchange_and_verify(
         raise HTTPException(
             status_code=status_code, detail="Ring account could not be verified"
         ) from error
-    except RingTokenRefreshError as error:
-        logger.exception("ring_token_exchange_failed")
-        raise HTTPException(status_code=502, detail="Ring token exchange failed") from error
     except ValueError as error:
         logger.exception("ring_token_exchange_failed")
         raise HTTPException(status_code=502, detail="Ring token exchange failed") from error

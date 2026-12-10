@@ -1,0 +1,98 @@
+"""MCP error-boundary tests for the error-boundaries OpenSpec requirement."""
+
+import pytest
+from fastmcp.server.middleware import MiddlewareContext
+from fastmcp.tools.base import ToolResult
+from mcp.types import CallToolRequestParams, TextContent
+from services.mcp.error_boundaries import ToolErrorBoundary
+
+from suresight_core.domain.errors import SureSightError
+from suresight_core.jobs.ids import require_ulid
+
+
+def _context() -> MiddlewareContext[CallToolRequestParams]:
+    return MiddlewareContext(message=CallToolRequestParams(name="home_read", arguments={}))
+
+
+@pytest.mark.asyncio
+async def test_tool_boundary_returns_coded_error_envelope() -> None:
+    """MCP tool boundary requirement: coded errors use safe structured envelopes."""
+
+    async def failing_tool(
+        context: MiddlewareContext[CallToolRequestParams],
+    ) -> ToolResult:
+        del context
+        raise SureSightError("RING_UNAVAILABLE", "Ring is temporarily unavailable")
+
+    result = await ToolErrorBoundary().on_call_tool(_context(), failing_tool)
+    envelope = result.structured_content
+
+    assert result.is_error
+    assert envelope is not None
+    assert envelope["error_code"] == "RING_UNAVAILABLE"
+    assert envelope["message"] == "Ring is temporarily unavailable"
+    assert envelope["retryable"] is True
+    assert require_ulid(envelope["request_id"])
+    assert isinstance(result.content[0], TextContent)
+    assert result.content[0].text == "Ring is temporarily unavailable"
+
+
+@pytest.mark.asyncio
+async def test_tool_boundary_fails_closed_for_unmapped_domain_code() -> None:
+    """MCP tool boundary requirement: unmapped codes become safe internal errors."""
+
+    async def failing_tool(
+        context: MiddlewareContext[CallToolRequestParams],
+    ) -> ToolResult:
+        del context
+        raise SureSightError("UNREGISTERED_TEST_CODE", "private backend diagnostic")
+
+    result = await ToolErrorBoundary().on_call_tool(_context(), failing_tool)
+    envelope = result.structured_content
+
+    assert result.is_error
+    assert envelope is not None
+    assert envelope["error_code"] == "INTERNAL_ERROR"
+    assert envelope["message"] == "An internal error occurred"
+    assert envelope["retryable"] is False
+    assert "private backend diagnostic" not in str(envelope)
+    assert require_ulid(envelope["request_id"])
+
+
+@pytest.mark.asyncio
+async def test_tool_boundary_hides_unexpected_runtime_error() -> None:
+    """MCP tool boundary requirement: unexpected exceptions do not escape as JSON-RPC errors."""
+
+    async def failing_tool(
+        context: MiddlewareContext[CallToolRequestParams],
+    ) -> ToolResult:
+        del context
+        raise RuntimeError("private SQL detail: select secret_value")
+
+    result = await ToolErrorBoundary().on_call_tool(_context(), failing_tool)
+    envelope = result.structured_content
+
+    assert result.is_error
+    assert envelope is not None
+    assert envelope["error_code"] == "INTERNAL_ERROR"
+    assert envelope["message"] == "An internal error occurred"
+    assert envelope["retryable"] is False
+    assert "secret_value" not in str(envelope)
+    assert require_ulid(envelope["request_id"])
+
+
+@pytest.mark.asyncio
+async def test_tool_boundary_preserves_successful_results() -> None:
+    """MCP tool boundary requirement: successful tool results pass through unchanged."""
+    successful_result = ToolResult(content="ready")
+
+    async def successful_tool(
+        context: MiddlewareContext[CallToolRequestParams],
+    ) -> ToolResult:
+        del context
+        return successful_result
+
+    result = await ToolErrorBoundary().on_call_tool(_context(), successful_tool)
+
+    assert result is successful_result
+    assert not result.is_error
