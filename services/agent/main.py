@@ -8,6 +8,8 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg import AsyncConnection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
+from services.agent.chat import register_chat_route
+from services.agent.metrics import AgentMetrics
 from services.agent.resume import register_resume_route
 from services.agent.settings import Settings
 from services.agent.status import register_status_routes
@@ -39,9 +41,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await runtime_pool.wait()
             app.state.checkpointer = AsyncPostgresSaver(runtime_pool)
             app.state.checkpoint_pool = runtime_pool
+            app.state.agent_metrics = AgentMetrics()
             yield
 
     app = FastAPI(title="SureSight Agent", lifespan=lifespan)
     register_status_routes(app, configured)
     register_resume_route(app, configured)
+    register_chat_route(app, configured)
+    app.state.agent_metrics = AgentMetrics()
     return app

@@ -1,0 +1,54 @@
+"""Redacted LangSmith tracing configuration for agent runs."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+
+from langsmith import Client, tracing_context  # pyright: ignore[reportUnknownVariableType]  # The installed LangSmith stub exposes Any in tracing metadata.
+from langsmith.anonymizer import StringNodeRule, create_secret_anonymizer
+from services.agent.settings import Settings
+
+_REDACTED = "[REDACTED]"
+_REDACTION_RULES = [
+    StringNodeRule(
+        pattern=re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"),
+        replace=_REDACTED,
+    ),
+    StringNodeRule(
+        pattern=re.compile(r"(?<!\w)(?:\+?\d[\d .()\-]{7,}\d)(?!\w)"),
+        replace=_REDACTED,
+    ),
+    StringNodeRule(
+        pattern=re.compile(r"\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
+        replace="[REDACTED_JWT]",
+    ),
+    StringNodeRule(
+        pattern=re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{128,}={0,2}(?![A-Za-z0-9+/])"),
+        replace="[REDACTED_BASE64]",
+    ),
+]
+
+
+def create_agent_anonymizer() -> Callable[[dict[str, object]], dict[str, object]]:
+    """Build the client-side LangSmith anonymizer used for each traced run."""
+    return create_secret_anonymizer(extra_rules=_REDACTION_RULES)
+
+
+@contextmanager
+def agent_trace_context(settings: Settings, request_id: str) -> Generator[None, None, None]:
+    """Trace one run with client-side secret, PII, token, and image redaction."""
+    if not settings.langsmith_tracing:
+        with tracing_context(enabled=False):
+            yield
+        return
+
+    client = Client(anonymizer=create_agent_anonymizer())
+    with tracing_context(
+        enabled=True,
+        project_name=settings.langsmith_project_name,
+        client=client,
+        metadata={"request_id": request_id},
+    ):
+        yield

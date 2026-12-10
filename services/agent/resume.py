@@ -5,14 +5,17 @@ from __future__ import annotations
 import hmac
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from typing import Literal, Protocol, cast
 from uuid import UUID
 
 from fastapi import FastAPI, Header, HTTPException
 from fastmcp.client.transports import StreamableHttpTransport
 from langchain.mcp import MCPAdapter
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict
+from services.agent.graph import AgentGraph, create_agent_graph
+from services.agent.metrics import AgentMetrics
 from services.agent.settings import Settings
 
 from suresight_core.authz.session_tokens import (
@@ -48,6 +51,7 @@ class ResumeRequest(BaseModel):
     role: Literal["holder", "manager", "person_at_home", "circle_member"]
     can_look_in: bool
     channel: Literal["app", "sms", "alexa"]
+    request_id: str | None = None
 
 
 class ResumeResult(BaseModel):
@@ -94,20 +98,31 @@ def register_resume_route(
             home_id=request.home_id,
             role=request.role,
             can_look_in=request.can_look_in,
-            channel=_session_channel(request.channel),
+            channel=session_channel(request.channel),
             thread_id=request.thread_id,
             confirmation_id=request.confirmation_id,
+            request_id=request.request_id or new_ulid(),
         )
         token = mint_session_token(claims, settings.session_signing_key.get_secret_value().encode())
 
         graph_factory = getattr(app.state, "resume_graph_factory", None)
-        if graph_factory is None:
-            raise HTTPException(status_code=503, detail="Agent graph is unavailable")
         transport = StreamableHttpTransport(
             settings.mcp_url, headers={"Authorization": f"Bearer {token}"}
         )
         async with MCPAdapter(transport) as adapter:
-            graph = graph_factory(await adapter.list_tools(cache_mode="bypass"))
+            tools = await adapter.list_tools(cache_mode="bypass")
+            if graph_factory is not None:
+                graph = cast(AgentGraph, graph_factory(tools))
+            else:
+                checkpointer = getattr(app.state, "checkpointer", None)
+                if checkpointer is None:
+                    raise HTTPException(status_code=503, detail="Agent graph is unavailable")
+                graph = create_agent_graph(
+                    settings,
+                    tools,
+                    cast(BaseCheckpointSaver[str], checkpointer),
+                    metrics=_agent_metrics(app),
+                )
             await graph.ainvoke(
                 Command(resume={"responses": {request.elicitation_id: {"action": request.action}}}),
                 {"configurable": {"thread_id": request.thread_id}},
@@ -125,7 +140,12 @@ def validate_resume_state(status: object, action: ResumeAction) -> None:
         raise HTTPException(status_code=409, detail="Confirmation state does not match action")
 
 
-def _session_channel(channel: object) -> SessionChannel:
+def _agent_metrics(app: FastAPI) -> AgentMetrics:
+    value = getattr(app.state, "agent_metrics", None)
+    return value if isinstance(value, AgentMetrics) else AgentMetrics()
+
+
+def session_channel(channel: object) -> SessionChannel:
     if channel == "app":
         return "app"
     if channel == "sms":
