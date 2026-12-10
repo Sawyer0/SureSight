@@ -37,7 +37,7 @@ export function ConfirmationView({ id }: ConfirmationViewProps) {
     {active ? <div className="mt-7 flex flex-col gap-3 sm:flex-row">
       <button className="button button-primary" disabled={busy} onClick={() => { void respond("accept"); }} type="button">{strings.confirmAccept}</button>
       <button className="button button-secondary" disabled={busy} onClick={() => { void respond("decline"); }} type="button">{strings.confirmDecline}</button>
-    </div> : <p className="mt-5 rounded-xl bg-paper p-4" role="status">{confirmation.status === "expired" ? strings.confirmExpired : strings.confirmSuccess}</p>}
+    </div> : <p className="mt-5 rounded-xl bg-paper p-4" role="status">{confirmation.status === "expired" ? strings.confirmExpired : confirmation.status === "superseded" ? strings.confirmSuperseded : strings.confirmSuccess}</p>}
     {message !== null && <p className="mt-4" role="status" aria-live="polite">{message}</p>}
   </div>;
 }

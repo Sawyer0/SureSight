@@ -18,7 +18,7 @@ DEFAULT_RING_API_BASE_URL = "https://api.amazonvision.com"
 class RingSettings(BaseSettings):
     """Required Ring OAuth client, request identity, and versioned encryption keys."""
 
-    model_config = SettingsConfigDict(env_prefix="SURESIGHT_RING_")
+    model_config = SettingsConfigDict(env_prefix="SURESIGHT_RING_", env_ignore_empty=True)
 
     oauth_client_id: SecretStr
     oauth_client_secret: SecretStr

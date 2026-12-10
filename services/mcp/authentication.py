@@ -93,6 +93,11 @@ class SessionAuthMiddleware(Middleware):
                     self._database_pools.for_tool(context.message.name),
                     serializable=False,
                 )
+                await context.fastmcp_context.set_state(
+                    "suresight_database_pools",
+                    self._database_pools,
+                    serializable=False,
+                )
         except (SessionIdentityError, SessionTokenError):
             # FastMCP 4 propagates arbitrary exceptions as JSON-RPC errors. Keep
             # authorization denials in the MCP tool result channel for clients.

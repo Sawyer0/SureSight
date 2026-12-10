@@ -1,0 +1,156 @@
+"""Focused deterministic tests for camera access and media boundaries."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import cast
+from uuid import uuid4
+
+import pytest
+from psycopg import Connection
+from services.mcp.camera_tool_access import (
+    camera_access_error,
+    consume_camera_check,
+    media_get_access_error,
+)
+from services.mcp.media_get_tool import parse_media_timestamp
+
+from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.jobs.ids import new_ulid
+from suresight_core.vision.media_store import MediaStore
+
+
+class FakeCursor:
+    """Minimal database response used to assert deterministic consent gates."""
+
+    def __init__(self, row: tuple[object, ...] | None) -> None:
+        self.row = row
+        self.sql = ""
+
+    def execute(self, sql: str, _params: tuple[object, ...]) -> FakeCursor:
+        self.sql = sql
+        return self
+
+    def fetchone(self) -> tuple[object, ...] | None:
+        return self.row
+
+
+class FakeS3:
+    """Record uploads and return a deterministic delivery URL."""
+
+    def __init__(self) -> None:
+        self.put: dict[str, object] | None = None
+
+    def put_object(self, **kwargs: object) -> dict[str, object]:
+        self.put = kwargs
+        return {}
+
+    def generate_presigned_url(
+        self,
+        ClientMethod: str,
+        *,
+        Params: Mapping[str, str],
+        ExpiresIn: int,
+    ) -> str:
+        assert ClientMethod == "get_object"
+        return f"https://media.invalid/{Params['Key']}?ttl={ExpiresIn}"
+
+
+def _claims(role: str = "holder", can_look_in: bool = False) -> SessionClaims:
+    now = int(datetime.now(UTC).timestamp())
+    return SessionClaims(
+        iss="suresight-host",
+        aud="suresight-mcp",
+        jti=new_ulid(),
+        iat=now,
+        exp=now + 120,
+        user_id=uuid4(),
+        member_id=uuid4(),
+        home_id=uuid4(),
+        role=role,  # type: ignore[arg-type]
+        can_look_in=can_look_in,
+        channel="app",
+    )
+
+
+@pytest.mark.parametrize("state", [(True, True), (False, True), (False, False)])
+def test_camera_access_applies_pause_and_consent(state: tuple[bool, bool]) -> None:
+    connection = FakeCursor(state)
+    result = camera_access_error(cast(Connection[tuple[object, ...]], connection), _claims())
+
+    if state[0]:
+        assert result == "LOOK_IN_PAUSED: the person at home paused camera access"
+    elif not state[1]:
+        assert result == "CONSENT_REQUIRED: the person at home must enable look-in"
+    else:
+        assert result is None
+    assert "home.look_in_paused" in connection.sql
+
+
+def test_camera_access_rejects_circle_member_without_grant_before_query() -> None:
+    connection = FakeCursor(None)
+
+    result = camera_access_error(
+        cast(Connection[tuple[object, ...]], connection),
+        _claims("circle_member"),
+    )
+
+    assert result == "NOT_ALLOWED: this member cannot look in"
+    assert connection.sql == ""
+
+
+@pytest.mark.parametrize("role", ["holder", "manager", "person_at_home", "circle_member"])
+def test_media_get_access_matches_registered_read_roles(role: str) -> None:
+    assert media_get_access_error(_claims(role)) is None
+
+
+def test_media_get_rejects_system_agent() -> None:
+    claims = _claims()
+    system_claims = claims.model_copy(
+        update={"role": "system_agent", "user_id": None, "member_id": None, "home_id": None}
+    )
+
+    assert media_get_access_error(system_claims) == (
+        "NOT_ALLOWED: this member cannot request recorded camera media"
+    )
+
+
+@pytest.mark.parametrize(("row", "allowed"), [((3,), True), (None, False)])
+def test_camera_check_usage_counter_allows_only_returned_reservations(
+    row: tuple[object, ...] | None, allowed: bool
+) -> None:
+    connection = FakeCursor(row)
+
+    result = consume_camera_check(
+        cast(Connection[tuple[object, ...]], connection),
+        _claims(),
+        datetime(2026, 1, 2, 3, 4, tzinfo=UTC),
+    )
+
+    assert result is allowed
+    assert "app.usage_counters" in connection.sql
+    assert "count < 3" in connection.sql
+
+
+def test_media_store_only_delivers_allowlisted_media_type() -> None:
+    client = FakeS3()
+    store = MediaStore(client, "camera-deliveries")
+
+    delivered = store.store_clip_for_delivery(uuid4(), b"clip")
+
+    assert client.put is not None
+    assert client.put["ContentType"] == "video/mp4"
+    assert str(client.put["Key"]).endswith(".mp4")
+    assert delivered.url.endswith("ttl=600")
+    with pytest.raises(ValueError, match="content type and extension"):
+        store.store_media_for_delivery(uuid4(), b"clip", content_type="image/jpeg", extension="mp4")
+
+
+def test_media_timestamp_requires_timezone_and_rejects_future() -> None:
+    assert parse_media_timestamp("2026-01-01T00:00:00Z", "at") == datetime(2026, 1, 1, tzinfo=UTC)
+    with pytest.raises(ValueError, match="include a timezone"):
+        parse_media_timestamp("2026-01-01T00:00:00", "at")
+    future = (datetime.now(UTC).replace(year=datetime.now(UTC).year + 1)).isoformat()
+    with pytest.raises(ValueError, match="cannot be in the future"):
+        parse_media_timestamp(future, "at")

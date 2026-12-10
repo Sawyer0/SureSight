@@ -58,6 +58,7 @@ def create_invitation(
     role: str,
     now: datetime,
     keyring: TokenKeyring | None,
+    request_id: str | None = None,
 ) -> list[dict[str, object]]:
     if keyring is None:
         raise ChangeApplicationError(
@@ -133,7 +134,7 @@ def create_invitation(
         idempotency_key=f"member-invitation:{invitation_id}",
         payload={"invitation_id": str(invitation_id)},
         run_at=now,
-        request_id=new_ulid(),
+        request_id=request_id if request_id is not None else new_ulid(),
     )
     return [
         snapshot_row("members", member_id, None, row_to_mapping(member_row[0])),

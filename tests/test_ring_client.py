@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from typing import cast
 from urllib.error import HTTPError
+from urllib.parse import parse_qs
 from urllib.request import OpenerDirector, Request
 from uuid import UUID, uuid4
 
@@ -19,6 +20,7 @@ import pytest
 from pydantic import SecretStr
 
 from suresight_core.domain.errors import SureSightError
+from suresight_core.ring import oauth_client as ring_oauth_client
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.settings import DEFAULT_RING_API_BASE_URL, RingSettings
 
@@ -192,6 +194,110 @@ def test_ring_client_closes_http_error_before_retry() -> None:
     )
 
     assert client.request_json("GET", "/v1/devices") == {"ok": True}
+
+
+def test_oauth_authorization_code_exchange_uses_oauth_client_module(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Ring OAuth client owns code exchange and validates returned tokens."""
+    requests: list[Request] = []
+
+    class Response:
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return json.dumps(
+                {
+                    "access_token": "access-value",
+                    "refresh_token": "refresh-value",
+                    "expires_in": 3600,
+                }
+            ).encode()
+
+    class Opener:
+        def open(self, request: Request, timeout: float) -> Response:
+            requests.append(request)
+            return Response()
+
+    opener = cast(OpenerDirector, Opener())
+
+    def build_opener_for_test(_settings: RingSettings) -> OpenerDirector:
+        return opener
+
+    monkeypatch.setattr(ring_oauth_client, "build_ring_http_opener", build_opener_for_test)
+    settings = _settings("https://api.ring.invalid")
+
+    tokens = ring_oauth_client.RingTokenClient(settings).exchange_authorization_code(
+        "authorization-code"
+    )
+
+    assert len(requests) == 1
+    assert requests[0].full_url == settings.token_endpoint_url
+    assert requests[0].get_method() == "POST"
+    assert parse_qs(cast(bytes, requests[0].data).decode("ascii")) == {
+        "grant_type": ["authorization_code"],
+        "code": ["authorization-code"],
+        "client_id": ["test-client"],
+        "client_secret": ["test-secret"],
+    }
+    assert tokens.access_token.get_secret_value() == "access-value"
+    assert tokens.refresh_token.get_secret_value() == "refresh-value"
+
+
+def test_media_redirect_strips_ring_credentials_outside_api_origin() -> None:
+    """A Ring bearer token and hardware identity never reach a signed media host."""
+    target_headers: list[dict[str, str]] = []
+
+    class MediaTargetHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            target_headers.append({key.lower(): value for key, value in self.headers.items()})
+            self.send_response(200)
+            self.send_header("Content-Length", "10")
+            self.end_headers()
+            self.wfile.write(b"image-data")
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Keep request data out of standard server logs."""
+
+    media_server = ThreadingHTTPServer(("127.0.0.1", 0), MediaTargetHandler)
+    media_thread = threading.Thread(target=media_server.serve_forever, daemon=True)
+    media_thread.start()
+    media_url = f"http://127.0.0.1:{media_server.server_port}/signed-media"
+
+    class RingRedirectHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.send_response(303)
+            self.send_header("Location", media_url)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Keep request data out of standard server logs."""
+
+    ring_server = ThreadingHTTPServer(("127.0.0.1", 0), RingRedirectHandler)
+    ring_thread = threading.Thread(target=ring_server.serve_forever, daemon=True)
+    ring_thread.start()
+    endpoint = f"http://127.0.0.1:{ring_server.server_port}"
+    client = RingClient(_settings(endpoint), uuid4(), lambda _: "ring-access")
+
+    try:
+        payload = client.request_media("POST", "/v1/media/image/download", payload={})
+    finally:
+        ring_server.shutdown()
+        ring_thread.join()
+        ring_server.server_close()
+        media_server.shutdown()
+        media_thread.join()
+        media_server.server_close()
+
+    assert payload == b"image-data"
+    assert len(target_headers) == 1
+    assert "authorization" not in target_headers[0]
+    assert "hardware_id" not in target_headers[0]
 
 
 @pytest.mark.parametrize("endpoint", ["http://ring.invalid/token", "ftp://ring.invalid/token"])

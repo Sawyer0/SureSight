@@ -35,7 +35,19 @@ CHANGE_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"at", "every_minutes"}),
     ),
     "set_nightly_sweep": (frozenset({"enabled", "notify"}), frozenset({"time"})),
-    "set_storm_check": (frozenset({"enabled", "notify"}), frozenset({"zip"})),
+    "set_storm_check": (
+        frozenset({"enabled", "notify"}),
+        frozenset(
+            {
+                "zip",
+                "town",
+                "state",
+                "location_source",
+                "location_geoid",
+                "location_county_geoid",
+            }
+        ),
+    ),
 }
 
 

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const ApiErrorSchema = z.object({ detail: z.unknown().optional() });
 const ConfirmationSchema = z.object({
-  id: z.string().uuid(), status: z.enum(["pending", "approved", "declined", "expired", "applied"]),
+  id: z.string().uuid(), status: z.enum(["pending", "approved", "declined", "expired", "applied", "superseded"]),
   summary: z.string().min(1), requestedBy: z.string().min(1),
   expiresAt: z.string().datetime({ offset: true }), timezone: z.string().min(1),
 });
@@ -16,6 +16,11 @@ const HomeStatusSchema = z.object({
 const AuthResponseSchema = z.object({ status: z.string() });
 const PushSubscriptionSchema = z.object({ subscription_id: z.string().uuid() });
 const PushRemovalSchema = z.object({ removed: z.boolean() });
+const LiveSessionSchema = z.object({
+  session_id: z.string().uuid(),
+  answer_sdp: z.string().min(1),
+  expires_in_seconds: z.number().int().positive().max(60),
+});
 const AuthMeSchema = z.object({
   user_id: z.string().uuid(),
   email: z.string().email(),
@@ -28,6 +33,7 @@ export type Confirmation = z.infer<typeof ConfirmationSchema>;
 export type HomeStatus = z.infer<typeof HomeStatusSchema>;
 export type ConfirmationAction = "accept" | "decline";
 export type AuthMe = z.infer<typeof AuthMeSchema>;
+export type LiveSession = z.infer<typeof LiveSessionSchema>;
 
 function apiOrigin(): string {
   const origin = process.env.NEXT_PUBLIC_SURESIGHT_API_URL;
@@ -61,6 +67,20 @@ class ApiHttpError extends Error {
 }
 
 export const api = {
+  startLiveSession(ticket: string, offerSdp: string): Promise<LiveSession> {
+    const cameraId = cameraIdFromLiveTicket(ticket);
+    return request(`/v1/live/${encodeURIComponent(cameraId)}/sessions`, LiveSessionSchema, {
+      method: "POST",
+      headers: { "Content-Type": "application/sdp", "X-SureSight-Live-View-Ticket": ticket },
+      body: offerSdp,
+    });
+  },
+  async stopLiveSession(sessionId: string): Promise<void> {
+    const response = await fetch(`${apiOrigin()}/v1/live/sessions/${encodeURIComponent(z.string().uuid().parse(sessionId))}`, {
+      method: "DELETE", credentials: "include", keepalive: true, headers: { Accept: "application/json" },
+    });
+    if (!response.ok && response.status !== 204) throw new Error(`Request failed (${response.status})`);
+  },
   requestEmailCode(email: string): Promise<{ status: string }> {
     return request("/auth/login", AuthResponseSchema, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }),
@@ -118,3 +138,17 @@ export const api = {
   },
   homeStatus(): Promise<HomeStatus> { return request("/home/status", HomeStatusSchema); },
 };
+
+function cameraIdFromLiveTicket(ticket: string): string {
+  const payload = ticket.split(".")[1];
+  if (payload === undefined) throw new Error("The live-view link is invalid");
+  try {
+    const base64 = payload.replaceAll("-", "+").replaceAll("_", "/");
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    const parsed = z.object({ camera_id: z.string().uuid() }).parse(JSON.parse(new TextDecoder().decode(bytes)));
+    return parsed.camera_id;
+  } catch {
+    throw new Error("The live-view link is invalid");
+  }
+}

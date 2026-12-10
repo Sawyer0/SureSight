@@ -92,10 +92,6 @@
                 "minimum": 1,
                 "maximum": 60,
                 "default": 20
-              },
-              "question": {
-                "type": "string",
-                "maxLength": 300
               }
             },
             "required": [
@@ -493,10 +489,6 @@
                 "minimum": 1,
                 "maximum": 60,
                 "default": 20
-              },
-              "question": {
-                "type": "string",
-                "maxLength": 300
               }
             },
             "required": [
@@ -894,10 +886,6 @@
                 "minimum": 1,
                 "maximum": 60,
                 "default": 20
-              },
-              "question": {
-                "type": "string",
-                "maxLength": 300
               }
             },
             "required": [
@@ -1257,10 +1245,6 @@
                 "minimum": 1,
                 "maximum": 60,
                 "default": 20
-              },
-              "question": {
-                "type": "string",
-                "maxLength": 300
               }
             },
             "required": [
@@ -1650,10 +1634,6 @@
                 "minimum": 1,
                 "maximum": 60,
                 "default": 20
-              },
-              "question": {
-                "type": "string",
-                "maxLength": 300
               }
             },
             "required": [
@@ -1923,10 +1903,6 @@
                 "minimum": 1,
                 "maximum": 60,
                 "default": 20
-              },
-              "question": {
-                "type": "string",
-                "maxLength": 300
               }
             },
             "required": [
@@ -2195,10 +2171,6 @@
                 "minimum": 1,
                 "maximum": 60,
                 "default": 20
-              },
-              "question": {
-                "type": "string",
-                "maxLength": 300
               }
             },
             "required": [
@@ -2503,10 +2475,6 @@
                 "minimum": 1,
                 "maximum": 60,
                 "default": 20
-              },
-              "question": {
-                "type": "string",
-                "maxLength": 300
               }
             },
             "required": [

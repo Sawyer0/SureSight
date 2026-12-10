@@ -18,7 +18,7 @@ from suresight_core.changes.change_values import (
 )
 from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.changes.device_changes import update_device
-from suresight_core.changes.home_changes import set_daily_check_in, update_home
+from suresight_core.changes.home_changes import set_daily_check_in, set_storm_check, update_home
 from suresight_core.changes.home_jobs import create_export, create_watch, queue_ring_unlink
 from suresight_core.changes.invitation_changes import create_invitation
 from suresight_core.changes.member_changes import (
@@ -39,9 +39,10 @@ def apply_change(
     params: Mapping[str, object],
     now: datetime,
     invitation_keyring: TokenKeyring | None,
+    request_id: str | None = None,
 ) -> tuple[list[dict[str, object]], bool]:
     member_result = apply_member_change(
-        connection, confirmation, kind, params, now, invitation_keyring
+        connection, confirmation, kind, params, now, invitation_keyring, request_id
     )
     if member_result is not None:
         return member_result
@@ -52,9 +53,9 @@ def apply_change(
     if device_result is not None:
         return device_result
     if kind == "export_data":
-        return create_export(connection, confirmation, now), False
+        return create_export(connection, confirmation, now, request_id), False
     if kind == "delete_all_data":
-        return queue_ring_unlink(connection, confirmation, params, now), False
+        return queue_ring_unlink(connection, confirmation, params, now, request_id), False
     raise ChangeApplicationError("VALIDATION", "The change type has no V1 target handler")
 
 
@@ -65,18 +66,31 @@ def apply_member_change(
     params: Mapping[str, object],
     now: datetime,
     invitation_keyring: TokenKeyring | None,
+    request_id: str | None = None,
 ) -> tuple[list[dict[str, object]], bool] | None:
     if kind == "invite_person_at_home":
         return (
             create_invitation(
-                connection, confirmation, params, "person_at_home", now, invitation_keyring
+                connection,
+                confirmation,
+                params,
+                "person_at_home",
+                now,
+                invitation_keyring,
+                request_id,
             ),
             True,
         )
     if kind == "invite_member":
         return (
             create_invitation(
-                connection, confirmation, params, "circle_member", now, invitation_keyring
+                connection,
+                confirmation,
+                params,
+                "circle_member",
+                now,
+                invitation_keyring,
+                request_id,
             ),
             True,
         )
@@ -191,15 +205,7 @@ def apply_home_change(
             updates["nightly_sweep_time_local"] = params["time"]
         return update_home(connection, home_id, updates, now), True
     if kind == "set_storm_check":
-        updates = {
-            "storm_check_enabled": boolean_param(params, "enabled"),
-            "storm_check_notify_member_ids": [
-                uuid_from_text(item) for item in string_list_param(params, "notify")
-            ],
-        }
-        if "zip" in params:
-            updates["zip_code"] = params["zip"]
-        return update_home(connection, home_id, updates, now), True
+        return set_storm_check(connection, home_id, params, now), True
     return None
 
 

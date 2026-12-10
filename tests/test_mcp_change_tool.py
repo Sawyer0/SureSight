@@ -16,6 +16,7 @@ from psycopg import connect
 from psycopg_pool import ConnectionPool
 from services.mcp.change_confirmation_flow import (
     active_person_at_home_ids,
+    find_pending_confirmation,
     pending_change_result,
     verified_thread_id,
 )
@@ -36,6 +37,9 @@ class _Rows:
 
     def fetchall(self) -> list[tuple[object, ...]]:
         return self._rows
+
+    def fetchone(self) -> tuple[object, ...] | None:
+        return self._rows[0] if self._rows else None
 
 
 class _Connection:
@@ -102,6 +106,36 @@ def test_person_at_home_lookup_is_home_scoped_and_deterministic() -> None:
     assert "invite_status = 'accepted'" in connection.query
     assert "ORDER BY id" in connection.query
     assert connection.parameters == (home_id,)
+
+
+def test_pending_confirmation_unpacks_all_selected_columns() -> None:
+    now = datetime.now(UTC)
+    claims = _claims(thread_id="thread-1")
+    confirmation_id, approver_id = uuid4(), uuid4()
+    connection = _Connection(
+        [
+            (
+                confirmation_id,
+                "pending",
+                [approver_id],
+                "elicitation-1",
+                now.replace(year=now.year + 1),
+                claims.home_id,
+                claims.member_id,
+                "thread-1",
+            )
+        ]
+    )
+
+    result = find_pending_confirmation(
+        connection,  # type: ignore[arg-type]
+        claims,
+        "batch-hash",
+        now,
+    )
+
+    assert result == (confirmation_id, "pending", (approver_id,), "elicitation-1")
+    assert "langgraph_thread_id" in connection.query
 
 
 def test_caller_only_app_change_returns_url_mode() -> None:

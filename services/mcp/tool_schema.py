@@ -24,7 +24,7 @@ ToolName = Literal[
 def input_schema_for(name: ToolName, role: SessionRole) -> dict[str, object]:
     """Create the strict JSON input schema for one tool and role profile."""
     if name == "home_read":
-        views = _home_views(role)
+        views = home_views_for_role(role)
         return _object_schema(
             {
                 "home_id": _string_schema(),
@@ -49,7 +49,6 @@ def input_schema_for(name: ToolName, role: SessionRole) -> dict[str, object]:
                     "maximum": 60,
                     "default": 20,
                 },
-                "question": _string_schema(maximum=300),
             },
             ("kind", "device"),
         )
@@ -134,7 +133,7 @@ def input_schema_for(name: ToolName, role: SessionRole) -> dict[str, object]:
     raise ValueError(f"Unsupported MCP tool: {name}")
 
 
-def _home_views(role: SessionRole) -> tuple[str, ...]:
+def home_views_for_role(role: SessionRole) -> tuple[str, ...]:
     """Return the view options visible to one role."""
     if role in {"holder", "manager", "system_agent"}:
         return ("changes", "circle", "events", "overview", "settings", "setup")

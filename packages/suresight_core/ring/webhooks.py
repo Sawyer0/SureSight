@@ -14,6 +14,7 @@ from uuid import uuid4
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
+from suresight_core.jobs.ids import new_ulid, require_ulid
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 
 _SIGNATURE_PATTERN = re.compile(r"^sha256=([0-9a-f]{64})$")
@@ -52,6 +53,7 @@ def ingest_ring_webhook(
     request_id = _optional_text(metadata, "request_id")
     account_id = _optional_text(metadata, "account_id")
     dedupe_key = request_id or hashlib.sha256(raw_body).hexdigest()
+    job_request_id = _worker_request_id(request_id)
     event_id = uuid4()
     with connection.transaction():
         inserted = connection.execute(
@@ -74,6 +76,7 @@ def ingest_ring_webhook(
             kind="ring_webhook_followup",
             payload={"event_id": str(event_id)},
             run_at=received_at,
+            request_id=job_request_id,
             idempotency_key=f"ring-webhook:{dedupe_key}",
         )
     return True
@@ -120,6 +123,17 @@ def _optional_text(payload: Mapping[str, object] | None, field: str) -> str | No
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"Ring webhook {field} must be a non-empty string")
     return value
+
+
+def _worker_request_id(external_request_id: str | None) -> str:
+    """Keep a vendor request ID only when it already meets our ULID contract."""
+    if external_request_id is not None:
+        try:
+            return require_ulid(external_request_id)
+        except ValueError:
+            # Ring IDs remain the inbox dedupe key; worker correlation uses our ULID.
+            pass
+    return new_ulid()
 
 
 def _reject_json_constant(value: str) -> None:

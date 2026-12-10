@@ -24,7 +24,10 @@ from suresight_core.jobs.worker_jobs import enqueue_worker_job
 
 
 def create_export(
-    connection: Connection[tuple[object, ...]], confirmation: PendingConfirmation, now: datetime
+    connection: Connection[tuple[object, ...]],
+    confirmation: PendingConfirmation,
+    now: datetime,
+    request_id: str | None = None,
 ) -> list[dict[str, object]]:
     export_id = uuid4()
     row = connection.execute(
@@ -44,7 +47,7 @@ def create_export(
         idempotency_key=f"confirmation:{confirmation.id}:data_export",
         payload={"export_id": str(export_id)},
         run_at=now,
-        request_id=new_ulid(),
+        request_id=request_id if request_id is not None else new_ulid(),
     )
     return [snapshot_row("data_exports", export_id, None, row_to_mapping(row[0]))]
 
@@ -54,6 +57,7 @@ def queue_ring_unlink(
     confirmation: PendingConfirmation,
     params: Mapping[str, object],
     now: datetime,
+    request_id: str | None = None,
 ) -> list[dict[str, object]]:
     if params.get("confirm_phrase") != "DELETE MY DATA":
         raise ChangeApplicationError("VALIDATION", "The delete confirmation phrase does not match")
@@ -64,7 +68,7 @@ def queue_ring_unlink(
         idempotency_key=f"confirmation:{confirmation.id}:ring_account_unlink",
         payload={"confirmation_id": str(confirmation.id)},
         run_at=now,
-        request_id=new_ulid(),
+        request_id=request_id if request_id is not None else new_ulid(),
     )
     return []
 

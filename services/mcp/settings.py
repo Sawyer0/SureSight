@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     app_alembic_head: str = Field()
     app_origin: str = Field()
     session_signing_key: SecretStr
+    live_view_signing_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SURESIGHT_MCP_LIVE_VIEW_SIGNING_KEY", "SURESIGHT_LIVE_VIEW_SIGNING_KEY"
+        ),
+    )
     invitation_token_encryption_keys: dict[int, SecretStr] = Field(
         validation_alias=AliasChoices(
             "SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS",

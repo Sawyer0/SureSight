@@ -25,6 +25,7 @@ from suresight_core.changes.confirmations import (
     lock_pending_confirmation,
     record_confirmation_response,
 )
+from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ class ConfirmationResumeClient(Protocol):
         self,
         confirmation: PendingConfirmation,
         action: ConfirmationAction,
+        request_id: str | None = None,
     ) -> None:
         """Request a durable, authenticated agent resume."""
 
@@ -64,10 +66,15 @@ class HttpConfirmationResumeClient:
         self._url = f"{settings.agent_internal_url.rstrip('/')}/internal/resume"
         self._token = settings.agent_internal_token.get_secret_value()
 
-    def resume(self, confirmation: PendingConfirmation, action: ConfirmationAction) -> None:
+    def resume(
+        self,
+        confirmation: PendingConfirmation,
+        action: ConfirmationAction,
+        request_id: str | None = None,
+    ) -> None:
         request = UrlRequest(
             self._url,
-            data=json.dumps(_resume_payload(confirmation, action)).encode("utf-8"),
+            data=json.dumps(_resume_payload(confirmation, action, request_id)).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
                 "X-SureSight-Agent-Token": self._token,
@@ -97,6 +104,7 @@ def register_confirmation_routes(
         request: Request,
     ) -> dict[str, str]:
         user_id = trusted_user_id(request)
+        request_id = new_ulid()
         active_resume_client = resume_client
         with connect(
             settings.database_url,
@@ -117,8 +125,12 @@ def register_confirmation_routes(
                     confirmation = transition.confirmation
                     if transition.ready_to_apply:
                         verify_confirmation_actor(connection, confirmation)
-                        apply_confirmed_changes(connection, confirmation, datetime.now(UTC))
-                        enqueue_change_applied(connection, confirmation, datetime.now(UTC))
+                        apply_confirmed_changes(
+                            connection, confirmation, datetime.now(UTC), request_id=request_id
+                        )
+                        enqueue_change_applied(
+                            connection, confirmation, datetime.now(UTC), request_id=request_id
+                        )
                         confirmation = replace(confirmation, status="applied")
             except ConfirmationError as error:
                 raise _http_error(error) from error
@@ -132,7 +144,7 @@ def register_confirmation_routes(
             try:
                 if active_resume_client is None:
                     active_resume_client = HttpConfirmationResumeClient(settings)
-                active_resume_client.resume(confirmation, resume_action)
+                active_resume_client.resume(confirmation, resume_action, request_id)
             except (AgentResumeError, ValueError):
                 logger.exception(
                     "confirmation_resume_request_failed",
@@ -194,6 +206,7 @@ def enqueue_change_applied(
     connection: Connection[tuple[object, ...]],
     confirmation: PendingConfirmation,
     now: datetime,
+    request_id: str | None = None,
 ) -> None:
     enqueue_worker_job(
         connection,
@@ -205,12 +218,14 @@ def enqueue_change_applied(
         run_at=now,
         home_id=confirmation.home_id,
         idempotency_key=f"change-applied:{confirmation.id}",
+        request_id=request_id,
     )
 
 
 def _resume_payload(
     confirmation: PendingConfirmation,
     action: ConfirmationAction,
+    request_id: str | None = None,
 ) -> dict[str, object]:
     """Send only the persisted session identity snapshot to the private agent."""
     return {
@@ -225,6 +240,7 @@ def _resume_payload(
         "role": confirmation.actor_role,
         "can_look_in": confirmation.actor_can_look_in,
         "channel": confirmation.channel,
+        "request_id": request_id if request_id is not None else new_ulid(),
     }
 
 

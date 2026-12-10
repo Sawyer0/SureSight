@@ -80,9 +80,10 @@ def _worker_settings(database_url: str) -> WorkerSettings:
     """Build worker settings with synthetic private-service credentials."""
     return WorkerSettings(
         database_url=database_url,
-        app_alembic_head="016_agent_thread_registry",
+        app_alembic_head="020_camera_consent_read_access",
         agent_internal_url="http://agent.invalid",
         agent_internal_token=SecretStr("synthetic-agent-token-for-tests"),
+        weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
 
 

@@ -12,10 +12,11 @@ from fastapi.testclient import TestClient
 from psycopg import connect
 from pydantic import SecretStr
 from services.worker.admin_jobs import register_admin_job_routes
+from services.worker.camera_sweep_jobs import dispatch_nightly_sweep, terminal_camera_child
+from services.worker.checkin_schedules import reconcile_daily_check_ins
 from services.worker.runner import (
     WorkerMetrics,
     process_one_job,
-    reconcile_daily_check_ins,
     run_reconciler_once,
 )
 from services.worker.settings import Settings as WorkerSettings
@@ -23,7 +24,11 @@ from services.worker.settings import Settings as WorkerSettings
 from database_settings import DatabaseSettings
 from suresight_core.checkins.consent import record_person_at_home_consent
 from suresight_core.jobs.ids import new_ulid
-from suresight_core.jobs.worker_jobs import enqueue_worker_job
+from suresight_core.jobs.worker_jobs import (
+    claim_worker_job,
+    complete_worker_job,
+    enqueue_worker_job,
+)
 
 
 def _dsn() -> str:
@@ -83,9 +88,10 @@ def opted_in_home() -> Iterator[tuple[UUID, UUID, UUID, UUID, UUID]]:
 def _worker_settings(database_url: str) -> WorkerSettings:
     return WorkerSettings(
         database_url=database_url,
-        app_alembic_head="016_agent_thread_registry",
+        app_alembic_head="020_camera_consent_read_access",
         agent_internal_url="http://agent.invalid",
         agent_internal_token=SecretStr("synthetic-worker-agent-token"),
+        weather_user_agent="SureSight test/0.1 (test@example.invalid)",
         worker_id=f"worker-{uuid4()}",
         admin_operator_token=SecretStr("synthetic-operator-token"),
     )
@@ -133,6 +139,87 @@ def test_daily_reconciler_skips_runtime_opt_out(
             "SELECT count(*) FROM app.check_ins WHERE home_id = %s AND kind = 'daily'",
             (home_id,),
         ).fetchone() == (0,)
+
+
+def test_nightly_sweep_fanout_retry_and_terminal_fanin(
+    opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+) -> None:
+    """Parent retries do not reset children; each terminal child decrements once."""
+    home_id, *_ = opted_in_home
+    device_ids = (uuid4(), uuid4())
+    now = datetime(2026, 12, 9, 23, tzinfo=UTC)
+    worker_id = f"worker-{uuid4()}"
+    sweep_date = now.date().isoformat()
+    with connect(_dsn(), autocommit=True, prepare_threshold=None) as connection:
+        for index, device_id in enumerate(device_ids):
+            connection.execute(
+                """INSERT INTO app.devices (id, home_id, ring_device_id, short_ref, name)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (
+                    device_id,
+                    home_id,
+                    f"ring-{device_id}",
+                    f"cam-stage3-{index}-{device_id}",
+                    "Camera",
+                ),
+            )
+        parent_id = enqueue_worker_job(
+            connection,
+            kind="nightly_sweep",
+            home_id=home_id,
+            payload={
+                "sweep_date": sweep_date,
+                "deadline": (now + timedelta(minutes=20)).isoformat(),
+            },
+            run_at=now,
+            idempotency_key=f"test-sweep:{home_id}:{sweep_date}",
+        )
+        parent = claim_worker_job(connection, worker_id, now, job_id=parent_id)
+        assert parent is not None
+        first = dispatch_nightly_sweep(connection, parent, now)
+        assert first == {"status": "fanned_out", "children_inserted": 2, "cameras": 2}
+        assert complete_worker_job(connection, parent_id, worker_id, first, now)
+
+        retry = dispatch_nightly_sweep(connection, parent, now)
+        assert retry["children_inserted"] == 0
+        assert connection.execute(
+            "SELECT pending_children FROM app.worker_jobs WHERE id = %s", (parent_id,)
+        ).fetchone() == (2,)
+        child_rows = connection.execute(
+            """SELECT id FROM app.worker_jobs WHERE parent_job_id = %s
+               AND kind = 'camera_look' ORDER BY id""",
+            (parent_id,),
+        ).fetchall()
+        assert len(child_rows) == 2
+
+        first_child = claim_worker_job(connection, worker_id, now, kind="camera_look")
+        assert first_child is not None
+        assert terminal_camera_child(
+            connection,
+            first_child,
+            now,
+            terminal_status="completed",
+            result={"status": "clear"},
+            worker_id=worker_id,
+        )
+        second_child = claim_worker_job(connection, worker_id, now, kind="camera_look")
+        assert second_child is not None
+        assert terminal_camera_child(
+            connection,
+            second_child,
+            now,
+            terminal_status="dead",
+            result={"status": "dead"},
+            worker_id=worker_id,
+        )
+        assert connection.execute(
+            "SELECT pending_children FROM app.worker_jobs WHERE id = %s", (parent_id,)
+        ).fetchone() == (0,)
+        assert connection.execute(
+            """SELECT count(*) FROM app.worker_jobs
+               WHERE idempotency_key = %s""",
+            (f"sweep-aggregate:{parent_id}",),
+        ).fetchone() == (1,)
         assert connection.execute(
             """SELECT count(*) FROM app.worker_jobs WHERE home_id = %s
                AND kind = 'check_in_due'""",

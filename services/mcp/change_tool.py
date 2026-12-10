@@ -19,6 +19,7 @@ from services.mcp.change_confirmation_flow import (
     find_pending_confirmation,
     route_existing_confirmation,
 )
+from services.mcp.weather_location_proposal import prepare_weather_location
 
 from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.changes.confirmation_types import ApprovalMode
@@ -84,8 +85,22 @@ async def _propose_change(
         return ToolResult(content="NOT_ALLOWED: this session cannot propose changes", is_error=True)
 
     now = datetime.now(UTC)
-    digest = canonical_batch_hash(validated)
     database_pool = cast(ConnectionPool[Connection[tuple[object, ...]]], pool_value)
+    prepared = await asyncio.to_thread(
+        prepare_weather_location,
+        database_pool,
+        changes,
+    )
+    if isinstance(prepared, ToolResult):
+        return prepared
+    changes = prepared
+    try:
+        validated = validate_change_batch(claims.role, changes)
+    except SureSightError as error:
+        return error_result(error)
+    except (TypeError, ValueError) as error:
+        return ToolResult(content=f"VALIDATION: {error}", is_error=True)
+    digest = canonical_batch_hash(validated)
     return await asyncio.to_thread(
         _persist_change,
         database_pool,

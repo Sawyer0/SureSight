@@ -1,9 +1,16 @@
 """FastAPI application entrypoint for SureSight ingress."""
 
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import AsyncExitStack, asynccontextmanager
+
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from services.api.confirmations import ConfirmationResumeClient, register_confirmation_routes
+from services.api.live_camera_expiry import run_live_camera_expiry_loop
 from services.api.login_challenges import EmailCodeSender
+from services.api.metrics import ApiMetrics
 from services.api.settings import Settings
 from services.api.status import register_status_routes
 
@@ -20,17 +27,62 @@ def create_app(
 ) -> FastAPI:
     """Create the ingress application and validate its required settings."""
     configured = settings or Settings.load()
-    app = FastAPI(title="SureSight API")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+        async with AsyncExitStack() as clients:
+            agent_client = await clients.enter_async_context(
+                httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=None), follow_redirects=False)
+            )
+            app.state.agent_http_client = agent_client
+            ring_http_client: httpx.AsyncClient | None = None
+            if ring_settings is not None:
+                ring_proxy = (
+                    ring_settings.static_egress_proxy_url.get_secret_value()
+                    if ring_settings.static_egress_proxy_url is not None
+                    else None
+                )
+                ring_http_client = await clients.enter_async_context(
+                    httpx.AsyncClient(
+                        timeout=httpx.Timeout(30.0, read=None),
+                        follow_redirects=False,
+                        proxy=ring_proxy,
+                    )
+                )
+                app.state.ring_http_client = ring_http_client
+            stop = asyncio.Event()
+            expiry_task = (
+                asyncio.create_task(
+                    run_live_camera_expiry_loop(configured, ring_settings, ring_http_client, stop)
+                )
+                if ring_settings is not None and ring_http_client is not None
+                else None
+            )
+            try:
+                yield
+            finally:
+                stop.set()
+                if expiry_task is not None:
+                    await expiry_task
+
+    app = FastAPI(title="SureSight API", lifespan=lifespan)
+    app.state.api_metrics = ApiMetrics()
     if configured.app_origin is not None:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=[configured.app_origin],
             allow_credentials=True,
             allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-            allow_headers=["Accept", "Authorization", "Content-Type"],
+            allow_headers=[
+                "Accept",
+                "Authorization",
+                "Content-Type",
+                "X-SureSight-Live-View-Ticket",
+            ],
         )
     from services.api.routes.account import register_account_routes
     from services.api.routes.auth import register_auth_routes
+    from services.api.routes.chat import register_chat_routes
     from services.api.routes.checkins import register_checkin_routes
     from services.api.routes.sms import register_sms_routes
 
@@ -51,6 +103,7 @@ def create_app(
     register_auth_routes(app, configured, configured_email_sender, sms_sender)
     register_account_routes(app, configured, ring_settings)
     register_checkin_routes(app, configured)
+    register_chat_routes(app, configured)
     register_sms_routes(app, configured, resume_client, sms_sender)
     register_status_routes(app, configured)
     register_confirmation_routes(app, configured, resume_client)
@@ -62,9 +115,15 @@ def create_app(
     register_push_subscription_routes(app, configured)
     register_alexa_routes(app, configured)
     if ring_settings is not None:
+        from services.api.routes.live_camera import (
+            register_live_camera_start_route,
+            register_live_camera_stop_route,
+        )
         from services.api.routes.ring_oauth import register_ring_oauth_routes
         from services.api.routes.ring_webhooks import register_ring_webhook_routes
 
+        register_live_camera_start_route(app, configured, ring_settings)
+        register_live_camera_stop_route(app, configured, ring_settings)
         register_ring_oauth_routes(app, configured, ring_settings)
         register_ring_webhook_routes(app, configured, ring_settings)
     return app

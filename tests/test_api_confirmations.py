@@ -18,16 +18,22 @@ from services.api.settings import Settings
 from database_settings import DatabaseSettings
 from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.changes.contracts import ValidatedChange, canonical_batch_hash
+from suresight_core.jobs.ids import require_ulid
 
 
 class ResumeRecorder:
     """Capture resume requests without replacing the real database path."""
 
     def __init__(self) -> None:
-        self.requests: list[tuple[UUID, ConfirmationAction]] = []
+        self.requests: list[tuple[UUID, ConfirmationAction, str | None]] = []
 
-    def resume(self, confirmation: PendingConfirmation, action: ConfirmationAction) -> None:
-        self.requests.append((confirmation.id, action))
+    def resume(
+        self,
+        confirmation: PendingConfirmation,
+        action: ConfirmationAction,
+        request_id: str | None = None,
+    ) -> None:
+        self.requests.append((confirmation.id, action, request_id))
 
 
 @pytest.fixture
@@ -268,7 +274,10 @@ def test_duplicate_caller_approval_resumes_once_and_does_not_apply_inline(
 
     assert first.status_code == second.status_code == 202
     assert first.json() == second.json() == {"status": "approved"}
-    assert recorder.requests == [(confirmation_id, "accept")]
+    assert len(recorder.requests) == 1
+    assert recorder.requests[0][:2] == (confirmation_id, "accept")
+    assert isinstance(recorder.requests[0][2], str)
+    assert require_ulid(recorder.requests[0][2]) == recorder.requests[0][2]
     with connect(DatabaseSettings.load().database_url) as connection:
         assert connection.execute(
             "SELECT away_note FROM app.homes WHERE holder_user_id = %s", (user_id,)
@@ -287,7 +296,10 @@ def test_declined_caller_confirmation_never_changes_target_state(
 
     assert response.status_code == 202
     assert response.json() == {"status": "declined"}
-    assert recorder.requests == [(confirmation_id, "decline")]
+    assert len(recorder.requests) == 1
+    assert recorder.requests[0][:2] == (confirmation_id, "decline")
+    assert isinstance(recorder.requests[0][2], str)
+    assert require_ulid(recorder.requests[0][2]) == recorder.requests[0][2]
     with connect(DatabaseSettings.load().database_url) as connection:
         assert connection.execute(
             "SELECT away_note FROM app.homes WHERE holder_user_id = %s", (user_id,)

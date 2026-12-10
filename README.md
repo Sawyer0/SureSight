@@ -54,6 +54,11 @@ acceptance, and tests name the requirement they enforce.
 Run the local checks from the repository root, then the web checks from
 `apps/web/`:
 
+Before starting the Compose stack, run
+`uv run python scripts/ensure_live_view_signing_key.py`. The script creates
+`.env` from `.env.example` when needed and generates a local live-view signing
+key without printing it. It preserves any signing key already configured.
+
 ```bash
 # Python core & services (uv, Python >= 3.12)
 uv sync --extra dev

@@ -117,14 +117,22 @@ def find_pending_confirmation(
     ).fetchone()
     if row is None:
         return None
-    confirmation_id, status, approver_values = row
+    (
+        confirmation_id,
+        status,
+        approver_values,
+        elicitation_id,
+        expires_at,
+        home_id,
+        member_id,
+        thread_id,
+    ) = row
     if not isinstance(confirmation_id, UUID) or not isinstance(status, str):
         raise RuntimeError("Postgres returned an invalid confirmation record")
     if not isinstance(approver_values, list) or not all(
         isinstance(value, UUID) for value in cast(list[object], approver_values)
     ):
         raise RuntimeError("Postgres returned invalid required approver identifiers")
-    elicitation_id, expires_at, home_id, member_id, thread_id = row[3:]
     if not isinstance(elicitation_id, str) or not isinstance(expires_at, datetime):
         raise RuntimeError("Postgres returned invalid pending confirmation metadata")
     if not isinstance(home_id, UUID) or not isinstance(member_id, UUID):

@@ -49,6 +49,7 @@ class SessionClaims(BaseModel):
     channel: SessionChannel
     thread_id: str | None = Field(default=None, min_length=1, max_length=254)
     confirmation_id: UUID | None = None
+    request_id: str | None = Field(default=None, min_length=26, max_length=26)
 
     def validate_time_bounds(self, now: int) -> None:
         """Require a positive lifetime no longer than two minutes and bounded skew."""
@@ -67,6 +68,11 @@ class SessionClaims(BaseModel):
             require_ulid(self.jti)
         except ValueError as error:
             raise SessionTokenError("Session token jti must be a ULID") from error
+        if self.request_id is not None:
+            try:
+                require_ulid(self.request_id)
+            except ValueError as error:
+                raise SessionTokenError("Session request_id must be a ULID") from error
 
 
 class SessionTokenError(SureSightError):

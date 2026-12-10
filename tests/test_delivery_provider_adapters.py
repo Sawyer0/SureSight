@@ -296,8 +296,9 @@ def test_aws_sms_sigv4_signs_expected_endpoint_without_exposing_secret() -> None
     headers = transport.calls[0][1]
     assert headers["host"] == "sms-voice.us-east-1.amazonaws.com"
     assert headers["x-amz-target"] == "PinpointSMSVoiceV2.SendTextMessage"
+    signed_date = headers["x-amz-date"][:8]
     assert (
-        "Credential=access-test/20261209/us-east-1/sms-voice/aws4_request"
+        f"Credential=access-test/{signed_date}/us-east-1/sms-voice/aws4_request"
         in headers["authorization"]
     )
     assert "secret-test" not in headers["authorization"]

@@ -3,35 +3,35 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from urllib.parse import quote
 from uuid import UUID
 
 from psycopg import connect
+from psycopg.types.json import Jsonb
 
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.jobs.worker_jobs import (
     claim_worker_job,
-    complete_worker_job,
     fail_worker_job,
 )
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.device_discovery import RingStatusResponse
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import RingLinkBrokenError
-from suresight_core.ring.tokens import get_ring_token as retrieve_ring_access
 from suresight_core.ring.webhook_events import (
     RingWebhookEvent,
     load_ring_webhook_event,
-    mark_ring_webhook_event_processed,
     ring_webhook_event_id,
     ring_webhook_event_source,
 )
+from suresight_core.ring.webhook_followup_storage import complete_webhook_job, provide_ring_auth
 from suresight_core.ring.webhook_unlink import unlink_ring_account
 
 logger = logging.getLogger(__name__)
 _DEVICE_STATUS_EVENTS = frozenset({"device_online", "device_offline"})
+_MOTION_EVENTS = frozenset({"motion_detected"})
 
 
 def process_one_ring_webhook_followup(
@@ -39,6 +39,8 @@ def process_one_ring_webhook_followup(
     ring_settings: RingSettings,
     worker_id: str,
     now: datetime,
+    observe_webhook_age: Callable[[float], None] | None = None,
+    observe_refresh_failure: Callable[[], None] | None = None,
 ) -> bool:
     """Claim and process one Ring webhook job with lease fencing."""
     with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
@@ -47,12 +49,21 @@ def process_one_ring_webhook_followup(
         return False
     try:
         event_id = ring_webhook_event_id(job.payload)
-        result = _dispatch(database_url, ring_settings, worker_id, job, event_id, now)
+        result = _dispatch(
+            database_url,
+            ring_settings,
+            worker_id,
+            job,
+            event_id,
+            now,
+            observe_webhook_age,
+            observe_refresh_failure,
+        )
         if result is not None:
-            _complete_job(database_url, job, worker_id, result, now, event_id)
+            complete_webhook_job(database_url, job, worker_id, result, now, event_id)
     except RingLinkBrokenError:
         event_id = ring_webhook_event_id(job.payload)
-        _complete_job(database_url, job, worker_id, {"link_broken": True}, now, event_id)
+        complete_webhook_job(database_url, job, worker_id, {"link_broken": True}, now, event_id)
     except Exception:
         logger.exception(
             "worker_ring_webhook_followup_failed",
@@ -70,9 +81,16 @@ def _dispatch(
     job: WorkerJob,
     event_id: UUID,
     now: datetime,
+    observe_webhook_age: Callable[[float], None] | None,
+    observe_refresh_failure: Callable[[], None] | None,
 ) -> Mapping[str, object] | None:
     with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
         event = load_ring_webhook_event(connection, event_id)
+    if observe_webhook_age is not None:
+        age_seconds = (now - event.received_at).total_seconds()
+        if age_seconds < 0:
+            raise ValueError("Ring webhook received_at cannot be later than processing time")
+        observe_webhook_age(age_seconds)
     if event.event_type == "app_integration_removed":
         with (
             connect(database_url, autocommit=True, prepare_threshold=None) as connection,
@@ -80,9 +98,70 @@ def _dispatch(
         ):
             unlink_ring_account(connection, worker_id, job, event, now)
         return None
+    if event.event_type in _MOTION_EVENTS:
+        return _enqueue_motion_watch_looks(database_url, job, event, event_id, now)
     if event.event_type in _DEVICE_STATUS_EVENTS:
-        return _refresh_device_status(database_url, ring_settings, job, event, now)
+        return _refresh_device_status(
+            database_url, ring_settings, job, event, now, observe_refresh_failure
+        )
     return {"ignored": True, "event_type": event.event_type}
+
+
+def _enqueue_motion_watch_looks(
+    database_url: str,
+    job: WorkerJob,
+    event: RingWebhookEvent,
+    event_id: UUID,
+    now: datetime,
+) -> Mapping[str, object]:
+    """Enqueue one early look for every active watch on a motion source camera."""
+    if event.ring_account_id is None:
+        return {"ignored": True, "reason": "ring_account_missing"}
+    source = ring_webhook_event_source(event.payload)
+    with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
+        home_row = connection.execute(
+            """SELECT home_id FROM app.ring_links
+               WHERE ring_account_id = %s AND status = 'active' ORDER BY id LIMIT 1""",
+            (event.ring_account_id,),
+        ).fetchone()
+        if home_row is None or not isinstance(home_row[0], UUID):
+            return {"ignored": True, "reason": "active_link_not_found"}
+        home_id = home_row[0]
+        watches = connection.execute(
+            """SELECT watch.id, watch.device_id
+               FROM app.watches AS watch
+               JOIN app.devices AS device ON device.id = watch.device_id
+               WHERE watch.home_id = %s AND device.ring_device_id = %s
+                 AND watch.status = 'active' AND watch.expires_at > %s
+               ORDER BY watch.id""",
+            (home_id, source, now),
+        ).fetchall()
+        inserted = 0
+        for watch_id, device_id in watches:
+            if not isinstance(watch_id, UUID) or not isinstance(device_id, UUID):
+                raise RuntimeError("Postgres returned invalid motion watch identifiers")
+            cursor = connection.execute(
+                """INSERT INTO app.worker_jobs
+                     (kind, home_id, payload, run_at, idempotency_key, request_id)
+                   VALUES ('watch', %s, %s, %s, %s, %s)
+                   ON CONFLICT (idempotency_key) DO NOTHING""",
+                (
+                    home_id,
+                    Jsonb(
+                        {
+                            "watch_id": str(watch_id),
+                            "device_id": str(device_id),
+                            "trigger": "motion",
+                            "event_id": str(event_id),
+                        }
+                    ),
+                    now,
+                    f"motion:{event_id}:{watch_id}",
+                    job.request_id,
+                ),
+            )
+            inserted += cursor.rowcount
+        return {"motion_watch_jobs": inserted}
 
 
 def _refresh_device_status(
@@ -91,6 +170,7 @@ def _refresh_device_status(
     job: WorkerJob,
     event: RingWebhookEvent,
     now: datetime,
+    observe_refresh_failure: Callable[[], None] | None,
 ) -> Mapping[str, object]:
     if event.ring_account_id is None:
         raise ValueError("Ring device event is missing its account ID")
@@ -112,8 +192,12 @@ def _refresh_device_status(
     client = RingClient(
         ring_settings,
         link_id,
-        lambda requested_id: _provide_ring_auth(
-            database_url, ring_settings, requested_id, job.request_id
+        lambda requested_id: provide_ring_auth(
+            database_url,
+            ring_settings,
+            requested_id,
+            job.request_id,
+            observe_refresh_failure,
         ),
     )
     response = client.request_json("GET", f"/v1/devices/{quote(source, safe='')}/status")
@@ -138,30 +222,3 @@ def _refresh_device_status(
             (online, online, now, now, home_id, source),
         )
     return {"device_updated": updated.rowcount == 1, "online": online}
-
-
-def _complete_job(
-    database_url: str,
-    job: WorkerJob,
-    worker_id: str,
-    result: Mapping[str, object],
-    now: datetime,
-    event_id: UUID,
-) -> None:
-    with (
-        connect(database_url, autocommit=True, prepare_threshold=None) as connection,
-        connection.transaction(),
-    ):
-        if not complete_worker_job(connection, job.id, worker_id, result, now):
-            raise RuntimeError("Ring webhook follow-up job lease was lost")
-        mark_ring_webhook_event_processed(connection, event_id, now)
-
-
-def _provide_ring_auth(
-    database_url: str,
-    ring_settings: RingSettings,
-    link_id: UUID,
-    request_id: str,
-) -> str:
-    with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
-        return retrieve_ring_access(connection, link_id, ring_settings, request_id)

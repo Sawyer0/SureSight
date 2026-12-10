@@ -21,6 +21,11 @@ RESTORABLE_FIELDS: dict[str, set[str]] = {
         "storm_check_enabled",
         "storm_check_notify_member_ids",
         "zip_code",
+        "weather_latitude",
+        "weather_longitude",
+        "weather_location_source",
+        "weather_location_geoid",
+        "weather_location_county_geoid",
     },
     "members": {
         "gets",

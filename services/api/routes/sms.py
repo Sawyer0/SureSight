@@ -91,7 +91,7 @@ def register_sms_routes(
             try:
                 if active_resume_client is None:
                     active_resume_client = HttpConfirmationResumeClient(settings)
-                active_resume_client.resume(resume[0], resume[1])
+                active_resume_client.resume(resume[0], resume[1], request_id)
             except (AgentResumeError, ValueError):
                 logger.exception("sms_confirmation_resume_failed")
                 raise HTTPException(
@@ -165,8 +165,8 @@ def _apply_sms_reply(
         result = "queued"
         if transition.ready_to_apply:
             verify_confirmation_actor(conn, confirmation)
-            apply_confirmed_changes(conn, confirmation, now)
-            enqueue_change_applied(conn, confirmation, now)
+            apply_confirmed_changes(conn, confirmation, now, request_id=request_id)
+            enqueue_change_applied(conn, confirmation, now, request_id=request_id)
             result = "applied"
         elif confirmation.approval_mode == "caller_only" and transition.changed:
             resume = (confirmation, action)

@@ -640,7 +640,13 @@ def test_member_and_home_change_types_update_their_owned_rows(
                     ),
                     ValidatedChange(
                         "set_storm_check",
-                        {"enabled": True, "zip": "02139", "notify": [str(manager_id)]},
+                        {
+                            "enabled": True,
+                            "zip": "02139",
+                            "notify": [str(manager_id)],
+                            "location_source": "zcta",
+                            "location_geoid": "02139",
+                        },
                     ),
                     ValidatedChange("remove_member", {"member_id": "m-3"}),
                 ),
@@ -685,6 +691,14 @@ def test_member_and_home_change_types_update_their_owned_rows(
                 "FROM app.homes WHERE id = %s",
                 (home_id,),
             ).fetchone() == (True, False, True, "Travel", True, True, "02139")
+            location = connection.execute(
+                "SELECT weather_location_source, weather_location_geoid, weather_latitude, "
+                "weather_longitude FROM app.homes WHERE id = %s",
+                (home_id,),
+            ).fetchone()
+            assert location is not None
+            assert location[0:2] == ("zcta", "02139")
+            assert isinstance(location[2], float) and isinstance(location[3], float)
             assert connection.execute(
                 "SELECT checks_enabled FROM app.devices WHERE id = %s", (device_id,)
             ).fetchone() == (False,)
@@ -718,7 +732,20 @@ def test_export_and_delete_all_data_are_not_reversible(
                     changes=(change,),
                     now=now,
                 )
-                applied = apply_confirmed_changes(connection, confirmation, now)
+                request_id = new_ulid()
+                applied = apply_confirmed_changes(
+                    connection, confirmation, now, request_id=request_id
+                )
+                job_kind = "data_export" if change.kind == "export_data" else "ring_account_unlink"
+                job_request = connection.execute(
+                    "SELECT request_id FROM app.worker_jobs WHERE home_id = %s "
+                    "AND idempotency_key = %s",
+                    (
+                        home_id,
+                        f"confirmation:{confirmation.id}:{job_kind}",
+                    ),
+                ).fetchone()
+                assert job_request == (request_id,)
                 undo_confirmation = _approved_confirmation(
                     connection,
                     home_id=home_id,

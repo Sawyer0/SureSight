@@ -51,4 +51,5 @@ def apply_approved_change_batch(
             confirmation,
             now,
             invitation_keyring=invitation_keyring,
+            request_id=claims.request_id,
         )

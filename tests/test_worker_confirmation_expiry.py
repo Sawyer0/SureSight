@@ -37,6 +37,7 @@ async def test_expiry_loop_passes_injected_clock_to_sweep() -> None:
         app_alembic_head="005_confirmation_notice",
         agent_internal_url="http://agent:8080",
         agent_internal_token=SecretStr("0123456789abcdef0123456789abcdef"),
+        weather_user_agent="SureSight test/0.1 (test@example.invalid)",
         confirmation_expiry_interval_seconds=60,
     )
     stop = asyncio.Event()
@@ -69,6 +70,7 @@ def test_postgres_expiry_sweep_uses_injected_instant_and_queues_terminal_jobs() 
         app_alembic_head="005_confirmation_notice",
         agent_internal_url="http://agent:8080",
         agent_internal_token=SecretStr("test-agent-token-that-is-not-a-secret"),
+        weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
     with connect(database_url) as connection:
         connection.execute("INSERT INTO app.users (id) VALUES (%s)", (user_id,))
