@@ -6,9 +6,9 @@ import hmac
 from datetime import datetime, timedelta
 
 from fastapi import FastAPI, Header, HTTPException
-from psycopg import connect
 from services.worker.runner import Clock, SystemClock
 from services.worker.settings import Settings
+from services.worker.supervision import connect_worker_database
 
 
 def register_admin_job_routes(
@@ -43,7 +43,7 @@ def register_admin_job_routes(
 def _requeue_job(settings: Settings, job_id: int, now: datetime) -> None:
     operator_id = "configured_operator"
     with (
-        connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection,
+        connect_worker_database(settings.database_url) as connection,
         connection.transaction(),
     ):
         connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (operator_id,))

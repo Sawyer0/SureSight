@@ -11,11 +11,12 @@ from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from psycopg import connect
 from services.worker.settings import Settings
+from services.worker.supervision import LoopHealth, connect_worker_database
 
 from suresight_core.changes.confirmation_expiry import expire_pending_confirmations
 from suresight_core.changes.confirmation_types import PendingConfirmation
+from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.oauth import delete_expired_unclaimed_ring_tokens
 
 logger = logging.getLogger(__name__)
@@ -70,9 +71,13 @@ def _resume_expired_confirmation(settings: Settings, confirmation: PendingConfir
     try:
         with urlopen(request, timeout=5.0) as response:
             if response.status < 200 or response.status >= 300:
-                raise RuntimeError("Agent rejected an expired confirmation resume")
+                raise SureSightError(
+                    "AGENT_RESUME_FAILED", "Agent rejected an expired confirmation resume"
+                )
     except (HTTPError, URLError, TimeoutError) as error:
-        raise RuntimeError("Agent resume request failed for an expired confirmation") from error
+        raise SureSightError(
+            "AGENT_RESUME_FAILED", "Agent resume request failed for an expired confirmation"
+        ) from error
 
 
 def sweep_expired_confirmations(
@@ -82,11 +87,7 @@ def sweep_expired_confirmations(
     resume: ResumeRequest = _resume_expired_confirmation,
 ) -> int:
     """Expire a bounded batch of confirmations in the application database."""
-    with connect(
-        settings.database_url,
-        autocommit=True,
-        prepare_threshold=None,
-    ) as connection:
+    with connect_worker_database(settings.database_url) as connection:
         expired = expire_pending_confirmations(
             connection,
             now,
@@ -104,7 +105,7 @@ def sweep_expired_confirmations(
     for confirmation in expired:
         try:
             resume(settings, confirmation)
-        except (RuntimeError, ValueError):
+        except (SureSightError, ValueError):
             logger.exception(
                 "worker_confirmation_resume_request_failed",
                 extra={"confirmation_id": str(confirmation.id)},
@@ -118,12 +119,18 @@ async def run_confirmation_expiry_loop(
     clock: Clock | None = None,
     sweep: ExpirySweep = sweep_expired_confirmations,
     stop: asyncio.Event,
+    health: LoopHealth | None = None,
 ) -> None:
     """Poll pending approvals and persist expiry transitions until shutdown."""
     current_clock = clock or SystemClock()
     while not stop.is_set():
+        if health is not None:
+            health.heartbeat()
+        retry_delay = settings.confirmation_expiry_interval_seconds
         try:
             expired_count = await asyncio.to_thread(sweep, settings, current_clock.now())
+            if health is not None:
+                health.succeeded()
             if expired_count:
                 logger.info(
                     "worker_confirmation_expiry_sweep_completed",
@@ -132,15 +139,16 @@ async def run_confirmation_expiry_loop(
                         "count": expired_count,
                     },
                 )
+        except RuntimeError:
+            raise
         except Exception:
             logger.exception(
                 "worker_confirmation_expiry_sweep_failed",
                 extra={"event": "worker_confirmation_expiry_sweep_failed"},
             )
+            if health is not None:
+                retry_delay = health.failed()
         try:
-            await asyncio.wait_for(
-                stop.wait(),
-                timeout=settings.confirmation_expiry_interval_seconds,
-            )
+            await asyncio.wait_for(stop.wait(), timeout=retry_delay)
         except TimeoutError:
             continue

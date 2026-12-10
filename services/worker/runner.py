@@ -8,13 +8,13 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Protocol
 
-from psycopg import connect
 from psycopg.types.json import Jsonb
 from services.worker.camera_contracts import CameraLookExecutor
 from services.worker.camera_sweep_jobs import terminal_camera_child
 from services.worker.job_dispatch import process_job
 from services.worker.reconciler import run_reconciler_once
 from services.worker.settings import Settings
+from services.worker.supervision import LoopHealth, connect_worker_database
 from services.worker.worker_metrics import WorkerMetrics
 from services.worker.worker_time import require_utc
 
@@ -66,7 +66,7 @@ def process_one_job(
 ) -> bool:
     """Claim and process at most one supported job with lease fencing."""
     require_utc(now)
-    with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
+    with connect_worker_database(settings.database_url) as connection:
         for kind in _JOB_KINDS:
             job = claim_worker_job(connection, settings.worker_id, now, kind=kind)
             if job is None:
@@ -144,12 +144,16 @@ async def run_job_loop(
     providers: Mapping[Channel, NotificationProvider] | None = None,
     metrics: WorkerMetrics | None = None,
     camera_executor: CameraLookExecutor | None = None,
+    health: LoopHealth | None = None,
 ) -> None:
     """Run supported durable jobs until a graceful stop signal arrives."""
     current_clock = clock or SystemClock()
     metric_sink = metrics or WorkerMetrics()
     provider_map = providers or configured_providers(DeliveryProviderSettings.load())
     while not stop.is_set():
+        if health is not None:
+            health.heartbeat()
+        retry_delay = settings.job_poll_interval_seconds
         try:
             processed = await asyncio.to_thread(
                 process_one_job,
@@ -159,17 +163,22 @@ async def run_job_loop(
                 metric_sink,
                 camera_executor,
             )
+            if health is not None:
+                health.succeeded()
             if not processed:
                 await asyncio.wait_for(stop.wait(), timeout=settings.job_poll_interval_seconds)
         except TimeoutError:
             continue
+        except RuntimeError:
+            raise
         except Exception:
             logger.exception(
                 "worker_job_loop_iteration_failed",
                 extra={"event": "worker_job_loop_iteration_failed"},
             )
+            retry_delay = settings.job_poll_interval_seconds if health is None else health.failed()
             try:
-                await asyncio.wait_for(stop.wait(), timeout=settings.job_poll_interval_seconds)
+                await asyncio.wait_for(stop.wait(), timeout=retry_delay)
             except TimeoutError:
                 continue
 
@@ -181,24 +190,32 @@ async def run_reconciler_loop(
     stop: asyncio.Event,
     providers: Mapping[Channel, NotificationProvider] | None = None,
     metrics: WorkerMetrics | None = None,
+    health: LoopHealth | None = None,
 ) -> None:
     """Reconcile immediately on startup and then at the configured 60-second cadence."""
     current_clock = clock or SystemClock()
     metric_sink = metrics or WorkerMetrics()
     provider_map = providers or configured_providers(DeliveryProviderSettings.load())
     while not stop.is_set():
+        if health is not None:
+            health.heartbeat()
+        retry_delay = settings.schedule_reconcile_interval_seconds
         try:
             await asyncio.to_thread(
                 run_reconciler_once, settings, current_clock.now(), provider_map, metric_sink
             )
+            if health is not None:
+                health.succeeded()
+        except RuntimeError:
+            raise
         except Exception:
             logger.exception(
                 "worker_reconciler_iteration_failed",
                 extra={"event": "worker_reconciler_iteration_failed"},
             )
+            if health is not None:
+                retry_delay = health.failed()
         try:
-            await asyncio.wait_for(
-                stop.wait(), timeout=settings.schedule_reconcile_interval_seconds
-            )
+            await asyncio.wait_for(stop.wait(), timeout=retry_delay)
         except TimeoutError:
             continue

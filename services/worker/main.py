@@ -1,6 +1,7 @@
 """Private HTTP health listener entrypoint for the worker."""
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -16,9 +17,12 @@ from services.worker.ring_webhook_followups import run_ring_webhook_followup_loo
 from services.worker.runner import WorkerMetrics, run_job_loop, run_reconciler_loop
 from services.worker.settings import Settings
 from services.worker.status import register_status_routes
+from services.worker.supervision import LoopHealth
 
 from suresight_core.ring.settings import RingSettings
 from suresight_core.vision.settings import VisionSettings
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -40,6 +44,18 @@ def create_app(
             vision_settings or VisionSettings.load(),
             metrics,
         )
+    loop_health = {
+        "confirmation_expiry": LoopHealth(configured.confirmation_expiry_interval_seconds),
+        "job_loop": LoopHealth(configured.job_poll_interval_seconds),
+        "reconciler_loop": LoopHealth(configured.schedule_reconcile_interval_seconds),
+    }
+    if ring_settings is not None:
+        loop_health["ring_webhook_followups"] = LoopHealth(
+            configured.ring_webhook_poll_interval_seconds
+        )
+        loop_health["ring_integration_completions"] = LoopHealth(
+            configured.ring_webhook_poll_interval_seconds
+        )
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncGenerator[None, None]:
@@ -60,7 +76,12 @@ def create_app(
             stop = asyncio.Event()
             metrics = _application.state.worker_metrics
             expiry_task = asyncio.create_task(
-                run_confirmation_expiry_loop(configured, clock=clock, stop=stop)
+                run_confirmation_expiry_loop(
+                    configured,
+                    clock=clock,
+                    stop=stop,
+                    health=loop_health["confirmation_expiry"],
+                )
             )
             job_task = asyncio.create_task(
                 run_job_loop(
@@ -69,15 +90,26 @@ def create_app(
                     stop=stop,
                     metrics=metrics,
                     camera_executor=selected_camera_executor,
+                    health=loop_health["job_loop"],
                 )
             )
             reconciler_task = asyncio.create_task(
-                run_reconciler_loop(configured, clock=clock, stop=stop, metrics=metrics)
+                run_reconciler_loop(
+                    configured,
+                    clock=clock,
+                    stop=stop,
+                    metrics=metrics,
+                    health=loop_health["reconciler_loop"],
+                )
             )
             ring_task = (
                 asyncio.create_task(
                     run_ring_webhook_followup_loop(
-                        configured, ring_settings, stop=stop, metrics=metrics
+                        configured,
+                        ring_settings,
+                        stop=stop,
+                        metrics=metrics,
+                        health=loop_health["ring_webhook_followups"],
                     )
                 )
                 if ring_settings is not None
@@ -86,26 +118,70 @@ def create_app(
             ring_completion_task = (
                 asyncio.create_task(
                     run_ring_integration_completion_loop(
-                        configured, ring_settings, stop=stop, metrics=metrics
+                        configured,
+                        ring_settings,
+                        stop=stop,
+                        metrics=metrics,
+                        health=loop_health["ring_integration_completions"],
                     )
                 )
                 if ring_settings is not None
                 else None
             )
+            task_health = {
+                expiry_task: "confirmation_expiry",
+                job_task: "job_loop",
+                reconciler_task: "reconciler_loop",
+            }
+            if ring_task is not None:
+                task_health[ring_task] = "ring_webhook_followups"
+            if ring_completion_task is not None:
+                task_health[ring_completion_task] = "ring_integration_completions"
+            for task, loop_name in task_health.items():
+                task.add_done_callback(
+                    lambda completed, name=loop_name: _loop_finished(
+                        completed, name, loop_health, _application
+                    )
+                )
             try:
                 yield
             finally:
                 stop.set()
-                await asyncio.gather(expiry_task, job_task, reconciler_task)
-                if ring_task is not None:
-                    await ring_task
-                if ring_completion_task is not None:
-                    await ring_completion_task
+                await asyncio.gather(*task_health, return_exceptions=True)
 
     app = FastAPI(title="SureSight Worker", lifespan=lifespan)
-    register_status_routes(app, configured)
+    app.state.worker_loop_health = loop_health
+    app.state.worker_fatal_loop = None
+    register_status_routes(app, configured, loop_health)
     app.state.worker_metrics = metrics
     from services.worker.admin_jobs import register_admin_job_routes
 
     register_admin_job_routes(app, configured, clock=clock)
     return app
+
+
+def _loop_finished(
+    task: asyncio.Task[None],
+    loop_name: str,
+    loop_health: dict[str, LoopHealth],
+    app: FastAPI,
+) -> None:
+    """Record unexpected task completion and surface fatal failures for shutdown."""
+    health = loop_health[loop_name]
+    health.finished()
+    if task.cancelled():
+        return
+    error = task.exception()
+    if error is not None:
+        app.state.worker_fatal_loop = loop_name
+        server = getattr(app.state, "uvicorn_server", None)
+        if server is not None:
+            server.should_exit = True
+        logger.critical(
+            "worker_loop_fatal",
+            extra={
+                "event": "worker_loop_fatal",
+                "loop_name": loop_name,
+                "exception_type": type(error).__name__,
+            },
+        )

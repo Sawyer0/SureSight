@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from services.worker.settings import Settings
+from services.worker.supervision import LoopHealth
 from services.worker.worker_metrics import WorkerMetrics
 
 from suresight_core.ring.settings import RingSettings
@@ -25,10 +26,14 @@ async def run_ring_webhook_followup_loop(
     stop: asyncio.Event,
     clock: Callable[[], datetime] | None = None,
     metrics: WorkerMetrics | None = None,
+    health: LoopHealth | None = None,
 ) -> None:
     """Poll leased Ring webhook jobs until worker shutdown."""
     while not stop.is_set():
+        if health is not None:
+            health.heartbeat()
         now = datetime.now(UTC) if clock is None else clock()
+        retry_delay = settings.ring_webhook_poll_interval_seconds
         try:
             processed = await asyncio.to_thread(
                 process_one_ring_webhook_followup,
@@ -38,12 +43,18 @@ async def run_ring_webhook_followup_loop(
                 now,
                 metrics,
             )
+            if health is not None:
+                health.succeeded()
             if processed:
                 continue
+        except RuntimeError:
+            raise
         except Exception:
             logger.exception("worker_ring_webhook_poll_failed")
+            if health is not None:
+                retry_delay = health.failed()
         try:
-            await asyncio.wait_for(stop.wait(), timeout=settings.ring_webhook_poll_interval_seconds)
+            await asyncio.wait_for(stop.wait(), timeout=retry_delay)
         except TimeoutError:
             continue
 
