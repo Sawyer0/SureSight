@@ -18,11 +18,11 @@ from services.mcp.database import ToolDatabasePools
 
 from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.domain.errors import SureSightError
-from suresight_core.vision.capture import (
+from suresight_core.vision.capture import capture_frames
+from suresight_core.vision.capture_contracts import (
     CapturePower,
     CaptureRequest,
     FrameSource,
-    capture_frames,
 )
 
 

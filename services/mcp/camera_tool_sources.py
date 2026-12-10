@@ -14,7 +14,8 @@ from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import get_ring_token
-from suresight_core.vision.capture import FrameSource, RingMediaSource
+from suresight_core.vision.capture_contracts import FrameSource
+from suresight_core.vision.ring_media import RingMediaSource
 
 
 class UnverifiedLiveSession:

@@ -9,12 +9,13 @@ import pytest
 from numpy.typing import NDArray
 
 from suresight_core.domain.errors import SureSightError
-from suresight_core.vision.capture import (
+from suresight_core.vision.capture import capture_frames
+from suresight_core.vision.capture_contracts import (
     CapturedFrames,
     CapturePower,
     CaptureRequest,
-    capture_frames,
 )
+from suresight_core.vision.ffmpeg_capture import split_jpeg_stream
 from suresight_core.vision.lens_check import LensOutcome, check_frame
 
 
@@ -59,6 +60,14 @@ def _request() -> CaptureRequest:
         power=CapturePower.BATTERY,
         stream_protocol="rtsps",
     )
+
+
+def test_split_jpeg_stream_returns_only_complete_frames() -> None:
+    frames = split_jpeg_stream(
+        b"prefix\xff\xd8first\xff\xd9middle\xff\xd8second\xff\xd9tail\xff\xd8partial"
+    )
+
+    assert frames == (b"\xff\xd8first\xff\xd9", b"\xff\xd8second\xff\xd9")
 
 
 @pytest.mark.asyncio

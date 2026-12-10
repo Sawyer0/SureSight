@@ -22,16 +22,16 @@ from suresight_core.ring.client import RingClient
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import get_ring_token
 from suresight_core.vision.bedrock_vision import BedrockVision
-from suresight_core.vision.capture import (
+from suresight_core.vision.capture import capture_frames
+from suresight_core.vision.capture_contracts import (
     WIRED_CAPTURE_TIMEOUT_SECONDS,
     CapturedFrames,
     CapturePower,
     CaptureRequest,
     FrameSource,
-    RingMediaSource,
-    capture_frames,
 )
 from suresight_core.vision.lens_check import LensOutcome, LensResult, check_frame
+from suresight_core.vision.ring_media import RingMediaSource
 from suresight_core.vision.settings import VisionSettings
 
 logger = logging.getLogger(__name__)
