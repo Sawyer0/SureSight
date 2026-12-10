@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const ApiErrorSchema = z.object({ detail: z.unknown().optional() });
 const ConfirmationSchema = z.object({
-  id: z.string().uuid(), status: z.enum(["pending", "approved", "declined", "expired", "applied"]),
+  id: z.string().uuid(), status: z.enum(["pending", "approved", "declined", "expired", "applied", "superseded"]),
   summary: z.string().min(1), requestedBy: z.string().min(1),
   expiresAt: z.string().datetime({ offset: true }), timezone: z.string().min(1),
 });

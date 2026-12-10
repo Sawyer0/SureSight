@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hmac
 import logging
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from datetime import UTC, datetime
 from typing import cast
@@ -15,14 +15,19 @@ from langchain.mcp import MCPAdapter
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import Runnable
-from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import TypeAdapter
 from services.agent.cards import AgentCard, AgentCardOutput
-from services.agent.chat_events import assistant_text_part, is_progress_event, sse
+from services.agent.chat_events import (
+    assistant_text_part,
+    confirmation_url_part,
+    is_progress_event,
+    sse,
+)
 from services.agent.chat_protocol import ChatTurnRequest
 from services.agent.chat_resume import resume_superseded
 from services.agent.graph import create_agent_graph, create_chat_model
+from services.agent.mcp_tools import verified_mcp_tools
 from services.agent.metrics import AgentMetrics
 from services.agent.resume import session_channel
 from services.agent.safety import enforce_card_safety
@@ -87,11 +92,12 @@ async def stream_turn(
     try:
         async with MCPAdapter(transport) as adapter:
             discovered_tools = await adapter.list_tools(cache_mode="bypass")
-            tools = _verified_tools(discovered_tools)
+            tools = verified_mcp_tools(discovered_tools)
             model = create_chat_model(settings)
             graph = create_agent_graph(settings, tools, checkpointer, model=model, metrics=metrics)
             answer_parts: list[str] = []
             answer_message_id: str | None = None
+            confirmation_required = False
             with agent_trace_context(settings, request.request_id):
                 async with aclosing(
                     graph.astream(
@@ -105,6 +111,10 @@ async def stream_turn(
                     )
                 ) as event_stream:
                     async for event in event_stream:
+                        confirmation = confirmation_url_part(event)
+                        if confirmation is not None:
+                            confirmation_required = True
+                            yield sse("confirmation", confirmation)
                         message_id, text_part = assistant_text_part(event)
                         if message_id is not None and message_id != answer_message_id:
                             answer_parts.clear()
@@ -114,6 +124,9 @@ async def stream_turn(
                         if is_progress_event(event):
                             yield sse("progress", {"status": "working"})
                 answer = "".join(answer_parts).strip()
+                if confirmation_required:
+                    yield sse("done", {"request_id": request.request_id})
+                    return
                 if not answer:
                     raise RuntimeError("Agent graph completed without assistant text")
                 structured_card = await _format_card(model, answer)
@@ -156,13 +169,3 @@ async def _format_card(model: BaseChatModel, answer: str) -> AgentCardOutput:
     if isinstance(result, AgentCardOutput):
         return result
     return AgentCardOutput.model_validate(result)
-
-
-def _verified_tools(value: object) -> Sequence[BaseTool]:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        raise RuntimeError("MCPAdapter returned an invalid tool list")
-    items = cast(Sequence[object], value)
-    if any(not isinstance(item, BaseTool) for item in items):
-        raise RuntimeError("MCPAdapter returned an invalid tool definition")
-    # FastMCP's dynamic tool result is validated above before narrowing for LangChain.
-    return cast(Sequence[BaseTool], value)

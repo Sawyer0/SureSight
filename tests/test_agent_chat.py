@@ -13,6 +13,7 @@ from langchain_aws import ChatBedrockConverse
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessageChunk
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Interrupt
 from services.agent.cards import AgentCardOutput
 from services.agent.chat import ChatTurnRequest, stream_turn
 from services.agent.metrics import AgentMetrics
@@ -131,6 +132,78 @@ async def test_closing_turn_stream_closes_mcp_adapter(monkeypatch: pytest.Monkey
 
     assert adapter.closed
     assert graph.stream_was_closed
+
+
+@pytest.mark.asyncio
+async def test_turn_surfaces_caller_confirmation_interrupt_without_assistant_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = configured_settings("y" * 32)
+    request = build_request(new_ulid())
+    adapter = FakeAdapter(FakeTransport("http://mcp.invalid", {}))
+    confirmation_url = "https://app.example.test/confirm/b46ad4a6-1f6c-4c29-b5c5-73b880317f23"
+
+    class InterruptedGraph(FakeGraph):
+        async def astream(
+            self,
+            value: object,
+            config: dict[str, object],
+            *,
+            stream_mode: list[Literal["messages", "updates"]],
+            version: Literal["v2"],
+        ) -> AsyncIterator[object]:
+            yield {
+                "type": "updates",
+                "data": {
+                    "__interrupt__": (
+                        Interrupt(
+                            id="elicitation-1",
+                            value={
+                                "type": "mcp_elicitation",
+                                "tool_name": "change",
+                                "requests": [
+                                    {
+                                        "key": "elicitation-1",
+                                        "message": "Review and approve this change.",
+                                        "mode": "url",
+                                        "url": confirmation_url,
+                                    }
+                                ],
+                            },
+                        ),
+                    )
+                },
+            }
+
+    def transport_factory(_url: str, *, headers: dict[str, str]) -> FakeTransport:
+        return FakeTransport("http://mcp.invalid", headers)
+
+    def adapter_factory(_transport: object) -> FakeAdapter:
+        return adapter
+
+    def graph_factory(*_args: object, **_kwargs: object) -> InterruptedGraph:
+        return InterruptedGraph()
+
+    monkeypatch.setattr(chat_module, "StreamableHttpTransport", transport_factory)
+    monkeypatch.setattr(chat_module, "MCPAdapter", adapter_factory)
+    monkeypatch.setattr(chat_module, "create_agent_graph", graph_factory)
+    monkeypatch.setattr(chat_module, "create_chat_model", build_test_chat_model)
+
+    async def unexpected_card(_model: object, _answer: str) -> AgentCardOutput:
+        raise AssertionError("An interrupted confirmation must not format an assistant card")
+
+    monkeypatch.setattr(chat_module, "_format_card", unexpected_card)
+    chunks = [
+        chunk async for chunk in stream_turn(request, settings, InMemorySaver(), AgentMetrics())
+    ]
+    text = b"".join(chunks).decode()
+
+    assert 'event: confirmation\ndata: {"message":"Review and approve this change.","url":"' in text
+    assert confirmation_url in text
+    assert "event: done" in text
+    assert "event: card" not in text
+    assert "event: error" not in text
+    assert adapter.closed
 
 
 def build_request(

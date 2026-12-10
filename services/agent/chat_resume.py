@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import cast
 
 from fastapi import HTTPException
 from fastmcp.client.transports import StreamableHttpTransport
 from langchain.mcp import MCPAdapter
-from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 from services.agent.chat_protocol import ChatTurnRequest
 from services.agent.graph import create_agent_graph
+from services.agent.mcp_tools import verified_mcp_tools
 from services.agent.resume import session_channel
 from services.agent.settings import Settings
 
@@ -55,7 +53,7 @@ async def resume_superseded(
     )
     async with MCPAdapter(transport) as adapter:
         discovered_tools = await adapter.list_tools(cache_mode="bypass")
-        graph = create_agent_graph(settings, _verified_tools(discovered_tools), checkpointer)
+        graph = create_agent_graph(settings, verified_mcp_tools(discovered_tools), checkpointer)
         await graph.ainvoke(
             Command(resume={"responses": {confirmation.elicitation_id: {"action": "cancel"}}}),
             {
@@ -63,12 +61,3 @@ async def resume_superseded(
                 "metadata": {"request_id": request.request_id},
             },
         )
-
-
-def _verified_tools(value: object) -> Sequence[BaseTool]:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        raise RuntimeError("MCPAdapter returned an invalid tool list")
-    items = cast(Sequence[object], value)
-    if any(not isinstance(item, BaseTool) for item in items):
-        raise RuntimeError("MCPAdapter returned an invalid tool definition")
-    return cast(Sequence[BaseTool], value)
