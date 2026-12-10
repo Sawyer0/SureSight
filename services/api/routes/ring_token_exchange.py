@@ -14,17 +14,17 @@ from services.api.settings import Settings
 from starlette.concurrency import run_in_threadpool
 
 from suresight_core.domain.errors import SureSightError
-from suresight_core.ring.client import (
-    InvalidGrantError,
-    RefreshedTokens,
-    RingTokenClient,
-    RingTokenRefreshError,
-)
 from suresight_core.ring.crypto import encrypt_token
 from suresight_core.ring.device_discovery import validate_ring_account
 from suresight_core.ring.oauth import (
     delete_expired_unclaimed_ring_tokens,
     ring_account_hash,
+)
+from suresight_core.ring.oauth_client import (
+    InvalidGrantError,
+    RefreshedTokens,
+    RingTokenClient,
+    RingTokenRefreshError,
 )
 from suresight_core.ring.settings import RingSettings
 

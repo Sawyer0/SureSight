@@ -35,7 +35,9 @@ class SyntheticVideoTrack(VideoStreamTrack):
 
 
 @pytest.mark.asyncio
-async def test_whep_session_delivers_frames_and_deletes_exact_location_url() -> None:
+async def test_whep_capture_survives_failed_delete_of_exact_location_url(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     server_peer = RTCPeerConnection()
     server_peer.addTrack(SyntheticVideoTrack())
     delete_urls: list[str] = []
@@ -62,7 +64,7 @@ async def test_whep_session_delivers_frames_and_deletes_exact_location_url() -> 
         if request.method == "DELETE":
             delete_urls.append(str(request.url))
             await server_peer.close()
-            return httpx.Response(status_code=204)
+            return httpx.Response(status_code=500)
         raise AssertionError(f"Unexpected HTTP method: {request.method}")
 
     transport = httpx.MockTransport(ring_playground)
@@ -79,10 +81,11 @@ async def test_whep_session_delivers_frames_and_deletes_exact_location_url() -> 
     assert frames
     assert all(frame for frame in frames)
     assert delete_urls == [SESSION_URL]
+    assert "Ring WHEP session cleanup failed" in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_whep_deletes_exact_location_url_after_rejecting_its_origin() -> None:
+async def test_whep_does_not_delete_untrusted_location_url() -> None:
     delete_urls: list[str] = []
 
     async def ring_playground(_request: httpx.Request) -> httpx.Response:
@@ -109,4 +112,32 @@ async def test_whep_deletes_exact_location_url_after_rejecting_its_origin() -> N
                 timeout_seconds=5,
             )
 
-    assert delete_urls == ["https://untrusted.example/session?location=zone-a"]
+    assert delete_urls == []
+
+
+@pytest.mark.asyncio
+async def test_whep_cleanup_failure_does_not_mask_capture_error() -> None:
+    delete_urls: list[str] = []
+
+    async def ring_playground(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            delete_urls.append(str(request.url))
+            return httpx.Response(status_code=500)
+        return httpx.Response(
+            status_code=201,
+            headers={"content-type": "text/plain", "location": SESSION_URL},
+            content=b"not an SDP answer",
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(ring_playground)) as client:
+        with pytest.raises(SureSightError, match="WHEP answer was not SDP"):
+            await receive_whep_frames(
+                client,
+                api_base_url=API_BASE_URL,
+                device_id="device-id",
+                access_token="test-token",
+                ice_server_url=None,
+                timeout_seconds=5,
+            )
+
+    assert delete_urls == [SESSION_URL]

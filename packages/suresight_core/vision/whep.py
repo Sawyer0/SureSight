@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Protocol, cast
 from urllib.parse import quote, urlsplit
 
@@ -18,6 +19,7 @@ from suresight_core.domain.errors import SureSightError
 MAX_RECEIVED_FRAMES = 5
 FRAME_INTERVAL_TIMEOUT_SECONDS = 2
 SESSION_DELETE_TIMEOUT_SECONDS = 5
+logger = logging.getLogger(__name__)
 
 
 class DecodableFrame(Protocol):
@@ -72,7 +74,9 @@ async def receive_whep_frames(
                 headers={**headers, "Content-Type": "application/sdp"},
                 content=local_description.sdp.encode("utf-8"),
             )
-            session_url = response.headers.get("Location")
+            session_url = _validated_session_location(
+                api_base_url, response.headers.get("Location")
+            )
             if response.status_code != 201:
                 raise SureSightError(
                     "LIVE_STREAM_FAILED",
@@ -80,7 +84,6 @@ async def receive_whep_frames(
                 )
             if session_url is None:
                 raise SureSightError("LIVE_STREAM_FAILED", "Ring WHEP response omitted Location")
-            _validate_session_url(api_base_url, session_url)
             _require_sdp_answer(response)
             await peer.setRemoteDescription(
                 RTCSessionDescription(sdp=response.content.decode("utf-8"), type="answer")
@@ -97,7 +100,7 @@ async def receive_whep_frames(
             await peer.close()
         finally:
             if session_url is not None:
-                await asyncio.shield(_delete_session(client, session_url, headers))
+                await _safe_delete_session(client, session_url, headers)
     return tuple(frames)
 
 
@@ -164,6 +167,13 @@ def _validate_session_url(api_base_url: str, session_url: str) -> None:
         raise SureSightError("LIVE_STREAM_FAILED", "Ring WHEP Location URL is invalid")
 
 
+def _validated_session_location(api_base_url: str, location: str | None) -> str | None:
+    """Keep a returned Location for cleanup only after validating its origin."""
+    if location is not None:
+        _validate_session_url(api_base_url, location)
+    return location
+
+
 async def _delete_session(
     client: httpx.AsyncClient,
     session_url: str,
@@ -182,3 +192,15 @@ async def _delete_session(
             "LIVE_SESSION_CLOSE_FAILED",
             f"Ring WHEP session close returned HTTP {response.status_code}",
         )
+
+
+async def _safe_delete_session(
+    client: httpx.AsyncClient,
+    session_url: str,
+    headers: dict[str, str],
+) -> None:
+    """Attempt cleanup without replacing the capture result or primary error."""
+    try:
+        await asyncio.shield(_delete_session(client, session_url, headers))
+    except SureSightError as error:
+        logger.warning("Ring WHEP session cleanup failed with %s", error.code)

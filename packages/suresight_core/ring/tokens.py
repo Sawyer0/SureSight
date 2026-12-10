@@ -10,8 +10,12 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from suresight_core.ring.client import InvalidGrantError, RingTokenClient, RingTokenRefreshError
 from suresight_core.ring.crypto import TokenKeyring, decrypt_token, encrypt_token
+from suresight_core.ring.oauth_client import (
+    InvalidGrantError,
+    RingTokenClient,
+    RingTokenRefreshError,
+)
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.token_rows import (
     RingLinkTokens,
