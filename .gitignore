@@ -7,12 +7,6 @@
 # Documentation, specs & agent instructions
 docs/
 openspec/
-!openspec/
-openspec/*
-!openspec/changes/
-openspec/changes/*
-!openspec/changes/live-camera-viewer/
-!openspec/changes/live-camera-viewer/**
 AGENTS.md
 **/AGENTS.md
 Agent.md
