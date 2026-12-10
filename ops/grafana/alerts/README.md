@@ -18,8 +18,8 @@ contract used by these rules.
 ## Metric and probe contract
 
 - Worker supervision exports
-  `suresight_worker_loop_heartbeat_timestamp_seconds{loop}` as the Unix time
-  of each loop's most recent heartbeat.
+  `suresight_worker_loop_heartbeat_timestamp_seconds{loop_name}` as the Unix
+  time of each loop's most recent heartbeat.
 - The confirmation expiry sweep exports
   `suresight_confirmation_expiry_last_success_timestamp_seconds` as the Unix
   time of its latest successful sweep.

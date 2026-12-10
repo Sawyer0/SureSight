@@ -28,7 +28,7 @@ spec:
         from: 5m
         to: 0s
       model:
-        expr: time() - max by (loop) (suresight_worker_loop_heartbeat_timestamp_seconds) > bool 120
+        expr: time() - max by (loop_name) (suresight_worker_loop_heartbeat_timestamp_seconds) > bool 120
     B:
       model:
         type: reduce
