@@ -19,6 +19,7 @@ from psycopg import connect
 from pydantic import SecretStr
 
 from database_settings import DatabaseSettings
+from suresight_core.jobs.ids import new_ulid
 from suresight_core.ring.crypto import (
     TokenEncryptionError,
     TokenKeyring,
@@ -233,10 +234,11 @@ def test_invalid_grant_breaks_link_and_enqueues_one_job(
     state.invalid_grant = True
     settings = _settings(endpoint, ring_link.keyring)
     dsn = DatabaseSettings.load().database_url
+    request_id = new_ulid()
 
     for _ in range(2):
         with connect(dsn) as connection, pytest.raises(RingLinkBrokenError):
-            get_ring_token(connection, ring_link.link_id, settings, "ring-test-request")
+            get_ring_token(connection, ring_link.link_id, settings, request_id)
 
     assert state.calls == 1
     with connect(dsn) as connection:

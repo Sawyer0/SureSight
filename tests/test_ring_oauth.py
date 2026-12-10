@@ -234,6 +234,8 @@ def _api_client(
     database_url: str,
     ring_settings: RingSettings,
     user_id: UUID,
+    *,
+    raise_server_exceptions: bool = True,
 ) -> TestClient:
     """Create an app with only the test's verified session identity injected."""
     app = create_app(
@@ -248,7 +250,7 @@ def _api_client(
         request.state.user_id = user_id
         return await call_next(request)
 
-    return TestClient(app)
+    return TestClient(app, raise_server_exceptions=raise_server_exceptions)
 
 
 def _exchange(client: TestClient, code: str = "valid-code") -> None:
@@ -546,12 +548,12 @@ def test_ring_database_sync_failure_rolls_back_claim_and_link_then_retries(
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
-    """A database sync error rolls back every local link write before retry."""
+    """An internal sync failure rolls back writes and returns a safe 500."""
     api_base_url, token_endpoint, _ = ring_server
     user_id, home_id, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
     settings = _test_settings(token_endpoint, api_base_url)
-    with _api_client(database_url, settings, user_id) as client:
+    with _api_client(database_url, settings, user_id, raise_server_exceptions=False) as client:
         _exchange(client)
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
         nonce = expected_ring_nonce(
@@ -568,7 +570,10 @@ def test_ring_database_sync_failure_rolls_back_claim_and_link_then_retries(
             side_effect=RuntimeError("synthetic database camera sync failure"),
         ):
             failed = client.post("/link", json=request_body)
-        assert failed.status_code == 502
+        assert failed.status_code == 500
+        assert failed.json()["code"] == "INTERNAL_ERROR"
+        assert failed.json()["detail"] == "An internal error occurred"
+        assert "synthetic database camera sync failure" not in failed.text
         with connect(database_url) as connection:
             staged = connection.execute(
                 "SELECT claimed_at FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
