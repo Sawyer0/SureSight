@@ -31,6 +31,7 @@ from suresight_core.db.live_camera_sessions import (
     active_live_camera_session,
     consume_live_camera_ticket,
     due_live_camera_sessions,
+    live_camera_session_state,
     mark_live_camera_session_closed,
     record_live_camera_close_failure,
     record_live_camera_session,
@@ -393,6 +394,11 @@ async def test_live_camera_session_survives_restart_and_deletes_exact_location(
         )
         active = active_live_camera_session(connection, session_id, claims.user_id)
         assert active is not None and active.ring_location_url == location_url
+        assert live_camera_session_state(connection, session_id, claims.user_id) == (
+            "active",
+            active,
+        )
+        assert live_camera_session_state(connection, session_id, uuid4()) is None
     with connect(fixture.database_url, autocommit=True) as connection:
         recovered = due_live_camera_sessions(connection, opened_at + timedelta(seconds=31))
         assert recovered == (active,)
@@ -424,6 +430,10 @@ async def test_live_camera_session_survives_restart_and_deletes_exact_location(
     with connect(fixture.database_url, autocommit=True) as connection:
         assert mark_live_camera_session_closed(connection, session_id, datetime.now(UTC))
         assert active_live_camera_session(connection, session_id, claims.user_id) is None
+        assert live_camera_session_state(connection, session_id, claims.user_id) == (
+            "closed",
+            None,
+        )
 
 
 def test_live_camera_access_rechecks_current_consent_and_pause(

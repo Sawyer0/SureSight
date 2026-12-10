@@ -99,11 +99,15 @@ def create_app(
     register_push_subscription_routes(app, configured)
     register_alexa_routes(app, configured)
     if ring_settings is not None:
-        from services.api.routes.live_camera import register_live_camera_start_route
+        from services.api.routes.live_camera import (
+            register_live_camera_start_route,
+            register_live_camera_stop_route,
+        )
         from services.api.routes.ring_oauth import register_ring_oauth_routes
         from services.api.routes.ring_webhooks import register_ring_webhook_routes
 
         register_live_camera_start_route(app, configured, ring_settings)
+        register_live_camera_stop_route(app, configured, ring_settings)
         register_ring_oauth_routes(app, configured, ring_settings)
         register_ring_webhook_routes(app, configured, ring_settings)
     return app

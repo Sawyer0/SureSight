@@ -81,9 +81,12 @@ def _ticket(user_id: UUID, camera_id: UUID) -> str:
     return token
 
 
+@pytest.mark.parametrize(("power_source", "expected_cap"), [("battery", 30), ("wired", 60)])
 @pytest.mark.asyncio
 async def test_start_proxies_video_offer_and_keeps_ring_location_server_side(
     monkeypatch: pytest.MonkeyPatch,
+    power_source: str,
+    expected_cap: int,
 ) -> None:
     user_id, camera_id, link_id = uuid4(), uuid4(), uuid4()
     ticket = _ticket(user_id, camera_id)
@@ -105,12 +108,12 @@ async def test_start_proxies_video_offer_and_keeps_ring_location_server_side(
             content=b"v=0\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n",
         )
 
-    camera = LiveCameraTicket(link_id, "stored-camera-id", "battery")
+    camera = LiveCameraTicket(link_id, "stored-camera-id", power_source)
     discovered = DiscoveredCamera(
         ring_device_id="ring-camera",
         location_id="location",
         name="Camera",
-        power_source="battery",
+        power_source=power_source,
         is_online=True,
         is_take=False,
     )
@@ -161,7 +164,7 @@ async def test_start_proxies_video_offer_and_keeps_ring_location_server_side(
     result = response.json()
     assert UUID(result["session_id"])
     assert result["answer_sdp"].endswith("m=video 9 UDP/TLS/RTP/SAVPF 96\r\n")
-    assert result["expires_in_seconds"] == 30
+    assert result["expires_in_seconds"] == expected_cap
     assert _LOCATION not in response.text
     assert "ring-secret-test" not in response.text
     assert stored_locations == [_LOCATION]

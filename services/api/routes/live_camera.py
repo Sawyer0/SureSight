@@ -19,3 +19,17 @@ def register_live_camera_start_route(
         LiveCameraStartRoute(settings, ring_settings).start,
         methods=["POST"],
     )
+
+
+def register_live_camera_stop_route(
+    app: FastAPI, settings: Settings, ring_settings: RingSettings
+) -> None:
+    """Register the authenticated owner-only WHEP stop endpoint."""
+    from services.api.routes.live_camera_stop import LiveCameraStopRoute
+
+    app.add_api_route(
+        "/v1/live/sessions/{session_id}",
+        LiveCameraStopRoute(settings, ring_settings).stop,
+        methods=["DELETE"],
+        status_code=204,
+    )
