@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID, uuid4
@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from fastmcp.tools.base import ToolResult
 from mcp.types import TextContent
-from psycopg import connect
+from psycopg import Connection, connect
 from psycopg.conninfo import make_conninfo
 from services.mcp.camera_check_tool import create_camera_check_tool
 from services.mcp.camera_tool_runtime import CameraToolRuntime
@@ -21,7 +21,9 @@ from services.mcp.database import ToolDatabasePools
 from services.mcp.media_get_tool import create_media_get_tool
 
 from database_settings import DatabaseSettings
+from suresight_core.authz.live_view_tokens import verify_live_view_ticket
 from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.channels.delivery_types import Notification, ProviderReceipt
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.vision.media_store import MediaStore
 from suresight_core.vision.settings import VisionSettings
@@ -46,6 +48,7 @@ class CameraToolFixture:
     claims: SessionClaims
     runtime: CameraToolRuntime
     s3: FakeS3
+    notification_provider: FakeNotificationProvider
 
 
 class FakeFrameSource:
@@ -89,6 +92,22 @@ class FakeS3:
     ) -> str:
         assert ClientMethod == "get_object" and ExpiresIn == 600
         return f"https://media.invalid/{Params['Key']}"
+
+
+class FakeNotificationProvider:
+    def __init__(self) -> None:
+        self.notifications: list[Notification] = []
+
+    def send(
+        self,
+        notification: Notification,
+        connection: Connection[tuple[object, ...]],
+    ) -> ProviderReceipt:
+        self.notifications.append(notification)
+        return ProviderReceipt("sent", "provider-message")
+
+    def status(self, provider_message_id: str) -> ProviderReceipt:
+        return ProviderReceipt("sent", provider_message_id)
 
 
 @pytest.fixture
@@ -158,6 +177,7 @@ def camera_tool_fixture(
     assert ok
     source = FakeFrameSource(encoded.tobytes())
     s3 = FakeS3()
+    notification_provider = FakeNotificationProvider()
 
     def frame_source_factory(
         pools: ToolDatabasePools,
@@ -174,6 +194,9 @@ def camera_tool_fixture(
     runtime = CameraToolRuntime(
         vision_settings=VisionSettings(),
         ring_settings=None,
+        app_origin="http://localhost:3000",
+        live_view_signing_key=b"live-view-signing-key-for-postgres-tests",
+        notification_providers={"push": notification_provider},
         frame_source_factory=frame_source_factory,
         media_store_factory=media_store_factory,
     )
@@ -185,7 +208,16 @@ def camera_tool_fixture(
         }
     )
     yield CameraToolFixture(
-        home_id, member_id, camera_ref, database_url, pools, context, claims, runtime, s3
+        home_id,
+        member_id,
+        camera_ref,
+        database_url,
+        pools,
+        context,
+        claims,
+        runtime,
+        s3,
+        notification_provider,
     )
     pools.close()
     with connect(database_url, autocommit=True) as connection:
@@ -200,6 +232,7 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     home_id, member_id = fixture.home_id, fixture.member_id
     camera_ref, database_url = fixture.camera_ref, fixture.database_url
     context, runtime, s3 = fixture.context, fixture.runtime, fixture.s3
+    notification_provider = fixture.notification_provider
     camera_check = cast(Callable[..., Awaitable[object]], create_camera_check_tool(runtime))
     media_get = cast(Callable[..., Awaitable[object]], create_media_get_tool(runtime))
     checked = await camera_check(device=camera_ref, context=context)
@@ -209,7 +242,19 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
         context=context,
         at="2026-01-01T00:00:00Z",
     )
-    assert isinstance(checked, dict) and checked["status"] == "LIVE_VIEW_UNAVAILABLE"
+    assert isinstance(checked, dict) and checked["status"] == "LIVE_VIEW_AVAILABLE"
+    assert "live_view_url" in checked
+    assert isinstance(checked["live_view_url"], str)
+    live_url = checked["live_view_url"]
+    ticket = live_url.rsplit("/", maxsplit=1)[-1]
+    assert runtime.live_view_signing_key is not None
+    ticket_claims = verify_live_view_ticket(ticket, runtime.live_view_signing_key)
+    assert ticket_claims.member_id == member_id
+    assert ticket_claims.home_id == home_id
+    assert ticket_claims.role == "person_at_home"
+    assert (
+        notification_provider.notifications[0].body == "A home member started live camera viewing."
+    )
     assert isinstance(recorded, dict) and recorded["status"] == "DELIVERED"
     assert len(s3.objects) == 2
     assert all(item["ContentType"] == "image/jpeg" for item in s3.objects)
@@ -278,12 +323,25 @@ async def test_camera_check_does_not_consume_quota_for_metadata_or_broken_link(
         for item in link_result.content
     )
 
+
+@pytest.mark.asyncio
+async def test_camera_check_keeps_snapshot_when_live_view_link_cannot_be_signed(
+    camera_tool_fixture: CameraToolFixture,
+) -> None:
+    fixture = camera_tool_fixture
+    runtime = replace(fixture.runtime, live_view_signing_key=None)
+    camera_check = cast(Callable[..., Awaitable[object]], create_camera_check_tool(runtime))
+
+    result = await camera_check(device=fixture.camera_ref, context=fixture.context)
+
+    assert isinstance(result, dict) and result["status"] == "LIVE_VIEW_UNAVAILABLE"
+    assert "media_url" in result
+    assert isinstance(result["media_url"], str)
+    assert "live_view_url" not in result
+
     with connect(fixture.database_url, autocommit=True) as connection:
-        assert (
-            connection.execute(
-                """SELECT count FROM app.usage_counters
+        assert connection.execute(
+            """SELECT count FROM app.usage_counters
                WHERE home_id = %s AND member_id = %s AND kind = 'camera_check'""",
-                (fixture.home_id, fixture.member_id),
-            ).fetchone()
-            is None
-        )
+            (fixture.home_id, fixture.member_id),
+        ).fetchone() == (1,)

@@ -15,6 +15,8 @@ from services.mcp.camera_tool_access import (
     consume_camera_check,
     notify_person_at_home,
 )
+from services.mcp.camera_tool_delivery import camera_metadata_result, deliver_camera_frame
+from services.mcp.camera_tool_live_view import attach_live_view_link, issue_live_view_links
 from services.mcp.camera_tool_queries import CameraRecord, select_cameras
 from services.mcp.camera_tool_runtime import CameraToolRuntime
 from services.mcp.camera_tool_sources import create_frame_source
@@ -84,7 +86,7 @@ async def _run_camera_check(
     ]
     if not eligible_cameras:
         metadata = [
-            _metadata_result(
+            camera_metadata_result(
                 camera,
                 "TAKE_METADATA_ONLY" if camera.encryption_mode == "take" else "DEVICE_OFFLINE",
             )
@@ -119,10 +121,23 @@ async def _run_camera_check(
             ),
             is_error=True,
         )
+    live_view_links = (
+        issue_live_view_links(
+            runtime,
+            state.pools.readwrite,
+            claims,
+            eligible_cameras,
+            request_id,
+            now,
+        )
+        if question is None
+        else {}
+    )
     vision = BedrockVision(runtime.vision_settings)
-    results = [
-        await _check_camera(runtime, camera, source, vision, question, now) for camera in cameras
-    ]
+    results: list[dict[str, object]] = []
+    for camera in cameras:
+        result = await _check_camera(runtime, camera, source, vision, question, now)
+        results.append(attach_live_view_link(result, live_view_links.get(camera.id)))
     if selector.casefold() == "all":
         return {"cameras": results}
     return results[0]
@@ -137,30 +152,34 @@ async def _check_camera(
     now: datetime,
 ) -> dict[str, object]:
     if camera.encryption_mode == "take":
-        return _metadata_result(camera, "TAKE_METADATA_ONLY")
+        return camera_metadata_result(camera, "TAKE_METADATA_ONLY")
     if not camera.is_online:
-        return _metadata_result(camera, "DEVICE_OFFLINE")
+        return camera_metadata_result(camera, "DEVICE_OFFLINE")
     power = CapturePower.WIRED if camera.power_source == "wired" else CapturePower.BATTERY
     try:
         captured = await _capture_latest(runtime, camera, source, power, now)
     except SureSightError as error:
-        return _metadata_result(camera, error.code, str(error))
+        return camera_metadata_result(camera, error.code, str(error))
     selected: bytes | None = None
     for frame in captured.frames:
         try:
             quality = check_frame(frame, baseline_signature=camera.baseline_signature)
         except ValueError:
-            return _metadata_result(camera, "UNCLEAR", "The camera frame could not be decoded.")
+            return camera_metadata_result(
+                camera, "UNCLEAR", "The camera frame could not be decoded."
+            )
         if quality.outcome is not LensOutcome.CLEAR:
-            return await _deliver_frame(
+            return await deliver_camera_frame(
                 runtime, camera, quality.outcome.value, quality.outcome.value, frame
             )
         selected = frame
         break
     if selected is None:
-        return _metadata_result(camera, "CAMERA_CANT_SEE", "The camera returned no usable frame.")
+        return camera_metadata_result(
+            camera, "CAMERA_CANT_SEE", "The camera returned no usable frame."
+        )
     if question is None:
-        return await _deliver_frame(
+        return await deliver_camera_frame(
             runtime,
             camera,
             "LIVE_VIEW_UNAVAILABLE",
@@ -197,48 +216,12 @@ async def _answer_question(
     selected: bytes,
 ) -> dict[str, object]:
     if not runtime.vision_settings.bedrock_enabled:
-        return await _deliver_frame(
+        return await deliver_camera_frame(
             runtime, camera, "UNCLEAR", "Camera image analysis is disabled.", selected
         )
     try:
         answer = await vision.answer(selected, question)
     except (SureSightError, RuntimeError, ValueError) as error:
         code = error.code if isinstance(error, SureSightError) else "UNCLEAR"
-        return _metadata_result(camera, code, str(error))
-    return await _deliver_frame(runtime, camera, "CLEAR", answer.answer, selected)
-
-
-async def _deliver_frame(
-    runtime: CameraToolRuntime,
-    camera: CameraRecord,
-    status: str,
-    summary: str,
-    frame: bytes,
-) -> dict[str, object]:
-    try:
-        delivered = runtime.media_store().store_for_delivery(camera.home_id, frame)
-    except (ValueError, RuntimeError) as error:
-        return _metadata_result(camera, "MEDIA_DELIVERY_UNAVAILABLE", str(error))
-    return {
-        "device": camera.short_ref,
-        "status": status,
-        "summary": summary,
-        "media_url": delivered.url,
-        "expires_at": delivered.expires_at.isoformat(),
-    }
-
-
-def _metadata_result(
-    camera: CameraRecord, status: str, detail: str | None = None
-) -> dict[str, object]:
-    result: dict[str, object] = {
-        "device": camera.short_ref,
-        "name": camera.name,
-        "status": status,
-        "is_online": camera.is_online,
-        "power_source": camera.power_source,
-        "encryption_mode": camera.encryption_mode,
-    }
-    if detail is not None:
-        result["detail"] = detail
-    return result
+        return camera_metadata_result(camera, code, str(error))
+    return await deliver_camera_frame(runtime, camera, "CLEAR", answer.answer, selected)
