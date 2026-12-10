@@ -63,6 +63,9 @@ def issue_live_view_links(
 def attach_live_view_link(result: dict[str, object], link: str | None) -> dict[str, object]:
     """Expose a viewer link alongside a successful snapshot fallback."""
     if link is not None:
+        snapshot_url = result.get("media_url")
+        if isinstance(snapshot_url, str) and snapshot_url:
+            link = f"{link}?snapshot={quote(snapshot_url, safe='')}"
         result["live_view_url"] = link
         if result.get("status") == "LIVE_VIEW_UNAVAILABLE":
             result["status"] = "LIVE_VIEW_AVAILABLE"

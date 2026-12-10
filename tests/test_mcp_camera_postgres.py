@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import cast
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import cv2
@@ -260,6 +260,10 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     assert "live_view_url" in checked
     assert isinstance(checked["live_view_url"], str)
     live_url = checked["live_view_url"]
+    snapshot_media_value = cast(Mapping[str, object], checked)["media_url"]
+    assert isinstance(snapshot_media_value, str)
+    snapshot_media = snapshot_media_value
+    assert parse_qs(urlsplit(live_url).query)["snapshot"] == [snapshot_media]
     ticket = urlsplit(live_url).path.rsplit("/", maxsplit=1)[-1]
     assert runtime.live_view_signing_key is not None
     ticket_claims = verify_live_view_ticket(ticket, runtime.live_view_signing_key)
