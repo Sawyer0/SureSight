@@ -7,7 +7,7 @@
 
 ## 2. Durable Ring Sessions
 
-- [ ] 2.1 Add an Alembic migration for single-use live-view tickets and durable live-session records, including least-privilege grants and downgrade behavior; verify with real Postgres migration tests.
+- [x] 2.1 Add an Alembic migration for single-use live-view tickets and durable live-session records, including least-privilege grants and downgrade behavior; verify with real Postgres migration tests.
 - [ ] 2.2 Implement session persistence and expiry cleanup that DELETEs the exact stored Ring Location, including the query string; verify stop, expiry, retry, and restart recovery behavior against Postgres and a fake Ring endpoint.
 
 ## 3. API WHEP Endpoints
