@@ -209,4 +209,5 @@ def _record_invalid_grant(
         run_at=now,
         request_id=request_id,
         idempotency_key=f"ring-link-lapsed:{link_id}",
+        ignore_duplicate_idempotency_key=True,
     )

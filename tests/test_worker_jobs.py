@@ -47,6 +47,7 @@ def _enqueue(
     idempotency_key: str | None = None,
     max_attempts: int = 3,
     parent_job_id: int | None = None,
+    traceparent: str | None = None,
 ) -> int:
     """Insert a minimal durable test job."""
     with connect(_dsn()) as connection:
@@ -58,9 +59,27 @@ def _enqueue(
             idempotency_key=idempotency_key,
             max_attempts=max_attempts,
             parent_job_id=parent_job_id,
+            traceparent=traceparent,
         )
     created_job_ids.append(job_id)
     return job_id
+
+
+def test_claimed_job_preserves_traceparent_and_nullable_default(
+    created_job_ids: list[int],
+) -> None:
+    """OpenSpec distributed-tracing-and-telemetry: jobs persist nullable trace context."""
+    now = datetime.now(UTC)
+    traceparent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
+    traced_id = _enqueue(created_job_ids, run_at=now, traceparent=traceparent)
+    untraced_id = _enqueue(created_job_ids, run_at=now)
+
+    with connect(_dsn()) as connection:
+        traced = claim_worker_job(connection, "worker-traced", now, job_id=traced_id)
+        untraced = claim_worker_job(connection, "worker-untraced", now, job_id=untraced_id)
+
+    assert traced is not None and traced.traceparent == traceparent
+    assert untraced is not None and untraced.traceparent is None
 
 
 def test_ulid_generation_and_validation() -> None:

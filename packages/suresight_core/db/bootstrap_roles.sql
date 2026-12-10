@@ -17,6 +17,9 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'langgraph_rw') THEN
         CREATE ROLE langgraph_rw LOGIN;
     END IF;
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'langgraph_ro') THEN
+        CREATE ROLE langgraph_ro LOGIN;
+    END IF;
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'suresight_account_purge') THEN
         CREATE ROLE suresight_account_purge LOGIN;
     END IF;
@@ -29,6 +32,8 @@ CREATE SCHEMA IF NOT EXISTS langgraph AUTHORIZATION langgraph_rw;
 GRANT USAGE, CREATE ON SCHEMA app TO suresight_migrator;
 GRANT USAGE ON SCHEMA app TO suresight_rw, suresight_ro, suresight_account_purge;
 GRANT USAGE, CREATE ON SCHEMA langgraph TO langgraph_rw;
+GRANT USAGE ON SCHEMA langgraph TO langgraph_ro;
+REVOKE ALL ON SCHEMA app FROM langgraph_ro;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA app TO suresight_rw;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO suresight_rw;
@@ -46,6 +51,11 @@ ALTER ROLE suresight_rw SET search_path = app, pg_catalog;
 ALTER ROLE suresight_ro SET search_path = app, pg_catalog;
 ALTER ROLE suresight_account_purge SET search_path = app, pg_catalog;
 ALTER ROLE langgraph_rw SET search_path = langgraph, pg_catalog;
+ALTER ROLE langgraph_ro SET search_path = langgraph, pg_catalog;
+
+GRANT SELECT ON ALL TABLES IN SCHEMA langgraph TO langgraph_ro;
+ALTER DEFAULT PRIVILEGES FOR ROLE langgraph_rw IN SCHEMA langgraph
+    GRANT SELECT ON TABLES TO langgraph_ro;
 
 REVOKE ALL ON SCHEMA langgraph FROM PUBLIC;
 REVOKE ALL ON SCHEMA app FROM PUBLIC;
