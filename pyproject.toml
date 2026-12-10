@@ -46,7 +46,7 @@ target-version = "py312"
 src = ["packages", "services", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "C4", "C90", "SIM"]
+select = ["E", "F", "I", "B", "UP", "C4", "C90", "SIM", "FIX"]
 
 [tool.pyright]
 pythonVersion = "3.12"
