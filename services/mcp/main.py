@@ -10,21 +10,57 @@ from services.mcp.authentication import (
     SessionAuthMiddleware,
     verify_authorization_header,
 )
+from services.mcp.camera_check_tool import create_camera_check_tool
+from services.mcp.camera_tool_runtime import CameraToolRuntime
 from services.mcp.change_tool import create_change_tool
 from services.mcp.check_in_tool import create_check_in_tool
 from services.mcp.database import ToolDatabasePools
 from services.mcp.emergency_tool import create_emergency_tool
+from services.mcp.home_read_tool import create_home_read_tool
+from services.mcp.media_get_tool import create_media_get_tool
 from services.mcp.settings import Settings
 from services.mcp.status import register_status_routes
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import JSONResponse, Response
 
 from suresight_core.authz.session_tokens import SessionTokenError
+from suresight_core.channels.delivery_metrics import DeliveryMetrics
+from suresight_core.channels.delivery_types import Channel, NotificationProvider
+from suresight_core.channels.provider_factory import configured_providers
+from suresight_core.channels.provider_settings import DeliveryProviderSettings
+from suresight_core.ring.settings import RingSettings
+from suresight_core.vision.settings import VisionSettings
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    camera_runtime: CameraToolRuntime | None = None,
+    ring_settings: RingSettings | None = None,
+    vision_settings: VisionSettings | None = None,
+    notification_providers: Mapping[Channel, NotificationProvider] | None = None,
+    delivery_metrics: DeliveryMetrics | None = None,
+) -> FastAPI:
     """Create the private MCP process health application."""
     configured = settings or Settings.load()
+    configured_camera_runtime = camera_runtime
+    if configured_camera_runtime is None:
+        provider_settings = (
+            DeliveryProviderSettings.load()
+            if settings is None
+            else DeliveryProviderSettings(environment="local")
+        )
+        configured_camera_runtime = CameraToolRuntime(
+            vision_settings=vision_settings
+            or (VisionSettings.load() if settings is None else VisionSettings()),
+            ring_settings=ring_settings or (RingSettings.load() if settings is None else None),
+            notification_providers=(
+                notification_providers
+                if notification_providers is not None
+                else configured_providers(provider_settings)
+            ),
+            delivery_metrics=delivery_metrics or DeliveryMetrics(),
+        )
     database_pools = ToolDatabasePools(
         readonly_dsn=configured.database_url,
         readwrite_dsn=configured.write_database_url,
@@ -44,6 +80,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     mcp_server.tool(name="check_in_act")(create_check_in_tool())
     mcp_server.tool(name="emergency_act")(create_emergency_tool())
+    mcp_server.tool(name="home_read")(create_home_read_tool())
+    mcp_server.tool(name="camera_check")(create_camera_check_tool(configured_camera_runtime))
+    mcp_server.tool(name="media_get")(create_media_get_tool(configured_camera_runtime))
     mcp_http_app = mcp_server.http_app(
         path="/",
         transport="streamable-http",
@@ -88,5 +127,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.mcp_server = mcp_server
     app.state.database_pools = database_pools
+    app.state.camera_tool_runtime = configured_camera_runtime
     app.state.session_middleware = session_middleware
     return app

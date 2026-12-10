@@ -400,7 +400,7 @@ def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
     settings = Settings(
         database_url=DatabaseSettings.load().database_url,
         write_database_url=DatabaseSettings.load().database_url,
-        app_alembic_head="005_confirmation_notice",
+        app_alembic_head="020_camera_consent_read_access",
         app_origin="https://app.example.test",
         session_signing_key=SecretStr(_SIGNING_KEY.decode("utf-8")),
         invitation_token_encryption_keys={

@@ -1,0 +1,143 @@
+"""Verified identity, home consent, and camera-rate gates for MCP tools."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import cast
+from uuid import UUID
+
+from fastmcp import Context
+from fastmcp.tools.base import ToolResult
+from psycopg import Connection
+from psycopg_pool import ConnectionPool
+from services.mcp.camera_tool_runtime import connection_pool, read_write_pools
+from services.mcp.database import ToolDatabasePools
+
+from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.channels.delivery_metrics import DeliveryMetrics
+from suresight_core.channels.delivery_router import deliver_notification
+from suresight_core.channels.delivery_types import Channel, Notification, NotificationProvider
+from suresight_core.jobs.ids import require_ulid
+
+
+@dataclass(frozen=True)
+class CameraToolState:
+    """Verified identity with role-routed database pools."""
+
+    claims: SessionClaims
+    read_pool: ConnectionPool
+    pools: ToolDatabasePools
+
+
+async def camera_tool_state(context: Context) -> CameraToolState | ToolResult:
+    """Load verified claims and both database roles from middleware state."""
+    claims_value = await context.get_state("suresight_session_claims")
+    read_value = await context.get_state("suresight_database_pool")
+    pools_value = await context.get_state("suresight_database_pools")
+    pools = read_write_pools(pools_value)
+    read_pool = connection_pool(read_value)
+    if not isinstance(claims_value, SessionClaims) or read_pool is None or pools is None:
+        return ToolResult(
+            content="UNAUTHORIZED: verified camera session is unavailable", is_error=True
+        )
+    if claims_value.home_id is None or claims_value.member_id is None:
+        return ToolResult(content="NOT_ALLOWED: camera tools require a home member", is_error=True)
+    return CameraToolState(claims_value, read_pool, pools)
+
+
+def camera_access_error(
+    connection: Connection[tuple[object, ...]], claims: SessionClaims
+) -> str | None:
+    """Check role, pause, and resident look-in consent before any camera call."""
+    if claims.role not in {"holder", "person_at_home"} and not (
+        claims.role in {"manager", "circle_member"} and claims.can_look_in
+    ):
+        return "NOT_ALLOWED: this member cannot look in"
+    row = connection.execute(
+        """SELECT home.look_in_paused,
+                  EXISTS (
+                      SELECT 1 FROM app.home_consents AS consent
+                      JOIN app.members AS resident ON resident.id = consent.member_id
+                      WHERE consent.home_id = home.id AND consent.purpose = 'look_in'
+                        AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
+                        AND resident.invite_status = 'accepted'
+                  )
+           FROM app.homes AS home WHERE home.id = %s""",
+        (claims.home_id,),
+    ).fetchone()
+    if row is None:
+        return "HOME_REQUIRED: the verified home was not found"
+    if row[0] is True:
+        return "LOOK_IN_PAUSED: the person at home paused camera access"
+    if row[1] is not True:
+        return "CONSENT_REQUIRED: the person at home must enable look-in"
+    return None
+
+
+def media_get_access_error(claims: SessionClaims) -> str | None:
+    """Allow recorded-media reads only for member roles exposed by the tool catalog."""
+    if claims.role not in {"holder", "manager", "person_at_home", "circle_member"}:
+        return "NOT_ALLOWED: this member cannot request recorded camera media"
+    return None
+
+
+def consume_camera_check(
+    connection: Connection[tuple[object, ...]], claims: SessionClaims, now: datetime
+) -> bool:
+    """Atomically enforce three camera-check calls per UTC hour and member."""
+    if claims.home_id is None or claims.member_id is None:
+        return False
+    window_start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    row = connection.execute(
+        """INSERT INTO app.usage_counters (home_id, member_id, kind, window_start, count)
+           VALUES (%s, %s, 'camera_check', %s, 1)
+           ON CONFLICT (home_id, member_id, kind, window_start)
+           DO UPDATE SET count = app.usage_counters.count + 1
+           WHERE app.usage_counters.count < 3
+           RETURNING count""",
+        (claims.home_id, claims.member_id, window_start),
+    ).fetchone()
+    return row is not None and isinstance(row[0], int) and row[0] <= 3
+
+
+def notify_person_at_home(
+    connection: Connection[tuple[object, ...]],
+    claims: SessionClaims,
+    request_id: str,
+    providers: Mapping[Channel, NotificationProvider],
+    metrics: DeliveryMetrics,
+    now: datetime,
+) -> str:
+    """Deliver a generic camera-use notice without naming the requesting member."""
+    if claims.role == "person_at_home":
+        return "not_required"
+    require_ulid(request_id)
+    recipients = connection.execute(
+        """SELECT resident.id FROM app.members AS resident
+           JOIN app.home_consents AS consent ON consent.member_id = resident.id
+           WHERE resident.home_id = %s AND resident.role = 'person_at_home'
+             AND resident.invite_status = 'accepted' AND consent.purpose = 'look_in'
+             AND consent.revoked_at IS NULL ORDER BY resident.id""",
+        (claims.home_id,),
+    ).fetchall()
+    if not recipients:
+        return "consent_missing"
+    if len(recipients) != 1 or not isinstance(recipients[0][0], UUID):
+        raise RuntimeError("Postgres returned an invalid look-in consent recipient")
+    result = deliver_notification(
+        connection,
+        Notification(
+            home_id=cast(UUID, claims.home_id),
+            member_id=recipients[0][0],
+            kind="camera_check",
+            request_id=request_id,
+            body="Someone in your home circle used camera look-in.",
+        ),
+        providers,
+        metrics,
+        now,
+        text_enabled="text" in providers,
+    )
+    return result.status

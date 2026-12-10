@@ -33,7 +33,7 @@ def test_checkin_stream_closes_cleanly_when_membership_is_revoked(
     monkeypatch.setattr(checkin_events.asyncio, "to_thread", fake_to_thread)
     settings = Settings(
         database_url="postgresql://invalid",
-        app_alembic_head="016_agent_thread_registry",
+        app_alembic_head="020_camera_consent_read_access",
         agent_internal_token=SecretStr("synthetic-agent-token"),
     )
 
@@ -57,7 +57,7 @@ def test_checkin_stream_closes_cleanly_after_database_disconnect(
     monkeypatch.setattr(checkin_events.asyncio, "to_thread", unavailable_to_thread)
     settings = Settings(
         database_url="postgresql://invalid",
-        app_alembic_head="016_agent_thread_registry",
+        app_alembic_head="020_camera_consent_read_access",
         agent_internal_token=SecretStr("synthetic-agent-token"),
     )
 

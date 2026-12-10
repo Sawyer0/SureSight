@@ -63,13 +63,43 @@ class MediaStore:
     def store_for_delivery(self, home_id: UUID, frame: bytes) -> DeliveredMedia:
         """Upload a frame for immediate user delivery and return its signed URL."""
         if not frame:
-            raise ValueError("Cannot deliver an empty camera frame")
-        object_key = f"homes/{home_id}/camera-deliveries/{uuid4()}.jpg"
+            raise ValueError("Cannot deliver empty camera frame")
+        return self.store_media_for_delivery(
+            home_id,
+            frame,
+            content_type="image/jpeg",
+            extension="jpg",
+        )
+
+    def store_clip_for_delivery(self, home_id: UUID, clip: bytes) -> DeliveredMedia:
+        """Upload a requested Ring clip for immediate user delivery."""
+        return self.store_media_for_delivery(
+            home_id,
+            clip,
+            content_type="video/mp4",
+            extension="mp4",
+        )
+
+    def store_media_for_delivery(
+        self,
+        home_id: UUID,
+        media: bytes,
+        *,
+        content_type: str,
+        extension: str,
+    ) -> DeliveredMedia:
+        """Upload only a media item being delivered and return its signed URL."""
+        if not media:
+            raise ValueError("Cannot deliver empty camera media")
+        allowed_types = {"image/jpeg": "jpg", "video/mp4": "mp4"}
+        if allowed_types.get(content_type) != extension:
+            raise ValueError("Camera media content type and extension do not match")
+        object_key = f"homes/{home_id}/camera-deliveries/{uuid4()}.{extension}"
         self._client.put_object(
             Bucket=self._bucket,
             Key=object_key,
-            Body=frame,
-            ContentType="image/jpeg",
+            Body=media,
+            ContentType=content_type,
             Tagging=f"retention_days={self._retention_days}",
         )
         url = self._client.generate_presigned_url(

@@ -1,0 +1,168 @@
+"""Read-view integration coverage against the production PostgreSQL schema."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import cast
+from uuid import UUID, uuid4
+
+import pytest
+from fastmcp.tools.base import ToolResult
+from mcp.types import TextContent
+from psycopg import Connection, connect
+from psycopg.conninfo import make_conninfo
+from psycopg_pool import ConnectionPool
+from services.mcp.home_read_tool import read_home
+from services.mcp.tool_schema import home_views_for_role, input_schema_for
+
+from database_settings import DatabaseSettings
+from suresight_core.authz.session_tokens import SessionClaims, SessionRole
+from suresight_core.db.pools import create_read_pool
+from suresight_core.jobs.ids import new_ulid
+
+
+@dataclass(frozen=True)
+class HomeReadFixture:
+    """Identifiers and read-only pool for one isolated persisted home."""
+
+    pool: ConnectionPool[Connection[dict[str, object]]]
+    claims: SessionClaims
+    home_id: UUID
+    camera_ref: str
+
+
+@pytest.fixture
+def home_read_fixture() -> Iterator[HomeReadFixture]:
+    """Create disposable rows and read them using the `suresight_ro` role."""
+    dsn = DatabaseSettings.load().database_url
+    user_id, home_id, member_id, device_id = (uuid4() for _ in range(4))
+    camera_ref = f"cam-{uuid4().hex[:8]}"
+    member_ref = f"m-{uuid4().hex[:8]}"
+    with connect(dsn, autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
+            (user_id, "Home read test"),
+        )
+        connection.execute(
+            "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
+            (home_id, user_id, "Home read fixture"),
+        )
+        connection.execute(
+            "INSERT INTO app.members (id, home_id, user_id, short_ref, display_name, role, "
+            "invite_status) VALUES (%s, %s, %s, %s, %s, 'manager', 'accepted')",
+            (member_id, home_id, user_id, member_ref, "Home read member"),
+        )
+        connection.execute(
+            "INSERT INTO app.devices (id, home_id, ring_device_id, short_ref, name) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (device_id, home_id, f"ring-{device_id}", camera_ref, "Front door"),
+        )
+        connection.execute(
+            "INSERT INTO app.check_ins (id, home_id, short_ref, kind, scheduled_for, status) "
+            "VALUES (%s, %s, %s, 'daily', %s, 'confirmed')",
+            (uuid4(), home_id, f"ci-{uuid4().hex[:8]}", datetime.now(UTC)),
+        )
+        connection.execute(
+            "INSERT INTO app.emergencies (id, home_id, short_ref, reason, status) "
+            "VALUES (%s, %s, %s, 'check_in_help', 'resolved')",
+            (uuid4(), home_id, f"em-{uuid4().hex[:8]}"),
+        )
+    claims = SessionClaims(
+        iss="suresight-host",
+        aud="suresight-mcp",
+        jti=new_ulid(),
+        iat=int(datetime.now(UTC).timestamp()),
+        exp=int(datetime.now(UTC).timestamp()) + 120,
+        user_id=user_id,
+        member_id=member_id,
+        home_id=home_id,
+        role="manager",
+        can_look_in=False,
+        channel="app",
+    )
+    read_pool = create_read_pool(make_conninfo(dsn, user="suresight_ro"), min_size=1, max_size=1)
+    typed_pool = cast(ConnectionPool[Connection[dict[str, object]]], read_pool)
+    yield HomeReadFixture(typed_pool, claims, home_id, camera_ref)
+    read_pool.close()
+    with connect(dsn, autocommit=True) as connection:
+        connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
+        connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
+
+
+@pytest.mark.parametrize(
+    ("view", "detail", "expected"),
+    [
+        ("overview", "brief", "Front door"),
+        ("circle", "brief", "Home read member"),
+        ("settings", "brief", "check-in"),
+        ("setup", "brief", "ring_link: needs setup"),
+        ("changes", "brief", "no changes entries found"),
+        ("events", "brief", "check_in_help (resolved)"),
+    ],
+)
+def test_home_read_views_query_migrated_columns(
+    home_read_fixture: HomeReadFixture,
+    view: str,
+    detail: str,
+    expected: str,
+) -> None:
+    """Every advertised view executes against the current Postgres migrations."""
+    result = read_home(
+        home_read_fixture.pool,
+        home_read_fixture.claims,
+        home_read_fixture.home_id,
+        view,
+        None,
+        10,
+        None,
+        detail,
+    )
+    assert not result.is_error
+    assert expected in _result_text(result)
+
+
+def test_home_read_full_detail_includes_camera_fields(home_read_fixture: HomeReadFixture) -> None:
+    """The full overview returns migrated power and encryption metadata."""
+    result = read_home(
+        home_read_fixture.pool,
+        home_read_fixture.claims,
+        home_read_fixture.home_id,
+        "overview",
+        None,
+        10,
+        None,
+        "full",
+    )
+    assert "Power: battery; encryption: none" in _result_text(result)
+
+
+@pytest.mark.parametrize(
+    ("role", "expected_views"),
+    [
+        ("holder", ["changes", "circle", "events", "overview", "settings", "setup"]),
+        ("manager", ["changes", "circle", "events", "overview", "settings", "setup"]),
+        ("person_at_home", ["changes", "events", "overview", "settings"]),
+        ("circle_member", ["circle", "events", "overview"]),
+        ("system_agent", ["changes", "circle", "events", "overview", "settings", "setup"]),
+    ],
+)
+def test_home_read_acl_matches_published_tool_schema(
+    role: SessionRole, expected_views: list[str]
+) -> None:
+    """Runtime authorization uses the same view set the MCP schema advertises."""
+    assert list(home_views_for_role(role)) == expected_views
+    schema = input_schema_for("home_read", role)
+    properties = cast(dict[str, object], schema["properties"])
+    view_schema = cast(dict[str, object], properties["view"])
+    assert isinstance(view_schema, dict)
+    assert view_schema["enum"] == expected_views
+
+
+def _result_text(result: ToolResult) -> str:
+    """Extract plain text from FastMCP's normalized tool result content."""
+    content = result.content
+    if isinstance(content, str):
+        return content
+    return "\n".join(block.text for block in content if isinstance(block, TextContent))

@@ -38,7 +38,7 @@ def _ring_settings() -> RingSettings:
 def _worker_settings(database_url: str) -> WorkerSettings:
     return WorkerSettings(
         database_url=database_url,
-        app_alembic_head="019_camera_check_delivery",
+        app_alembic_head="020_camera_consent_read_access",
         agent_internal_url="http://agent.invalid",
         agent_internal_token=SecretStr("synthetic-worker-token"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",

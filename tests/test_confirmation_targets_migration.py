@@ -30,6 +30,10 @@ _INTERMEDIATE_REVISIONS = {
     "014_drop_legacy_checkin_flag",
     "015_sms_inbound_events",
     "016_agent_thread_registry",
+    "017_worker_camera_weather",
+    "018_census_weather_locations",
+    "019_camera_check_delivery",
+    "020_camera_consent_read_access",
 }
 _TARGET_REVISION = "005_confirmation_notice"
 
@@ -638,7 +642,7 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
         ).fetchone() == (0,)
 
     command.upgrade(config, "head")
-    assert _current_revision(database_url) == "016_agent_thread_registry"
+    assert _current_revision(database_url) == "020_camera_consent_read_access"
     with connect(database_url, autocommit=True) as connection:
         assert connection.execute(
             """SELECT count(*) FROM information_schema.columns

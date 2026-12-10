@@ -237,7 +237,7 @@ def _api_client(
 ) -> TestClient:
     """Create an app with only the test's verified session identity injected."""
     app = create_app(
-        ApiSettings(database_url=database_url, app_alembic_head="016_agent_thread_registry"),
+        ApiSettings(database_url=database_url, app_alembic_head="020_camera_consent_read_access"),
         ring_settings=ring_settings,
     )
 
@@ -669,9 +669,10 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
         )
     worker_settings = WorkerSettings(
         database_url=database_url,
-        app_alembic_head="016_agent_thread_registry",
+        app_alembic_head="020_camera_consent_read_access",
         agent_internal_url="http://agent.invalid",
         agent_internal_token=SecretStr("synthetic-agent-token-for-tests"),
+        weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
 
     deleted = sweep_expired_confirmations(

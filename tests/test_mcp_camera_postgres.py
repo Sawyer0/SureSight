@@ -1,0 +1,241 @@
+"""Camera MCP tool acceptance against the migrated Postgres schema."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import cast
+from uuid import UUID, uuid4
+
+import cv2
+import numpy as np
+import pytest
+from psycopg import connect
+from psycopg.conninfo import make_conninfo
+from services.mcp.camera_check_tool import create_camera_check_tool
+from services.mcp.camera_tool_runtime import CameraToolRuntime
+from services.mcp.database import ToolDatabasePools
+from services.mcp.media_get_tool import create_media_get_tool
+
+from database_settings import DatabaseSettings
+from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.jobs.ids import new_ulid
+from suresight_core.vision.media_store import MediaStore
+from suresight_core.vision.settings import VisionSettings
+
+
+class FakeContext:
+    def __init__(self, state: Mapping[str, object]) -> None:
+        self.state = state
+
+    async def get_state(self, key: str) -> object:
+        return self.state.get(key)
+
+
+@dataclass(frozen=True)
+class CameraToolFixture:
+    home_id: UUID
+    member_id: UUID
+    camera_ref: str
+    database_url: str
+    pools: ToolDatabasePools
+    context: FakeContext
+    claims: SessionClaims
+    runtime: CameraToolRuntime
+    s3: FakeS3
+
+
+class FakeFrameSource:
+    def __init__(self, frame: bytes) -> None:
+        self.frame = frame
+
+    async def latest_in_range(self, device_id: str, start: datetime, end: datetime) -> bytes:
+        assert device_id.startswith("ring-") and start < end
+        return self.frame
+
+    async def event_history(self, device_id: str, start: datetime) -> tuple[int, ...]:
+        return ()
+
+    async def at_timestamp(self, device_id: str, timestamp_ms: int) -> bytes:
+        assert device_id.startswith("ring-") and timestamp_ms > 0
+        return self.frame
+
+    async def recorded_mp4(self, device_id: str, timestamp_ms: int) -> None:
+        return None
+
+    async def live_frames(
+        self, device_id: str, *, protocol: str, timeout_seconds: int
+    ) -> tuple[bytes, ...]:
+        raise AssertionError("the recorded image fast path should be used")
+
+
+class FakeS3:
+    def __init__(self) -> None:
+        self.objects: list[dict[str, object]] = []
+
+    def put_object(self, **kwargs: object) -> Mapping[str, object]:
+        self.objects.append(kwargs)
+        return {}
+
+    def generate_presigned_url(
+        self,
+        ClientMethod: str,
+        *,
+        Params: Mapping[str, str],
+        ExpiresIn: int,
+    ) -> str:
+        assert ClientMethod == "get_object" and ExpiresIn == 600
+        return f"https://media.invalid/{Params['Key']}"
+
+
+@pytest.fixture
+def camera_tool_fixture(
+    camera_consented_home: tuple[UUID, UUID, UUID],
+) -> Iterator[CameraToolFixture]:
+    home_id, _holder_user_id, resident_user_id = camera_consented_home
+    database_url = DatabaseSettings.load().database_url
+    device_id, ring_link_id = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    camera_ref = f"cam-{device_id.hex[:8]}"
+    with connect(database_url, autocommit=True) as connection:
+        resident = connection.execute(
+            "SELECT id FROM app.members WHERE home_id = %s AND role = 'person_at_home'",
+            (home_id,),
+        ).fetchone()
+        assert resident is not None and isinstance(resident[0], UUID)
+        member_id = resident[0]
+        connection.execute(
+            """INSERT INTO app.home_consents
+               (home_id, member_id, purpose, accepted_at, channel, consent_text_version)
+               VALUES (%s, %s, 'look_in', %s, 'app', 'camera-test-v1')""",
+            (home_id, member_id, now),
+        )
+        connection.execute(
+            "UPDATE app.homes SET media_photos_enabled = TRUE WHERE id = %s", (home_id,)
+        )
+        connection.execute(
+            """INSERT INTO app.ring_links
+               (id, home_id, ring_account_id, ring_location_id, status)
+               VALUES (%s, %s, %s, %s, 'active')""",
+            (
+                ring_link_id,
+                home_id,
+                f"test-account-{ring_link_id}",
+                f"test-location-{ring_link_id}",
+            ),
+        )
+        connection.execute(
+            """INSERT INTO app.devices
+               (id, home_id, ring_device_id, short_ref, name, is_online)
+               VALUES (%s, %s, %s, %s, 'MCP camera test', TRUE)""",
+            (device_id, home_id, f"ring-{device_id}", camera_ref),
+        )
+
+    read_dsn = make_conninfo(database_url, user="suresight_ro")
+    write_dsn = make_conninfo(database_url, user="suresight_rw")
+    pools = ToolDatabasePools(read_dsn, write_dsn)
+    read_pool = pools.readonly
+    current = int(now.timestamp())
+    claims = SessionClaims(
+        iss="suresight-host",
+        aud="suresight-mcp",
+        jti=new_ulid(),
+        iat=current,
+        exp=current + 120,
+        user_id=resident_user_id,
+        member_id=member_id,
+        home_id=home_id,
+        role="person_at_home",
+        can_look_in=False,
+        channel="app",
+        request_id=new_ulid(),
+    )
+    image = np.indices((160, 160)).sum(axis=0).astype(np.uint8) * 3
+    ok, encoded = cv2.imencode(".jpg", cv2.cvtColor(image, cv2.COLOR_GRAY2BGR))
+    assert ok
+    source = FakeFrameSource(encoded.tobytes())
+    s3 = FakeS3()
+
+    def frame_source_factory(
+        pools: ToolDatabasePools,
+        ring_link_id: UUID,
+        request_id: str,
+    ) -> FakeFrameSource:
+        assert isinstance(ring_link_id, UUID) and request_id
+        return source
+
+    def media_store_factory(settings: VisionSettings) -> MediaStore:
+        assert settings.media_retention_days == 30
+        return MediaStore(s3, "test-camera-deliveries")
+
+    runtime = CameraToolRuntime(
+        vision_settings=VisionSettings(),
+        ring_settings=None,
+        frame_source_factory=frame_source_factory,
+        media_store_factory=media_store_factory,
+    )
+    context = FakeContext(
+        {
+            "suresight_session_claims": claims,
+            "suresight_database_pool": read_pool,
+            "suresight_database_pools": pools,
+        }
+    )
+    yield CameraToolFixture(
+        home_id, member_id, camera_ref, database_url, pools, context, claims, runtime, s3
+    )
+    pools.close()
+    with connect(database_url, autocommit=True) as connection:
+        connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
+
+
+@pytest.mark.asyncio
+async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
+    camera_tool_fixture: CameraToolFixture,
+) -> None:
+    fixture = camera_tool_fixture
+    home_id, member_id = fixture.home_id, fixture.member_id
+    camera_ref, database_url = fixture.camera_ref, fixture.database_url
+    context, runtime, s3 = fixture.context, fixture.runtime, fixture.s3
+    camera_check = cast(Callable[..., Awaitable[object]], create_camera_check_tool(runtime))
+    media_get = cast(Callable[..., Awaitable[object]], create_media_get_tool(runtime))
+    checked = await camera_check(device=camera_ref, context=context)
+    recorded = await media_get(
+        kind="snapshot",
+        device=camera_ref,
+        context=context,
+        at="2026-01-01T00:00:00Z",
+    )
+    assert isinstance(checked, dict) and checked["status"] == "LIVE_VIEW_UNAVAILABLE"
+    assert isinstance(recorded, dict) and recorded["status"] == "DELIVERED"
+    assert len(s3.objects) == 2
+    assert all(item["ContentType"] == "image/jpeg" for item in s3.objects)
+    with connect(database_url) as connection:
+        connection.execute(
+            "UPDATE app.homes SET media_photos_enabled = FALSE WHERE id = %s", (home_id,)
+        )
+        connection.execute(
+            "INSERT INTO app.emergencies (id, home_id, short_ref, reason) "
+            "VALUES (%s, %s, %s, 'camera_dark_no_answer')",
+            (uuid4(), home_id, f"emergency-{uuid4()}"),
+        )
+    emergency_media = await media_get(kind="snapshot", device=camera_ref, context=context)
+    assert isinstance(emergency_media, dict) and emergency_media["status"] == "DELIVERED"
+    with connect(database_url) as connection:
+        counter = connection.execute(
+            """SELECT count FROM app.usage_counters
+               WHERE home_id = %s AND member_id = %s AND kind = 'camera_check'""",
+            (home_id, member_id),
+        ).fetchone()
+    assert counter == (1,)
+    manager_claims = fixture.claims.model_copy(update={"role": "manager", "can_look_in": False})
+    denied_context = FakeContext({**context.state, "suresight_session_claims": manager_claims})
+    denied_check = await camera_check(device=camera_ref, context=denied_context)
+
+    system_claims = manager_claims.model_copy(update={"role": "system_agent"})
+    media_context = FakeContext({**context.state, "suresight_session_claims": system_claims})
+    denied_media = await media_get(kind="snapshot", device=camera_ref, context=media_context)
+    assert getattr(denied_check, "is_error", False)
+    assert getattr(denied_media, "is_error", False)
+    assert len(s3.objects) == 3

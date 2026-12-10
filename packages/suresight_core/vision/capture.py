@@ -61,7 +61,7 @@ class CaptureRequest(BaseModel):
     device_id: str
     since: datetime
     power: CapturePower
-    stream_protocol: str
+    stream_protocol: str | None
     recorded_at_ms: int | None = None
     live_transport_verified: bool = False
 
@@ -97,10 +97,19 @@ async def capture_frames(source: FrameSource, request: CaptureRequest) -> Captur
             return recorded_frames
 
         if not request.live_transport_verified:
+            transport_name = (
+                request.stream_protocol.upper()
+                if request.stream_protocol is not None
+                else "Live camera transport"
+            )
             raise SureSightError(
                 "LIVE_TRANSPORT_UNVERIFIED",
-                f"{request.stream_protocol.upper()} capture is assumed and requires "
-                "Ring kit verification",
+                f"{transport_name} capture is assumed and requires Ring kit verification",
+            )
+        if request.stream_protocol is None:
+            raise SureSightError(
+                "LIVE_TRANSPORT_UNVERIFIED",
+                "Live camera capture requires an explicitly configured stream protocol",
             )
         timeout = (
             BATTERY_CAPTURE_TIMEOUT_SECONDS
@@ -185,7 +194,10 @@ def _validate_request(request: CaptureRequest) -> None:
         raise ValueError("device_id is required")
     if request.since.tzinfo is None or request.since.utcoffset() is None:
         raise ValueError("since must be timezone-aware")
-    if request.stream_protocol.lower() not in {"rtsps", "whep"}:
+    if request.stream_protocol is not None and request.stream_protocol.lower() not in {
+        "rtsps",
+        "whep",
+    }:
         raise ValueError("stream_protocol must be RTSPS or WHEP")
     if request.since > datetime.now(UTC) + timedelta(seconds=5):
         raise ValueError("since cannot be in the future")
@@ -313,10 +325,18 @@ class RingMediaSource:
         )
 
     async def recorded_mp4(self, device_id: str, timestamp_ms: int) -> bytes | None:
+        return await self.recorded_clip(device_id, timestamp_ms, duration_seconds=5)
+
+    async def recorded_clip(
+        self, device_id: str, timestamp_ms: int, *, duration_seconds: int
+    ) -> bytes | None:
+        """Download an existing Ring MP4 without storing or triggering recording."""
+        if not 1 <= duration_seconds <= 60:
+            raise ValueError("duration_seconds must be between 1 and 60")
         client = self._json_client()
         payload = {
             "timestamp": timestamp_ms,
-            "duration": 5000,
+            "duration": duration_seconds * 1000,
             "video_options": {
                 "codec": "avc",
                 "frame_rate": 5,
