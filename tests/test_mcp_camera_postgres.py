@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import cv2
+import httpx
 import numpy as np
 import pytest
 from fastmcp.tools.base import ToolResult
@@ -24,7 +26,17 @@ from database_settings import DatabaseSettings
 from suresight_core.authz.live_view_tokens import verify_live_view_ticket
 from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.channels.delivery_types import Notification, ProviderReceipt
+from suresight_core.db.live_camera_sessions import (
+    active_live_camera_session,
+    consume_live_camera_ticket,
+    due_live_camera_sessions,
+    mark_live_camera_session_closed,
+    record_live_camera_close_failure,
+    record_live_camera_session,
+)
+from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import new_ulid
+from suresight_core.vision.live_session_transport import delete_ring_live_session
 from suresight_core.vision.media_store import MediaStore
 from suresight_core.vision.settings import VisionSettings
 
@@ -246,7 +258,7 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     assert "live_view_url" in checked
     assert isinstance(checked["live_view_url"], str)
     live_url = checked["live_view_url"]
-    ticket = live_url.rsplit("/", maxsplit=1)[-1]
+    ticket = urlsplit(live_url).path.rsplit("/", maxsplit=1)[-1]
     assert runtime.live_view_signing_key is not None
     ticket_claims = verify_live_view_ticket(ticket, runtime.live_view_signing_key)
     assert ticket_claims.member_id == member_id
@@ -338,10 +350,72 @@ async def test_camera_check_keeps_snapshot_when_live_view_link_cannot_be_signed(
     assert "media_url" in result
     assert isinstance(result["media_url"], str)
     assert "live_view_url" not in result
-
     with connect(fixture.database_url, autocommit=True) as connection:
         assert connection.execute(
             """SELECT count FROM app.usage_counters
                WHERE home_id = %s AND member_id = %s AND kind = 'camera_check'""",
             (fixture.home_id, fixture.member_id),
         ).fetchone() == (1,)
+
+
+@pytest.mark.asyncio
+async def test_live_camera_session_survives_restart_and_deletes_exact_location(
+    camera_tool_fixture: CameraToolFixture,
+) -> None:
+    fixture = camera_tool_fixture
+    camera_check = cast(Callable[..., Awaitable[object]], create_camera_check_tool(fixture.runtime))
+    result = await camera_check(device=fixture.camera_ref, context=fixture.context)
+    assert isinstance(result, dict) and isinstance(result["live_view_url"], str)
+    ticket = urlsplit(result["live_view_url"]).path.rsplit("/", maxsplit=1)[-1]
+    signing_key = fixture.runtime.live_view_signing_key
+    assert signing_key is not None
+    claims = verify_live_view_ticket(ticket, signing_key)
+    session_id = uuid4()
+    opened_at = datetime.now(UTC)
+    location_url = (
+        "https://api.amazonvision.com/v1/devices/ring-camera/media/streaming/whep/sessions/"
+        "session-1?location=us-east-1"
+    )
+
+    with connect(fixture.database_url, autocommit=True) as connection:
+        ring_ticket = consume_live_camera_ticket(connection, claims, opened_at)
+        assert ring_ticket is not None and ring_ticket.ring_device_id.startswith("ring-")
+        assert consume_live_camera_ticket(connection, claims, opened_at) is None
+        assert record_live_camera_session(
+            connection,
+            claims.jti,
+            session_id,
+            ring_ticket.ring_link_id,
+            location_url,
+            opened_at,
+            opened_at + timedelta(seconds=30),
+        )
+        active = active_live_camera_session(connection, session_id, claims.user_id)
+        assert active is not None and active.ring_location_url == location_url
+    with connect(fixture.database_url, autocommit=True) as connection:
+        recovered = due_live_camera_sessions(connection, opened_at + timedelta(seconds=31))
+        assert recovered == (active,)
+
+    deleted_urls: list[str] = []
+
+    def ring_delete(request: httpx.Request) -> httpx.Response:
+        deleted_urls.append(str(request.url))
+        assert request.headers["authorization"] == "Bearer ring-token-test"
+        return httpx.Response(503 if len(deleted_urls) == 1 else 204)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(ring_delete), follow_redirects=False
+    ) as client:
+        with pytest.raises(SureSightError, match="HTTP 503"):
+            await delete_ring_live_session(client, active.ring_location_url, "ring-token-test")
+        failed_at = opened_at + timedelta(seconds=31)
+        with connect(fixture.database_url, autocommit=True) as connection:
+            assert record_live_camera_close_failure(connection, session_id, failed_at)
+            assert due_live_camera_sessions(connection, failed_at) == ()
+            recovered = due_live_camera_sessions(connection, failed_at + timedelta(seconds=2))
+            assert recovered == (active,)
+        await delete_ring_live_session(client, active.ring_location_url, "ring-token-test")
+    assert deleted_urls == [location_url, location_url]
+    with connect(fixture.database_url, autocommit=True) as connection:
+        assert mark_live_camera_session_closed(connection, session_id, datetime.now(UTC))
+        assert active_live_camera_session(connection, session_id, claims.user_id) is None

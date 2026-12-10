@@ -37,6 +37,7 @@ _INTERMEDIATE_REVISIONS = {
     "020_camera_consent_read_access",
     "021_battery_watch_per_camera",
     "022_live_camera_sessions",
+    "023_live_camera_close_retries",
 }
 _TARGET_REVISION = "005_confirmation_notice"
 
@@ -648,7 +649,7 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
         ).fetchone() == (0,)
 
     command.upgrade(config, "head")
-    assert _current_revision(database_url) == "022_live_camera_sessions"
+    assert _current_revision(database_url) == "023_live_camera_close_retries"
     with connect(database_url, autocommit=True) as connection:
         assert connection.execute(
             """SELECT pg_get_userbyid(relowner) FROM pg_class
@@ -674,6 +675,11 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
             """SELECT has_table_privilege('suresight_rw', 'app.live_camera_sessions', 'UPDATE'),
                       has_table_privilege('suresight_ro', 'app.live_camera_sessions', 'SELECT')"""
         ).fetchone() == (True, False)
+        assert connection.execute(
+            """SELECT count(*) FROM information_schema.columns
+               WHERE table_schema = 'app' AND table_name = 'live_camera_sessions'
+                 AND column_name IN ('close_attempts', 'close_retry_at')"""
+        ).fetchone() == (2,)
 
     command.downgrade(config, "019_camera_check_delivery")
     assert _current_revision(database_url) == "019_camera_check_delivery"
