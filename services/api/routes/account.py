@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -11,6 +12,7 @@ from psycopg import connect
 from pydantic import BaseModel, ConfigDict
 from services.api.account_media import S3AccountMediaPurger, S3PurgeClient
 from services.api.authentication import trusted_user_id
+from services.api.metrics import ApiMetrics
 from services.api.routes.auth import COOKIE_NAME
 from services.api.settings import Settings
 from services.api.web_sessions import revoke_cookie
@@ -44,7 +46,7 @@ def register_account_routes(
     """Register an account purge endpoint with explicit storage configuration."""
     app.add_api_route(
         "/account",
-        _delete_account_endpoint(settings, ring_settings, s3_client),
+        _delete_account_endpoint(settings, ring_settings, s3_client, app),
         methods=["DELETE"],
         status_code=200,
     )
@@ -54,6 +56,7 @@ def _delete_account_endpoint(
     settings: Settings,
     ring_settings: RingSettings | None,
     s3_client: S3PurgeClient | None,
+    app: FastAPI,
 ):
     def delete_account(
         body: AccountDeletionRequest, request: Request, response: Response
@@ -72,8 +75,16 @@ def _delete_account_endpoint(
         )
         appstore_unlink_required = False
         if ring_link_id is not None and ring_settings is not None:
+            metrics = getattr(app.state, "api_metrics", None)
+            if not isinstance(metrics, ApiMetrics):
+                raise RuntimeError("API metrics are unavailable for Ring token refresh")
+            observer: Callable[[], None] = metrics.observe_ring_token_refresh_failure
             appstore_unlink_required = _unlink_ring(
-                settings, ring_settings, ring_link_id, request_id
+                settings,
+                ring_settings,
+                ring_link_id,
+                request_id,
+                observer,
             )
         try:
             media_count = S3AccountMediaPurger(
@@ -199,9 +210,16 @@ def _unlink_ring(
     ring_settings: RingSettings,
     link_id: UUID,
     request_id: str,
+    observe_refresh_failure: Callable[[], None] | None,
 ) -> bool:
     with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
-        token = get_ring_token(conn, link_id, ring_settings, request_id)
+        token = get_ring_token(
+            conn,
+            link_id,
+            ring_settings,
+            request_id,
+            observe_refresh_failure=observe_refresh_failure,
+        )
         client = RingClient(ring_settings, link_id, lambda _: token)
         try:
             client.request_json("DELETE", "/v1/accounts/me/app-integrations")

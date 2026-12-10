@@ -28,6 +28,22 @@ _REDACTION_RULES = [
         pattern=re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{128,}={0,2}(?![A-Za-z0-9+/])"),
         replace="[REDACTED_BASE64]",
     ),
+    StringNodeRule(
+        pattern=re.compile(
+            r"\b[A-Z][a-z]{1,40}(?:[-'][A-Z]?[a-z]+)?\s+"
+            r"[A-Z][a-z]{1,40}(?:[-'][A-Z]?[a-z]+)?\b"
+        ),
+        replace="[REDACTED_NAME]",
+    ),
+    StringNodeRule(
+        pattern=re.compile(
+            r"\b\d{1,6}\s+(?:[NSEW]\.\s+)?(?:[A-Za-z0-9.'-]+\s+){1,5}"
+            r"(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|"
+            r"Court|Ct|Circle|Cir|Way|Parkway|Pkwy)\.?\b",
+            re.IGNORECASE,
+        ),
+        replace="[REDACTED_ADDRESS]",
+    ),
 ]
 
 

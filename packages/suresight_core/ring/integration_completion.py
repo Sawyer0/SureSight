@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -31,6 +31,7 @@ def process_ring_integration_completion(
     now: datetime,
     *,
     job_id: int | None = None,
+    observe_refresh_failure: Callable[[], None] | None = None,
 ) -> CompletionAttempt | None:
     """Claim one durable job, PATCH Ring, and fence the completion or retry."""
     with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
@@ -49,7 +50,11 @@ def process_ring_integration_completion(
             ring_settings,
             link_id,
             lambda requested_id: _provide_ring_auth(
-                database_url, ring_settings, requested_id, job.request_id
+                database_url,
+                ring_settings,
+                requested_id,
+                job.request_id,
+                observe_refresh_failure,
             ),
         )
         client.request_json(
@@ -100,7 +105,14 @@ def _provide_ring_auth(
     ring_settings: RingSettings,
     link_id: UUID,
     request_id: str,
+    observe_refresh_failure: Callable[[], None] | None,
 ) -> str:
     """Refresh and retrieve one Ring access token through the shared lock path."""
     with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
-        return get_ring_token(connection, link_id, ring_settings, request_id)
+        return get_ring_token(
+            connection,
+            link_id,
+            ring_settings,
+            request_id,
+            observe_refresh_failure=observe_refresh_failure,
+        )

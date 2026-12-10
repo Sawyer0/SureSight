@@ -2409,6 +2409,7 @@ dependencies = [
     { name = "boto3" },
     { name = "fastapi" },
     { name = "fastmcp" },
+    { name = "httpx" },
     { name = "langchain", extra = ["mcp"] },
     { name = "langchain-aws" },
     { name = "langgraph" },
@@ -2423,7 +2424,6 @@ dependencies = [
 
 [package.optional-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -2437,7 +2437,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.35,<2" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "fastmcp", specifier = ">=4.2.7,<5" },
-    { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.28,<1" },
+    { name = "httpx", specifier = "==0.29.0" },
     { name = "langchain", extras = ["mcp"], specifier = ">=1.5.2,<2" },
     { name = "langchain-aws", specifier = ">=1,<2" },
     { name = "langgraph", specifier = ">=1.0,<2" },

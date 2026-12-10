@@ -1,9 +1,14 @@
 """FastAPI application entrypoint for SureSight ingress."""
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from services.api.confirmations import ConfirmationResumeClient, register_confirmation_routes
 from services.api.login_challenges import EmailCodeSender
+from services.api.metrics import ApiMetrics
 from services.api.settings import Settings
 from services.api.status import register_status_routes
 
@@ -20,7 +25,15 @@ def create_app(
 ) -> FastAPI:
     """Create the ingress application and validate its required settings."""
     configured = settings or Settings.load()
-    app = FastAPI(title="SureSight API")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=None)) as agent_client:
+            app.state.agent_http_client = agent_client
+            yield
+
+    app = FastAPI(title="SureSight API", lifespan=lifespan)
+    app.state.api_metrics = ApiMetrics()
     if configured.app_origin is not None:
         app.add_middleware(
             CORSMiddleware,
@@ -31,6 +44,7 @@ def create_app(
         )
     from services.api.routes.account import register_account_routes
     from services.api.routes.auth import register_auth_routes
+    from services.api.routes.chat import register_chat_routes
     from services.api.routes.checkins import register_checkin_routes
     from services.api.routes.sms import register_sms_routes
 
@@ -51,6 +65,7 @@ def create_app(
     register_auth_routes(app, configured, configured_email_sender, sms_sender)
     register_account_routes(app, configured, ring_settings)
     register_checkin_routes(app, configured)
+    register_chat_routes(app, configured)
     register_sms_routes(app, configured, resume_client, sms_sender)
     register_status_routes(app, configured)
     register_confirmation_routes(app, configured, resume_client)

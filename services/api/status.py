@@ -31,3 +31,10 @@ def register_status_routes(app: FastAPI, settings: Settings) -> None:
             logger.exception("api_readiness_failed", extra={"event": "api_readiness_failed"})
             raise HTTPException(status_code=503, detail="API is not ready") from error
         return {"status": "ready"}
+
+    @app.get("/metrics")
+    def metrics() -> dict[str, int]:
+        value = getattr(app.state, "api_metrics", None)
+        if value is None or not hasattr(value, "snapshot"):
+            raise HTTPException(status_code=503, detail="API metrics are unavailable")
+        return value.snapshot()

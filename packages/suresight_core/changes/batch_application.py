@@ -25,6 +25,7 @@ from suresight_core.changes.change_values import (
 from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.changes.contracts import ValidatedChange, canonical_batch_hash
 from suresight_core.db.refs import allocate_short_ref
+from suresight_core.jobs.ids import require_ulid
 from suresight_core.ring.crypto import TokenKeyring
 
 
@@ -34,9 +35,12 @@ def apply_confirmed_changes(
     now: datetime,
     *,
     invitation_keyring: TokenKeyring | None = None,
+    request_id: str | None = None,
 ) -> tuple[AppliedChange, ...]:
     """Apply an approved confirmation once, with its audit rows in one transaction."""
     require_utc(now)
+    if request_id is not None:
+        request_id = require_ulid(request_id)
     with connection.transaction():
         pending_status = _lock_and_validate_approved_batch(connection, confirmation)
         existing = _existing_applied_batch(connection, confirmation, pending_status, now)
@@ -47,6 +51,7 @@ def apply_confirmed_changes(
             confirmation,
             now,
             invitation_keyring,
+            request_id,
         )
         _mark_confirmation_applied(connection, confirmation, now)
         return applied
@@ -111,6 +116,7 @@ def _apply_batch_targets(
     confirmation: PendingConfirmation,
     now: datetime,
     invitation_keyring: TokenKeyring | None,
+    request_id: str | None,
 ) -> tuple[AppliedChange, ...]:
     """Apply each confirmed type and append its immutable audit snapshot."""
     applied: list[AppliedChange] = []
@@ -130,6 +136,7 @@ def _apply_batch_targets(
             params=params,
             now=now,
             invitation_keyring=invitation_keyring,
+            request_id=request_id,
         )
         applied.append(_insert_change_log(connection, confirmation, kind, snapshots, reversible))
     return tuple(applied)

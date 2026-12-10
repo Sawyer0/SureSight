@@ -31,3 +31,11 @@ def register_status_routes(app: FastAPI, settings: Settings) -> None:
             logger.exception("agent_readiness_failed", extra={"event": "agent_readiness_failed"})
             raise HTTPException(status_code=503, detail="Agent is not ready") from error
         return {"status": "ready"}
+
+    @app.get("/metrics")
+    def metrics() -> dict[str, object]:
+        """Expose tool metrics with bounded tool/outcome/error-code labels."""
+        value = getattr(app.state, "agent_metrics", None)
+        if value is None or not hasattr(value, "snapshot"):
+            raise HTTPException(status_code=503, detail="Agent metrics are unavailable")
+        return value.snapshot()

@@ -22,6 +22,7 @@ from services.api.settings import Settings
 from database_settings import DatabaseSettings
 from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.changes.contracts import ValidatedChange, canonical_batch_hash
+from suresight_core.jobs.ids import require_ulid
 
 _SIGNING_KEY = "test-only-inbound-sms-signing-key-32-bytes"
 
@@ -30,10 +31,15 @@ class ResumeRecorder:
     """Capture confirmation resume dispatches without a live agent service."""
 
     def __init__(self) -> None:
-        self.requests: list[tuple[UUID, ConfirmationAction]] = []
+        self.requests: list[tuple[UUID, ConfirmationAction, str | None]] = []
 
-    def resume(self, confirmation: PendingConfirmation, action: ConfirmationAction) -> None:
-        self.requests.append((confirmation.id, action))
+    def resume(
+        self,
+        confirmation: PendingConfirmation,
+        action: ConfirmationAction,
+        request_id: str | None = None,
+    ) -> None:
+        self.requests.append((confirmation.id, action, request_id))
 
 
 class ReplyRecorder:
@@ -109,7 +115,7 @@ def _client(
 ) -> TestClient:
     settings = Settings(
         database_url=DatabaseSettings.load().database_url,
-        app_alembic_head="016_agent_thread_registry",
+        app_alembic_head="020_camera_consent_read_access",
         app_origin="https://app.example.test" if reply_sender is not None else None,
         sms_inbound_enabled=enabled,
         sms_inbound_signing_key=SecretStr(_SIGNING_KEY),
@@ -160,6 +166,8 @@ def test_inbound_sms_records_approval_once_and_rejects_duplicate_message(
     assert len(recorder.requests) == 1
     assert recorder.requests[0][0] == confirmation_id
     assert recorder.requests[0][1] == "accept"
+    assert isinstance(recorder.requests[0][2], str)
+    assert require_ulid(recorder.requests[0][2]) == recorder.requests[0][2]
     with connect(DatabaseSettings.load().database_url) as connection:
         assert connection.execute(
             "SELECT status FROM app.pending_confirmations WHERE id = %s", (confirmation_id,)

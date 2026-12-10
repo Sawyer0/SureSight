@@ -732,7 +732,20 @@ def test_export_and_delete_all_data_are_not_reversible(
                     changes=(change,),
                     now=now,
                 )
-                applied = apply_confirmed_changes(connection, confirmation, now)
+                request_id = new_ulid()
+                applied = apply_confirmed_changes(
+                    connection, confirmation, now, request_id=request_id
+                )
+                job_kind = "data_export" if change.kind == "export_data" else "ring_account_unlink"
+                job_request = connection.execute(
+                    "SELECT request_id FROM app.worker_jobs WHERE home_id = %s "
+                    "AND idempotency_key = %s",
+                    (
+                        home_id,
+                        f"confirmation:{confirmation.id}:{job_kind}",
+                    ),
+                ).fetchone()
+                assert job_request == (request_id,)
                 undo_confirmation = _approved_confirmation(
                     connection,
                     home_id=home_id,

@@ -39,9 +39,10 @@ def apply_change(
     params: Mapping[str, object],
     now: datetime,
     invitation_keyring: TokenKeyring | None,
+    request_id: str | None = None,
 ) -> tuple[list[dict[str, object]], bool]:
     member_result = apply_member_change(
-        connection, confirmation, kind, params, now, invitation_keyring
+        connection, confirmation, kind, params, now, invitation_keyring, request_id
     )
     if member_result is not None:
         return member_result
@@ -52,9 +53,9 @@ def apply_change(
     if device_result is not None:
         return device_result
     if kind == "export_data":
-        return create_export(connection, confirmation, now), False
+        return create_export(connection, confirmation, now, request_id), False
     if kind == "delete_all_data":
-        return queue_ring_unlink(connection, confirmation, params, now), False
+        return queue_ring_unlink(connection, confirmation, params, now, request_id), False
     raise ChangeApplicationError("VALIDATION", "The change type has no V1 target handler")
 
 
@@ -65,18 +66,31 @@ def apply_member_change(
     params: Mapping[str, object],
     now: datetime,
     invitation_keyring: TokenKeyring | None,
+    request_id: str | None = None,
 ) -> tuple[list[dict[str, object]], bool] | None:
     if kind == "invite_person_at_home":
         return (
             create_invitation(
-                connection, confirmation, params, "person_at_home", now, invitation_keyring
+                connection,
+                confirmation,
+                params,
+                "person_at_home",
+                now,
+                invitation_keyring,
+                request_id,
             ),
             True,
         )
     if kind == "invite_member":
         return (
             create_invitation(
-                connection, confirmation, params, "circle_member", now, invitation_keyring
+                connection,
+                confirmation,
+                params,
+                "circle_member",
+                now,
+                invitation_keyring,
+                request_id,
             ),
             True,
         )

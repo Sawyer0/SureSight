@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
@@ -9,7 +10,7 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from suresight_core.ring.client import InvalidGrantError, RingTokenClient
+from suresight_core.ring.client import InvalidGrantError, RingTokenClient, RingTokenRefreshError
 from suresight_core.ring.crypto import TokenKeyring, decrypt_token, encrypt_token
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.token_rows import (
@@ -47,6 +48,7 @@ def get_ring_token(
     settings: RingSettings,
     request_id: str,
     clock: Clock | None = None,
+    observe_refresh_failure: Callable[[], None] | None = None,
 ) -> str:
     """Return a valid access token, serializing refreshes on the ring_links row."""
     if not request_id:
@@ -71,6 +73,7 @@ def get_ring_token(
                 settings,
                 request_id,
                 now,
+                observe_refresh_failure,
             )
             if not invalid_grant:
                 refreshed = load_locked_ring_link(connection, link_id)
@@ -119,6 +122,7 @@ def _refresh_and_store(
     settings: RingSettings,
     request_id: str,
     now: datetime,
+    observe_refresh_failure: Callable[[], None] | None,
 ) -> bool:
     """Refresh and persist rotated tokens, or record invalid_grant in this transaction."""
     if link.refresh_token_enc is None:
@@ -133,8 +137,14 @@ def _refresh_and_store(
     try:
         tokens = RingTokenClient(settings).refresh(refresh_token)
     except InvalidGrantError:
+        if observe_refresh_failure is not None:
+            observe_refresh_failure()
         _record_invalid_grant(connection, link, link_id, request_id, now)
         return True
+    except RingTokenRefreshError:
+        if observe_refresh_failure is not None:
+            observe_refresh_failure()
+        raise
 
     version, access_envelope = encrypt_token(
         keyring, link_id, "access", tokens.access_token.get_secret_value()
