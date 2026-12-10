@@ -12,6 +12,7 @@ import pytest
 from psycopg import connect
 
 from database_settings import DatabaseSettings
+from suresight_core.jobs.ids import require_ulid
 from suresight_core.ring.webhooks import ingest_ring_webhook, verify_ring_signature
 
 
@@ -74,6 +75,10 @@ def test_ring_webhook_insert_and_followup_are_idempotent_in_postgres() -> None:
                 "SELECT count(*) FROM app.worker_jobs WHERE idempotency_key = %s",
                 (idempotency_key,),
             ).fetchone()
+            worker_request_id = connection.execute(
+                "SELECT request_id FROM app.worker_jobs WHERE idempotency_key = %s",
+                (idempotency_key,),
+            ).fetchone()
             fallback_event_count = connection.execute(
                 "SELECT count(*) FROM app.ring_webhook_events WHERE dedupe_key = %s",
                 (fallback_dedupe_key,),
@@ -84,6 +89,9 @@ def test_ring_webhook_insert_and_followup_are_idempotent_in_postgres() -> None:
             ).fetchone()
         assert event_count == (1,)
         assert job_count == (1,)
+        assert worker_request_id is not None and isinstance(worker_request_id[0], str)
+        assert require_ulid(worker_request_id[0]) == worker_request_id[0]
+        assert worker_request_id[0] != request_id
         assert fallback_event_count == (1,)
         assert fallback_job_count == (1,)
     finally:
