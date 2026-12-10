@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class WhepPlaygroundSettings(BaseSettings):
-    """Load the temporary virtual device and token without exposing either value."""
+    """Load smoke-test credentials and transport settings without exposing secrets."""
 
     model_config = SettingsConfigDict(env_prefix="SURESIGHT_WHEP_SMOKE_")
 
@@ -17,7 +17,6 @@ class WhepPlaygroundSettings(BaseSettings):
             "SURESIGHT_RING_DEVELOPER_ACCESS_TOKEN",
         )
     )
-    device_id: str
     api_base_url: str = "https://api.amazonvision.com"
     ice_server_url: str | None = "stun:stun.l.google.com:19302"
 

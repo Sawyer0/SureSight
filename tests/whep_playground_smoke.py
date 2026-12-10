@@ -7,8 +7,20 @@ import asyncio
 import httpx
 from pydantic import ValidationError
 
+from suresight_core.ring.device_discovery import RingDeviceCollection
 from suresight_core.vision.whep import receive_whep_frames
 from whep_playground_settings import WhepPlaygroundSettings
+
+
+def first_ring_device_id(payload: object) -> str:
+    """Select the first device ID returned by Ring's authenticated inventory."""
+    try:
+        inventory = RingDeviceCollection.model_validate(payload)
+    except ValidationError:
+        raise ValueError("Ring returned an invalid device inventory") from None
+    if not inventory.data:
+        raise ValueError("Ring returned no devices for the configured access token")
+    return inventory.data[0].id
 
 
 async def main() -> None:
@@ -29,10 +41,22 @@ async def main() -> None:
         timeout=httpx.Timeout(30.0, read=None),
         follow_redirects=False,
     ) as client:
+        inventory_response = await client.get(
+            f"{settings.api_base_url.rstrip('/')}/v1/devices",
+            headers={"Authorization": f"Bearer {settings.access_token.get_secret_value()}"},
+        )
+        if inventory_response.status_code != 200:
+            raise SystemExit(
+                f"Ring device discovery failed with HTTP {inventory_response.status_code}"
+            )
+        try:
+            ring_device_id = first_ring_device_id(inventory_response.json())
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
         frames = await receive_whep_frames(
             client,
             api_base_url=settings.api_base_url,
-            device_id=settings.device_id,
+            device_id=ring_device_id,
             access_token=settings.access_token.get_secret_value(),
             ice_server_url=settings.ice_server_url,
             timeout_seconds=30,
