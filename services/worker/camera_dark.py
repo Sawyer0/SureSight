@@ -51,7 +51,7 @@ def apply_nightly_lens_result(
 def create_camera_dark_check_in(
     connection: Connection[tuple[object, ...]], home_id: UUID, now: datetime
 ) -> None:
-    """Create one consented camera-dark check-in due immediately for normal escalation."""
+    """Schedule one consented camera-dark check-in with the 15-minute grace period."""
     if not check_in_consent_active(connection, home_id):
         return
     check_in_id = uuid4()

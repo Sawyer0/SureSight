@@ -21,11 +21,11 @@ from services.mcp.camera_tool_sources import create_frame_source
 
 from suresight_core.domain.errors import SureSightError
 from suresight_core.vision.bedrock_vision import BedrockVision
-from suresight_core.vision.capture import (
+from suresight_core.vision.capture import capture_frames
+from suresight_core.vision.capture_contracts import (
     CapturePower,
     CaptureRequest,
     FrameSource,
-    capture_frames,
 )
 from suresight_core.vision.lens_check import LensOutcome, check_frame
 
@@ -79,11 +79,26 @@ async def _run_camera_check(
             content="DEVICE_NOT_FOUND: no camera matches this home and selector",
             is_error=True,
         )
-    if runtime.ring_settings is None and runtime.frame_source_factory is None:
-        return ToolResult(
-            content="NOT_CONFIGURED: Ring camera access is not configured", is_error=True
-        )
+    eligible_cameras = [
+        camera for camera in cameras if camera.encryption_mode != "take" and camera.is_online
+    ]
+    if not eligible_cameras:
+        metadata = [
+            _metadata_result(
+                camera,
+                "TAKE_METADATA_ONLY" if camera.encryption_mode == "take" else "DEVICE_OFFLINE",
+            )
+            for camera in cameras
+        ]
+        return {"cameras": metadata} if selector.casefold() == "all" else metadata[0]
     request_id = claims.request_id or claims.jti
+    try:
+        source = create_frame_source(
+            runtime, state.pools, state.read_pool, claims.home_id, request_id
+        )
+    except (SureSightError, RuntimeError) as error:
+        code = error.code if isinstance(error, SureSightError) else "RING_LINK_BROKEN"
+        return ToolResult(content=f"{code}: {error}", is_error=True)
     with state.pools.readwrite.connection() as connection:
         if not consume_camera_check(connection, claims, now):
             return ToolResult(
@@ -104,13 +119,6 @@ async def _run_camera_check(
             ),
             is_error=True,
         )
-    try:
-        source = create_frame_source(
-            runtime, state.pools, state.read_pool, claims.home_id, request_id
-        )
-    except (SureSightError, RuntimeError) as error:
-        code = error.code if isinstance(error, SureSightError) else "RING_LINK_BROKEN"
-        return ToolResult(content=f"{code}: {error}", is_error=True)
     vision = BedrockVision(runtime.vision_settings)
     results = [
         await _check_camera(runtime, camera, source, vision, question, now) for camera in cameras

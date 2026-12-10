@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 import cv2
 import numpy as np
 import pytest
+from fastmcp.tools.base import ToolResult
+from mcp.types import TextContent
 from psycopg import connect
 from psycopg.conninfo import make_conninfo
 from services.mcp.camera_check_tool import create_camera_check_tool
@@ -239,3 +241,49 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     assert getattr(denied_check, "is_error", False)
     assert getattr(denied_media, "is_error", False)
     assert len(s3.objects) == 3
+
+
+@pytest.mark.asyncio
+async def test_camera_check_does_not_consume_quota_for_metadata_or_broken_link(
+    camera_tool_fixture: CameraToolFixture,
+) -> None:
+    fixture = camera_tool_fixture
+    camera_check = cast(Callable[..., Awaitable[object]], create_camera_check_tool(fixture.runtime))
+    with connect(fixture.database_url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE app.devices SET encryption_mode = 'take' WHERE home_id = %s",
+            (fixture.home_id,),
+        )
+
+    take_result = await camera_check(device=fixture.camera_ref, context=fixture.context)
+    assert isinstance(take_result, dict) and take_result["status"] == "TAKE_METADATA_ONLY"
+
+    with connect(fixture.database_url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE app.devices SET encryption_mode = 'none', is_online = FALSE WHERE home_id = %s",
+            (fixture.home_id,),
+        )
+    offline_result = await camera_check(device=fixture.camera_ref, context=fixture.context)
+    assert isinstance(offline_result, dict) and offline_result["status"] == "DEVICE_OFFLINE"
+
+    with connect(fixture.database_url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE app.devices SET is_online = TRUE WHERE home_id = %s", (fixture.home_id,)
+        )
+        connection.execute("DELETE FROM app.ring_links WHERE home_id = %s", (fixture.home_id,))
+    link_result = await camera_check(device=fixture.camera_ref, context=fixture.context)
+    assert isinstance(link_result, ToolResult) and link_result.is_error
+    assert any(
+        isinstance(item, TextContent) and item.text.startswith("RING_LINK_BROKEN:")
+        for item in link_result.content
+    )
+
+    with connect(fixture.database_url, autocommit=True) as connection:
+        assert (
+            connection.execute(
+                """SELECT count FROM app.usage_counters
+               WHERE home_id = %s AND member_id = %s AND kind = 'camera_check'""",
+                (fixture.home_id, fixture.member_id),
+            ).fetchone()
+            is None
+        )

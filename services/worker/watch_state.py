@@ -18,11 +18,11 @@ BATTERY_WATCH_LIMIT = 12
 def consume_battery_look(
     connection: Connection[tuple[object, ...]],
     home_id: UUID,
-    member_id: UUID | None,
+    device_id: UUID,
     timezone_name: str | None,
     now: datetime,
 ) -> None:
-    """Atomically enforce the home-local 12-look daily battery allowance."""
+    """Atomically enforce each camera's home-local 12-look daily allowance."""
     if timezone_name is None:
         row = connection.execute(
             "SELECT timezone FROM app.homes WHERE id = %s", (home_id,)
@@ -35,22 +35,14 @@ def consume_battery_look(
         .replace(hour=0, minute=0, second=0, microsecond=0, fold=0)
         .astimezone(UTC)
     )
-    counter_member = member_id
-    if counter_member is None:
-        row = connection.execute(
-            "SELECT id FROM app.members WHERE home_id = %s AND role = 'holder' ORDER BY id LIMIT 1",
-            (home_id,),
-        ).fetchone()
-        if row is None or not isinstance(row[0], UUID):
-            raise RuntimeError("Battery look cap requires a home member counter owner")
-        counter_member = row[0]
     row = connection.execute(
-        """INSERT INTO app.usage_counters (home_id, member_id, kind, window_start, count)
-           VALUES (%s, %s, 'battery_watch', %s, 1)
-           ON CONFLICT (home_id, member_id, kind, window_start)
-           DO UPDATE SET count = app.usage_counters.count + 1
-           WHERE app.usage_counters.count < %s RETURNING count""",
-        (home_id, counter_member, window, BATTERY_WATCH_LIMIT),
+        """INSERT INTO app.battery_watch_counters
+             (home_id, device_id, window_start, count)
+           VALUES (%s, %s, %s, 1)
+           ON CONFLICT (home_id, device_id, window_start)
+           DO UPDATE SET count = app.battery_watch_counters.count + 1
+           WHERE app.battery_watch_counters.count < %s RETURNING count""",
+        (home_id, device_id, window, BATTERY_WATCH_LIMIT),
     ).fetchone()
     if row is None:
         raise WatchLimitReached("Battery camera watch cap reached")
@@ -63,6 +55,7 @@ class WatchLimitReached(RuntimeError):
 def watch_battery_available(
     connection: Connection[tuple[object, ...]],
     home_id: UUID,
+    device_id: UUID,
     timezone_name: object,
     now: datetime,
     watch_id: UUID,
@@ -71,7 +64,7 @@ def watch_battery_available(
     if not isinstance(timezone_name, str):
         raise RuntimeError("Home timezone is missing for battery watch cap")
     try:
-        consume_battery_look(connection, home_id, None, timezone_name, now)
+        consume_battery_look(connection, home_id, device_id, timezone_name, now)
     except WatchLimitReached:
         connection.execute(
             "UPDATE app.watches SET last_checked_at = %s, updated_at = %s WHERE id = %s",

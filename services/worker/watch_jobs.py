@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -29,6 +31,7 @@ from suresight_core.channels.delivery_types import (
     Channel,
     NotificationProvider,
 )
+from suresight_core.jobs.ids import derive_ulid
 from suresight_core.jobs.job_records import WorkerJob
 
 
@@ -86,6 +89,8 @@ def dispatch_watch(
             return {"status": "skipped_inactive_watch"}
         if not isinstance(device_id, UUID) or not isinstance(creator_id, UUID):
             raise RuntimeError("Postgres returned invalid watch device or creator")
+        if type(one_time) is not bool:
+            raise RuntimeError("Postgres returned an invalid one-time watch flag")
         if encryption_mode == "take":
             return {"status": "skipped_take_metadata_only"}
         if not isinstance(power_source, str) or power_source not in {"battery", "wired", "unknown"}:
@@ -93,7 +98,7 @@ def dispatch_watch(
         crop_box = parse_bbox(rawbbox)
         baseline = baseline_bytes(baseline_json)
         if power_source == "battery" and not watch_battery_available(
-            connection, job.home_id, timezone_name, now, watch_id
+            connection, job.home_id, device_id, timezone_name, now, watch_id
         ):
             return {"status": "skipped_battery_cap"}
         should_notify = notified_at is None
@@ -131,18 +136,63 @@ def dispatch_watch(
         )
     )
     save_watch_result(connection, watch_id, device_id, result, now)
-    if one_time and result.answer is not None and result.answer.casefold().strip() == "yes":
+    answer_notification = _process_watch_answer(
+        connection,
+        job,
+        job.home_id,
+        watch_id,
+        notify_ids,
+        one_time,
+        result.answer,
+        providers,
+        settings,
+        metrics,
+        now,
+    )
+    return {
+        "status": result.outcome,
+        "notification": notification_result,
+        "answer_notification": answer_notification,
+        "summary": result.summary,
+        "answer": result.answer,
+    }
+
+
+def _process_watch_answer(
+    connection: Connection[tuple[object, ...]],
+    job: WorkerJob,
+    home_id: UUID,
+    watch_id: UUID,
+    notify_ids: object,
+    one_time: bool,
+    answer: str | None,
+    providers: Mapping[Channel, NotificationProvider],
+    settings: Settings,
+    metrics: WorkerMetrics,
+    now: datetime,
+) -> str | None:
+    """Notify configured recipients when a watch answer starts with yes."""
+    if answer is None or re.match(r"^\s*yes\b", answer, re.IGNORECASE) is None:
+        return None
+    notification = notify_members(
+        connection,
+        replace(job, request_id=derive_ulid(job.request_id, "watch_answer")),
+        home_id,
+        notify_ids,
+        "watch",
+        f"Camera watch answered yes: {answer.strip()}",
+        providers,
+        settings,
+        metrics,
+        now,
+    )
+    if one_time:
         connection.execute(
             """UPDATE app.watches SET status = 'completed', updated_at = %s
                WHERE id = %s AND status = 'active'""",
             (now, watch_id),
         )
-    return {
-        "status": result.outcome,
-        "notification": notification_result,
-        "summary": result.summary,
-        "answer": result.answer,
-    }
+    return notification
 
 
 def dispatch_camera_look(
@@ -185,7 +235,7 @@ def dispatch_camera_look(
         raise RuntimeError("Postgres returned an invalid camera power source")
     if power_source == "battery":
         try:
-            consume_battery_look(connection, job.home_id, None, None, now)
+            consume_battery_look(connection, job.home_id, device_id, None, now)
         except WatchLimitReached:
             return {"status": "skipped_battery_cap"}
     result = executor.look(

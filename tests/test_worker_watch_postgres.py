@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+import pytest
 from psycopg import connect
+from services.worker import watch_jobs
 from services.worker.camera_contracts import CameraLookRequest, CameraLookResult
 from services.worker.camera_schedules import WATCH_MAX_AGE, reconcile_camera_schedules
 from services.worker.settings import Settings as WorkerSettings
@@ -47,8 +49,11 @@ def _providers() -> dict[Channel, NotificationProvider]:
     return {}
 
 
-def test_active_watch_persists_first_look_and_yes_completes_one_time(
+@pytest.mark.parametrize("answer", [" yes ", "Yes.", "Yes, the garage door is open."])
+def test_active_watch_persists_first_look_and_notifies_on_yes(
     camera_consented_home: tuple[UUID, UUID, UUID],
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str,
 ) -> None:
     home_id, *_ = camera_consented_home
     now = datetime(2026, 12, 9, 15, tzinfo=UTC)
@@ -61,9 +66,16 @@ def test_active_watch_persists_first_look_and_yes_completes_one_time(
             baseline_signature=b"gray-signature",
             crop_digest="sha256:crop-one",
             first_frame_bbox=(0.1, 0.2, 0.8, 0.9),
-            answer=" yes ",
+            answer=answer,
         )
     )
+    notification_calls: list[tuple[object, ...]] = []
+
+    def capture_notification(*args: object, **_kwargs: object) -> str:
+        notification_calls.append(args)
+        return "sent:1"
+
+    monkeypatch.setattr(watch_jobs, "notify_members", capture_notification)
     with connect(dsn, autocommit=True, prepare_threshold=None) as connection:
         device_id = add_camera(connection, home_id)
         connection.execute(
@@ -76,10 +88,21 @@ def test_active_watch_persists_first_look_and_yes_completes_one_time(
             now - timedelta(minutes=5),
             one_time=True,
         )
+        recipient_row = connection.execute(
+            "SELECT id FROM app.members WHERE home_id = %s AND role = 'person_at_home'",
+            (home_id,),
+        ).fetchone()
+        assert recipient_row is not None and isinstance(recipient_row[0], UUID)
+        recipient_id = recipient_row[0]
+        connection.execute(
+            "UPDATE app.watches SET notify_member_ids = %s WHERE id = %s",
+            ([recipient_id], watch_id),
+        )
 
+        job = _watch_job(home_id, watch_id)
         result = dispatch_watch(
             connection,
-            _watch_job(home_id, watch_id),
+            job,
             now,
             executor,
             _providers(),
@@ -88,6 +111,18 @@ def test_active_watch_persists_first_look_and_yes_completes_one_time(
         )
 
         assert result["status"] == "completed"
+        assert result["notification"] == "sent:1"
+        assert result["answer_notification"] == "sent:1"
+        assert len(notification_calls) == 2
+        start_notification_job = notification_calls[0][1]
+        answer_notification_job = notification_calls[1][1]
+        assert isinstance(start_notification_job, WorkerJob)
+        assert start_notification_job.request_id == job.request_id
+        assert isinstance(answer_notification_job, WorkerJob)
+        assert answer_notification_job.request_id != job.request_id
+        assert notification_calls[1][3] == [recipient_id]
+        assert notification_calls[1][4] == "watch"
+        assert str(notification_calls[1][5]).startswith("Camera watch answered yes:")
         assert len(executor.requests) == 1
         assert executor.requests[0].baseline_signature is None
         assert executor.requests[0].crop_bbox is None
@@ -148,16 +183,11 @@ def test_paused_watch_and_battery_cap_skip_without_capture(
             device_id,
             now - timedelta(minutes=4),
         )
-        holder_row = connection.execute(
-            "SELECT id FROM app.members WHERE home_id = %s AND role = 'holder'",
-            (home_id,),
-        ).fetchone()
-        assert holder_row is not None and isinstance(holder_row[0], UUID)
-        holder_id = holder_row[0]
         connection.execute(
-            """INSERT INTO app.usage_counters (home_id, member_id, kind, window_start, count)
-               VALUES (%s, %s, 'battery_watch', %s, 12)""",
-            (home_id, holder_id, now.replace(hour=0, minute=0, second=0, microsecond=0)),
+            """INSERT INTO app.battery_watch_counters
+                 (home_id, device_id, window_start, count)
+               VALUES (%s, %s, %s, 12)""",
+            (home_id, device_id, now.replace(hour=0, minute=0, second=0, microsecond=0)),
         )
         battery_result = dispatch_watch(
             connection,
@@ -173,6 +203,30 @@ def test_paused_watch_and_battery_cap_skip_without_capture(
             "SELECT last_checked_at FROM app.watches WHERE id = %s", (battery_id,)
         ).fetchone() == (now,)
         assert executor.requests == []
+
+        other_device_id = add_camera(connection, home_id)
+        other_watch_id = add_watch(
+            connection,
+            home_id,
+            other_device_id,
+            now - timedelta(minutes=3),
+        )
+        other_result = dispatch_watch(
+            connection,
+            _watch_job(home_id, other_watch_id),
+            now,
+            executor,
+            _providers(),
+            settings,
+            WorkerMetrics(),
+        )
+        assert other_result["status"] == "clear"
+        assert len(executor.requests) == 1
+        assert connection.execute(
+            """SELECT count FROM app.battery_watch_counters
+               WHERE home_id = %s AND device_id = %s""",
+            (home_id, other_device_id),
+        ).fetchone() == (1,)
 
 
 def test_watch_expiry_is_capped_at_seven_days(
