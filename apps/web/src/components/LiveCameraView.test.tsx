@@ -17,13 +17,13 @@ class FailedPeerConnection extends EventTarget {
   setLocalDescription = vi.fn(async (description: RTCSessionDescriptionInit) => {
     this.localDescription = description as RTCSessionDescription;
   });
-  setRemoteDescription = vi.fn(async () => undefined);
+  setRemoteDescription = vi.fn(async (): Promise<void> => {});
   close = vi.fn();
 }
 
 class ConnectionFailurePeer extends FailedPeerConnection {
-  connectionState = "failed";
-  setRemoteDescription = vi.fn(async () => {
+  override connectionState = "failed";
+  override setRemoteDescription = vi.fn(async (): Promise<void> => {
     this.onconnectionstatechange?.();
   });
 }
