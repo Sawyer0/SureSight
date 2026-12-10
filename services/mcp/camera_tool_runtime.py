@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Protocol, cast
 from uuid import UUID
 
+import boto3  # pyright: ignore[reportMissingTypeStubs]
 import httpx
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
@@ -15,7 +16,7 @@ from services.mcp.database import ToolDatabasePools
 from suresight_core.channels.delivery_metrics import DeliveryMetrics
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
 from suresight_core.ring.settings import RingSettings
-from suresight_core.vision.capture import FrameSource
+from suresight_core.vision.capture_contracts import FrameSource
 from suresight_core.vision.media_store import MediaStore, S3MediaClient
 from suresight_core.vision.settings import VisionSettings
 
@@ -69,8 +70,6 @@ class CameraToolRuntime:
         if client is None:
             if region is None:
                 raise ValueError("SURESIGHT_VISION_AWS_REGION is required for S3 media delivery")
-            import boto3  # pyright: ignore[reportMissingTypeStubs]
-
             client = cast(
                 S3MediaClient,
                 boto3.client("s3", region_name=region),  # pyright: ignore[reportUnknownMemberType]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
@@ -122,8 +123,6 @@ def _camera_record(row: tuple[object, ...], home_id: UUID) -> CameraRecord:
 def _baseline_bytes(value: object) -> bytes | None:
     if value is None:
         return None
-    import base64
-
     if not isinstance(value, dict):
         raise RuntimeError("Stored camera baseline has an unknown encoding")
     fields = cast(dict[str, object], value)
