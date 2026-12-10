@@ -28,7 +28,7 @@ spec:
         from: 10m
         to: 0s
       model:
-        expr: ((sum(rate(http_server_request_duration_seconds_count{service_name="api",http_response_status_code=~"5.."}[5m])) or vector(0)) / clamp_min(sum(rate(http_server_request_duration_seconds_count{service_name="api"}[5m])), 1)) > bool 0.05
+        expr: ((sum(rate(http_server_request_duration_seconds_count{service_name="api",http_response_status_code=~"5.."}[5m])) or vector(0)) / clamp_min(sum(rate(http_server_request_duration_seconds_count{service_name="api"}[5m])), 0.000001)) > bool 0.05
     B:
       model:
         type: reduce
