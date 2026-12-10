@@ -3,6 +3,10 @@
 .env.*
 !.env.example
 .vscode/
+.codex/
+.aws/
+.agents/
+.uv-cache/
 
 # Documentation, specs & agent instructions
 docs/
