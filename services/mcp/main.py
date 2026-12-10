@@ -2,8 +2,10 @@
 
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any, cast
 
+import httpx
 from fastapi import FastAPI, Request
 from fastmcp import FastMCP
 from services.mcp.authentication import (
@@ -65,6 +67,14 @@ def create_app(
         readonly_dsn=configured.database_url,
         readwrite_dsn=configured.write_database_url,
     )
+    whep_http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(30.0, read=None),
+        follow_redirects=False,
+    )
+    configured_camera_runtime = replace(
+        configured_camera_runtime,
+        whep_http_client=whep_http_client,
+    )
     session_middleware = SessionAuthMiddleware(
         signing_key=configured.session_signing_key.get_secret_value().encode("utf-8"),
         issuer=configured.token_issuer,
@@ -98,6 +108,7 @@ def create_app(
             async with mcp_http_app.lifespan(application) as state:
                 yield cast(Mapping[str, Any], state)
         finally:
+            await whep_http_client.aclose()
             database_pools.close()
 
     app = FastAPI(title="SureSight MCP", lifespan=lifespan)

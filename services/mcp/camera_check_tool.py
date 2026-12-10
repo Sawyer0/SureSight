@@ -176,6 +176,7 @@ async def _capture_latest(
             since=now - timedelta(hours=24),
             power=power,
             stream_protocol=runtime.vision_settings.stream_protocol,
+            live_transport_verified=runtime.vision_settings.live_transport_verified,
         ),
     )
 

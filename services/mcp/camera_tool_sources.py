@@ -49,7 +49,15 @@ def create_frame_source(
         link_id,
         lambda requested_link: _ring_token(pools.readwrite, requested_link, settings, request_id),
     )
-    return RingMediaSource(client, UnverifiedLiveSession())
+    if runtime.whep_http_client is None:
+        raise SureSightError("NOT_CONFIGURED", "WHEP HTTP client is not configured")
+    return RingMediaSource(
+        client,
+        UnverifiedLiveSession(),
+        http_client=runtime.whep_http_client,
+        api_base_url=settings.api_base_url,
+        ice_server_url=runtime.vision_settings.whep_stun_url,
+    )
 
 
 def _ring_token(

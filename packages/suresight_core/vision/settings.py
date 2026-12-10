@@ -17,6 +17,8 @@ class VisionSettings(BaseSettings):
     bedrock_model_id: str | None = None
     aws_region: str | None = None
     stream_protocol: Literal["rtsps", "whep"] | None = None
+    whep_stun_url: str | None = "stun:stun.l.google.com:19302"
+    live_transport_verified: bool = False
     media_s3_bucket: str | None = None
     media_url_ttl_seconds: int = Field(default=600, ge=1, le=600)
     media_retention_days: Literal[30] = 30

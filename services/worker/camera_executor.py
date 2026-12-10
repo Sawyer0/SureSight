@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
+import httpx
 from psycopg import connect
 from services.worker.camera_contracts import (
     CameraLookRequest,
@@ -21,6 +23,7 @@ from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import get_ring_token
 from suresight_core.vision.bedrock_vision import BedrockVision
 from suresight_core.vision.capture import (
+    WIRED_CAPTURE_TIMEOUT_SECONDS,
     CapturedFrames,
     CapturePower,
     CaptureRequest,
@@ -32,7 +35,6 @@ from suresight_core.vision.lens_check import LensOutcome, LensResult, check_fram
 from suresight_core.vision.settings import VisionSettings
 
 logger = logging.getLogger(__name__)
-LIVE_TRANSPORT_VERIFIED = False
 
 
 class UnverifiedLiveSession:
@@ -64,6 +66,17 @@ class RingCameraLookExecutor:
         self._frame_source_factory = frame_source_factory or self._ring_source
         self._bedrock = bedrock or BedrockVision(vision_settings)
         self._metrics = metrics
+        self._whep_http_client: httpx.AsyncClient | None = None
+        self._whep_event_loop: asyncio.AbstractEventLoop | None = None
+
+    def bind_whep_transport(
+        self, http_client: httpx.AsyncClient, event_loop: asyncio.AbstractEventLoop
+    ) -> None:
+        """Bind the worker process's one HTTP client and owning event loop."""
+        if self._whep_http_client is not None or self._whep_event_loop is not None:
+            raise RuntimeError("WHEP transport is already bound")
+        self._whep_http_client = http_client
+        self._whep_event_loop = event_loop
 
     def look(self, request: CameraLookRequest) -> CameraLookResult:
         """Run the image fast path and OpenCV gates without persisting raw frames."""
@@ -76,10 +89,22 @@ class RingCameraLookExecutor:
             since=now - timedelta(hours=24),
             power=power,
             stream_protocol=stream_protocol,
-            live_transport_verified=LIVE_TRANSPORT_VERIFIED,
+            live_transport_verified=self._vision_settings.live_transport_verified,
         )
         try:
-            captured = asyncio.run(capture_frames(source, capture_request))
+            if self._whep_http_client is None or self._whep_event_loop is None:
+                captured = asyncio.run(capture_frames(source, capture_request))
+            else:
+                capture_future = asyncio.run_coroutine_threadsafe(
+                    capture_frames(source, capture_request), self._whep_event_loop
+                )
+                try:
+                    captured = capture_future.result(timeout=WIRED_CAPTURE_TIMEOUT_SECONDS + 5)
+                except concurrent.futures.TimeoutError as error:
+                    capture_future.cancel()
+                    raise SureSightError(
+                        "DEVICE_OFFLINE", "Camera capture exceeded its process time limit"
+                    ) from error
         except SureSightError as error:
             if error.code == "LIVE_TRANSPORT_UNVERIFIED":
                 return CameraLookResult(
@@ -107,7 +132,13 @@ class RingCameraLookExecutor:
             link_id,
             lambda requested_link: self._ring_token(requested_link, request.request_id),
         )
-        return RingMediaSource(client, UnverifiedLiveSession())
+        return RingMediaSource(
+            client,
+            UnverifiedLiveSession(),
+            http_client=self._whep_http_client,
+            api_base_url=self._ring_settings.api_base_url,
+            ice_server_url=self._vision_settings.whep_stun_url,
+        )
 
     def _ring_token(self, link_id: UUID, request_id: str) -> str:
         with connect(self._database_url, autocommit=True, prepare_threshold=None) as connection:

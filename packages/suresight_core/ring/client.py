@@ -250,6 +250,10 @@ class RingClient:
         except (TimeoutError, URLError, OSError) as error:
             raise SureSightError("RING_UNAVAILABLE", "Ring media download failed") from error
 
+    def authorization_token(self) -> str:
+        """Return the current token for an authenticated Ring streaming request."""
+        return self._token_provider(self._link_id)
+
     def _headers(self) -> dict[str, str]:
         """Build required Ring identity headers and the current bearer token."""
         return {

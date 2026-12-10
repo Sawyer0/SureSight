@@ -4,9 +4,10 @@ import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from services.worker.camera_contracts import CameraLookExecutor
-from services.worker.camera_executor import build_camera_executor
+from services.worker.camera_executor import RingCameraLookExecutor, build_camera_executor
 from services.worker.confirmation_expiry import Clock, run_confirmation_expiry_loop
 from services.worker.ring_integration_completions import (
     run_ring_integration_completion_loop,
@@ -43,50 +44,58 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncGenerator[None, None]:
         """Start and stop the worker's durable queue and scheduled sweep loops."""
-        stop = asyncio.Event()
-        metrics = _application.state.worker_metrics
-        expiry_task = asyncio.create_task(
-            run_confirmation_expiry_loop(configured, clock=clock, stop=stop)
-        )
-        job_task = asyncio.create_task(
-            run_job_loop(
-                configured,
-                clock=clock,
-                stop=stop,
-                metrics=metrics,
-                camera_executor=selected_camera_executor,
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, read=None),
+            follow_redirects=False,
+        ) as whep_http_client:
+            if isinstance(selected_camera_executor, RingCameraLookExecutor):
+                selected_camera_executor.bind_whep_transport(
+                    whep_http_client, asyncio.get_running_loop()
+                )
+            stop = asyncio.Event()
+            metrics = _application.state.worker_metrics
+            expiry_task = asyncio.create_task(
+                run_confirmation_expiry_loop(configured, clock=clock, stop=stop)
             )
-        )
-        reconciler_task = asyncio.create_task(
-            run_reconciler_loop(configured, clock=clock, stop=stop, metrics=metrics)
-        )
-        ring_task = (
-            asyncio.create_task(
-                run_ring_webhook_followup_loop(
-                    configured, ring_settings, stop=stop, metrics=metrics
+            job_task = asyncio.create_task(
+                run_job_loop(
+                    configured,
+                    clock=clock,
+                    stop=stop,
+                    metrics=metrics,
+                    camera_executor=selected_camera_executor,
                 )
             )
-            if ring_settings is not None
-            else None
-        )
-        ring_completion_task = (
-            asyncio.create_task(
-                run_ring_integration_completion_loop(
-                    configured, ring_settings, stop=stop, metrics=metrics
-                )
+            reconciler_task = asyncio.create_task(
+                run_reconciler_loop(configured, clock=clock, stop=stop, metrics=metrics)
             )
-            if ring_settings is not None
-            else None
-        )
-        try:
-            yield
-        finally:
-            stop.set()
-            await asyncio.gather(expiry_task, job_task, reconciler_task)
-            if ring_task is not None:
-                await ring_task
-            if ring_completion_task is not None:
-                await ring_completion_task
+            ring_task = (
+                asyncio.create_task(
+                    run_ring_webhook_followup_loop(
+                        configured, ring_settings, stop=stop, metrics=metrics
+                    )
+                )
+                if ring_settings is not None
+                else None
+            )
+            ring_completion_task = (
+                asyncio.create_task(
+                    run_ring_integration_completion_loop(
+                        configured, ring_settings, stop=stop, metrics=metrics
+                    )
+                )
+                if ring_settings is not None
+                else None
+            )
+            try:
+                yield
+            finally:
+                stop.set()
+                await asyncio.gather(expiry_task, job_task, reconciler_task)
+                if ring_task is not None:
+                    await ring_task
+                if ring_completion_task is not None:
+                    await ring_completion_task
 
     app = FastAPI(title="SureSight Worker", lifespan=lifespan)
     register_status_routes(app, configured)

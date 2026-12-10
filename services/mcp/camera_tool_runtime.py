@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Protocol, cast
 from uuid import UUID
 
+import httpx
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
 from services.mcp.database import ToolDatabasePools
@@ -54,6 +55,7 @@ class CameraToolRuntime:
     frame_source_factory: FrameSourceFactory | None = None
     media_store_factory: MediaStoreFactory | None = None
     s3_client: S3MediaClient | None = None
+    whep_http_client: httpx.AsyncClient | None = None
 
     def media_store(self) -> MediaStore:
         """Build configured S3 storage or fail with its missing dependency."""

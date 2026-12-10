@@ -10,9 +10,11 @@ from enum import StrEnum
 from typing import Protocol, cast
 from urllib.parse import quote
 
+import httpx
 from pydantic import BaseModel, ConfigDict
 
 from suresight_core.domain.errors import SureSightError
+from suresight_core.vision.whep import receive_whep_frames
 
 BATTERY_CAPTURE_TIMEOUT_SECONDS = 30
 WIRED_CAPTURE_TIMEOUT_SECONDS = 60
@@ -264,9 +266,20 @@ class RingMediaSource:
     until verified against the Ring kit.
     """
 
-    def __init__(self, ring_client: _RingJsonClient, live_urls: LiveStreamUrlProvider) -> None:
+    def __init__(
+        self,
+        ring_client: _RingJsonClient,
+        live_urls: LiveStreamUrlProvider,
+        *,
+        http_client: httpx.AsyncClient | None,
+        api_base_url: str,
+        ice_server_url: str | None,
+    ) -> None:
         self._ring_client = ring_client
         self._live_urls = live_urls
+        self._http_client = http_client
+        self._api_base_url = api_base_url
+        self._ice_server_url = ice_server_url
 
     async def latest_in_range(self, device_id: str, start: datetime, end: datetime) -> bytes | None:
         payload = {
@@ -354,6 +367,17 @@ class RingMediaSource:
     async def live_frames(
         self, device_id: str, *, protocol: str, timeout_seconds: int
     ) -> tuple[bytes, ...]:
+        if protocol.lower() == "whep":
+            if self._http_client is None:
+                raise SureSightError("NOT_CONFIGURED", "WHEP HTTP client is not configured")
+            return await receive_whep_frames(
+                self._http_client,
+                api_base_url=self._api_base_url,
+                device_id=device_id,
+                access_token=self._ring_client.authorization_token(),
+                ice_server_url=self._ice_server_url,
+                timeout_seconds=timeout_seconds,
+            )
         url = self._live_urls.url_for(device_id, protocol)
         return await FfmpegLiveCapture().capture(
             url,
@@ -379,6 +403,8 @@ class _RingJsonClient(Protocol):
 
     def request_media(self, method: str, path: str, *, payload: object) -> bytes: ...
 
+    def authorization_token(self) -> str: ...
+
 
 def _download_media(client: _RingJsonClient, path: str, payload: Mapping[str, object]) -> bytes:
     """Issue Ring's authenticated media request and follow its 303 redirect."""
@@ -386,11 +412,11 @@ def _download_media(client: _RingJsonClient, path: str, payload: Mapping[str, ob
 
 
 class FfmpegLiveCapture:
-    """Capture frames from an explicitly supplied RTSPS or WHEP stream URL.
+    """Capture frames from an explicitly supplied RTSPS stream URL.
 
-    These transport commands are assumed until verified on Ring evaluation
-    hardware. URLs are supplied by the live-session layer and never included in
-    errors or logs.
+    RTSPS transport remains assumed until verified on Ring evaluation hardware.
+    URLs are supplied by the live-session layer and never included in errors or
+    logs.
     """
 
     async def capture(
@@ -400,11 +426,10 @@ class FfmpegLiveCapture:
         if not stream_url:
             raise ValueError("A live stream URL is required")
         normalized_protocol = protocol.lower()
-        if normalized_protocol not in {"rtsps", "whep"}:
-            raise ValueError("Live stream protocol must be RTSPS or WHEP")
+        if normalized_protocol != "rtsps":
+            raise ValueError("FfmpegLiveCapture supports RTSPS only")
         command = [FFMPEG_BINARY, "-v", "error"]
-        if normalized_protocol == "rtsps":
-            command.extend(["-rtsp_transport", "tcp"])
+        command.extend(["-rtsp_transport", "tcp"])
         command.extend(
             [
                 "-i",

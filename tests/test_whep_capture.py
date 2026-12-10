@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+import asyncio
+from fractions import Fraction
+
+import httpx
+import pytest
+from aiortc import RTCPeerConnection, RTCSessionDescription
+from aiortc.mediastreams import VideoStreamTrack
+from av import VideoFrame
+
+from suresight_core.domain.errors import SureSightError
+from suresight_core.vision.whep import receive_whep_frames
+
+API_BASE_URL = "https://api.amazonvision.com"
+SESSION_URL = (
+    f"{API_BASE_URL}/v1/devices/device-id/media/streaming/whep/sessions/session-id?location=zone-a"
+)
+
+
+class SyntheticVideoTrack(VideoStreamTrack):
+    kind = "video"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._pts = 0
+
+    async def recv(self) -> VideoFrame:
+        await asyncio.sleep(1 / 30)
+        frame = VideoFrame(width=64, height=48, format="yuv420p")
+        frame.pts = self._pts
+        frame.time_base = Fraction(1, 90_000)
+        self._pts += 3_000
+        return frame
+
+
+@pytest.mark.asyncio
+async def test_whep_session_delivers_frames_and_deletes_exact_location_url() -> None:
+    server_peer = RTCPeerConnection()
+    server_peer.addTrack(SyntheticVideoTrack())
+    delete_urls: list[str] = []
+
+    async def ring_playground(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer test-token"
+        if request.method == "POST":
+            assert request.url == httpx.URL(
+                f"{API_BASE_URL}/v1/devices/device-id/media/streaming/whep/sessions"
+            )
+            assert request.headers["content-type"] == "application/sdp"
+            offer_sdp = request.content.decode("utf-8")
+            await server_peer.setRemoteDescription(
+                RTCSessionDescription(sdp=offer_sdp, type="offer")
+            )
+            answer = await server_peer.createAnswer()
+            await server_peer.setLocalDescription(answer)
+            assert server_peer.localDescription is not None
+            return httpx.Response(
+                status_code=201,
+                headers={"content-type": "application/sdp", "location": SESSION_URL},
+                content=server_peer.localDescription.sdp.encode("utf-8"),
+            )
+        if request.method == "DELETE":
+            delete_urls.append(str(request.url))
+            await server_peer.close()
+            return httpx.Response(status_code=204)
+        raise AssertionError(f"Unexpected HTTP method: {request.method}")
+
+    transport = httpx.MockTransport(ring_playground)
+    async with httpx.AsyncClient(transport=transport, follow_redirects=False) as client:
+        frames = await receive_whep_frames(
+            client,
+            api_base_url=API_BASE_URL,
+            device_id="device-id",
+            access_token="test-token",
+            ice_server_url=None,
+            timeout_seconds=10,
+        )
+
+    assert frames
+    assert all(frame for frame in frames)
+    assert delete_urls == [SESSION_URL]
+
+
+@pytest.mark.asyncio
+async def test_whep_deletes_exact_location_url_after_rejecting_its_origin() -> None:
+    delete_urls: list[str] = []
+
+    async def ring_playground(_request: httpx.Request) -> httpx.Response:
+        if _request.method == "DELETE":
+            delete_urls.append(str(_request.url))
+            return httpx.Response(status_code=204)
+        return httpx.Response(
+            status_code=201,
+            headers={
+                "content-type": "application/sdp",
+                "location": "https://untrusted.example/session?location=zone-a",
+            },
+            content=b"invalid answer is not applied",
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(ring_playground)) as client:
+        with pytest.raises(SureSightError, match="Location URL is invalid"):
+            await receive_whep_frames(
+                client,
+                api_base_url=API_BASE_URL,
+                device_id="device-id",
+                access_token="test-token",
+                ice_server_url=None,
+                timeout_seconds=5,
+            )
+
+    assert delete_urls == ["https://untrusted.example/session?location=zone-a"]
