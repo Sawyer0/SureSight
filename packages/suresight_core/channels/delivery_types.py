@@ -15,6 +15,7 @@ DeliveryKind = Literal[
     "check_in",
     "emergency",
     "watch",
+    "camera_check",
     "nightly_sweep",
     "storm_check",
     "message",

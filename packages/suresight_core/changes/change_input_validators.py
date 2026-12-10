@@ -39,6 +39,11 @@ _VALUE_VALIDATORS: dict[str, Callable[[str, object], object]] = {
     "time": validate_time,
     "channel": validate_check_in_channel,
     "zip": validate_zip,
+    "town": validate_name,
+    "state": validate_name,
+    "location_source": validate_name,
+    "location_geoid": validate_reference,
+    "location_county_geoid": validate_reference,
     "confirm_phrase": validate_delete_phrase,
     "until": validate_datetime,
     "enabled": validate_boolean,
@@ -66,4 +71,15 @@ def validate_input_value(kind: str, name: str, value: object) -> object:
     validator = _VALUE_VALIDATORS.get(name)
     if validator is None:
         raise ChangeValidationError(f"{kind}.{name} is not supported")
-    return validator(f"{kind}.{name}", value)
+    field_name = f"{kind}.{name}"
+    if name == "location_source":
+        normalized = validate_name(field_name, value)
+        if normalized not in {"zcta", "place", "cousub"}:
+            raise ChangeValidationError(f"{field_name} must identify a Census location source")
+        return normalized
+    if name == "state":
+        normalized = validate_name(field_name, value).upper()
+        if len(normalized) != 2 or not normalized.isalpha():
+            raise ChangeValidationError(f"{field_name} must be a two-letter state abbreviation")
+        return normalized
+    return validator(field_name, value)

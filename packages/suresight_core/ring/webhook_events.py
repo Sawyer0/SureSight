@@ -19,6 +19,7 @@ class RingWebhookEvent(BaseModel):
     event_type: str
     ring_account_id: str | None
     payload: dict[str, object]
+    received_at: datetime
 
 
 def load_ring_webhook_event(
@@ -27,7 +28,7 @@ def load_ring_webhook_event(
     """Load a webhook inbox row by its validated identifier."""
     row = connection.execute(
         """
-        SELECT event_type, ring_account_id, payload
+        SELECT event_type, ring_account_id, payload, received_at
         FROM app.ring_webhook_events WHERE id = %s
         """,
         (event_id,),
@@ -35,7 +36,12 @@ def load_ring_webhook_event(
     if row is None:
         raise ValueError("Ring webhook event referenced by the job is missing")
     return RingWebhookEvent.model_validate(
-        {"event_type": row[0], "ring_account_id": row[1], "payload": row[2]}
+        {
+            "event_type": row[0],
+            "ring_account_id": row[1],
+            "payload": row[2],
+            "received_at": row[3],
+        }
     )
 
 

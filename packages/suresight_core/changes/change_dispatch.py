@@ -18,7 +18,7 @@ from suresight_core.changes.change_values import (
 )
 from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.changes.device_changes import update_device
-from suresight_core.changes.home_changes import set_daily_check_in, update_home
+from suresight_core.changes.home_changes import set_daily_check_in, set_storm_check, update_home
 from suresight_core.changes.home_jobs import create_export, create_watch, queue_ring_unlink
 from suresight_core.changes.invitation_changes import create_invitation
 from suresight_core.changes.member_changes import (
@@ -191,15 +191,7 @@ def apply_home_change(
             updates["nightly_sweep_time_local"] = params["time"]
         return update_home(connection, home_id, updates, now), True
     if kind == "set_storm_check":
-        updates = {
-            "storm_check_enabled": boolean_param(params, "enabled"),
-            "storm_check_notify_member_ids": [
-                uuid_from_text(item) for item in string_list_param(params, "notify")
-            ],
-        }
-        if "zip" in params:
-            updates["zip_code"] = params["zip"]
-        return update_home(connection, home_id, updates, now), True
+        return set_storm_check(connection, home_id, params, now), True
     return None
 
 

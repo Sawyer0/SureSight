@@ -26,6 +26,11 @@ class Settings(BaseSettings):
         default=None, validation_alias="SURESIGHT_WORKER_ADMIN_OPERATOR_TOKEN"
     )
     ring_webhook_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    weather_user_agent: str = Field(
+        min_length=1,
+        validation_alias="SURESIGHT_WEATHER_USER_AGENT",
+    )
+    weather_grid_cache_ttl_minutes: int = Field(default=360, gt=0)
     worker_id: str = Field(default_factory=lambda: f"worker-{uuid4()}")
     agent_internal_url: str = Field(
         validation_alias=AliasChoices("AGENT_INTERNAL_URL", "SURESIGHT_WORKER_AGENT_INTERNAL_URL")

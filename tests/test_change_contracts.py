@@ -186,3 +186,44 @@ def test_singular_refs_require_the_documented_entity_prefix() -> None:
     for change in invalid_references:
         with pytest.raises(ChangeValidationError):
             validate_change_batch("holder", [change])
+
+
+def test_storm_check_location_selection_validates_census_source_and_state() -> None:
+    """Owner town fallbacks retain a selected Census source and county row."""
+    change = validate_change_batch(
+        "holder",
+        [
+            {
+                "type": "set_storm_check",
+                "params": {
+                    "enabled": True,
+                    "notify": [str(uuid4())],
+                    "zip": "02139",
+                    "town": "Boston",
+                    "state": "ma",
+                    "location_source": "place",
+                    "location_geoid": "2507000",
+                    "location_county_geoid": "25025",
+                },
+            }
+        ],
+    )[0]
+    assert change.params["state"] == "MA"
+    assert change.params["location_source"] == "place"
+    assert change.params["location_county_geoid"] == "25025"
+
+    with pytest.raises(ChangeValidationError):
+        validate_change_batch(
+            "holder",
+            [
+                {
+                    "type": "set_storm_check",
+                    "params": {
+                        "enabled": True,
+                        "notify": [str(uuid4())],
+                        "zip": "02139",
+                        "state": "Massachusetts",
+                    },
+                }
+            ],
+        )

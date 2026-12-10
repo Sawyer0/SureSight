@@ -640,7 +640,13 @@ def test_member_and_home_change_types_update_their_owned_rows(
                     ),
                     ValidatedChange(
                         "set_storm_check",
-                        {"enabled": True, "zip": "02139", "notify": [str(manager_id)]},
+                        {
+                            "enabled": True,
+                            "zip": "02139",
+                            "notify": [str(manager_id)],
+                            "location_source": "zcta",
+                            "location_geoid": "02139",
+                        },
                     ),
                     ValidatedChange("remove_member", {"member_id": "m-3"}),
                 ),
@@ -685,6 +691,14 @@ def test_member_and_home_change_types_update_their_owned_rows(
                 "FROM app.homes WHERE id = %s",
                 (home_id,),
             ).fetchone() == (True, False, True, "Travel", True, True, "02139")
+            location = connection.execute(
+                "SELECT weather_location_source, weather_location_geoid, weather_latitude, "
+                "weather_longitude FROM app.homes WHERE id = %s",
+                (home_id,),
+            ).fetchone()
+            assert location is not None
+            assert location[0:2] == ("zcta", "02139")
+            assert isinstance(location[2], float) and isinstance(location[3], float)
             assert connection.execute(
                 "SELECT checks_enabled FROM app.devices WHERE id = %s", (device_id,)
             ).fetchone() == (False,)

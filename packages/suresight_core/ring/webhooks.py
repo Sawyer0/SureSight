@@ -14,6 +14,7 @@ from uuid import uuid4
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
+from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 
 _SIGNATURE_PATTERN = re.compile(r"^sha256=([0-9a-f]{64})$")
@@ -52,6 +53,7 @@ def ingest_ring_webhook(
     request_id = _optional_text(metadata, "request_id")
     account_id = _optional_text(metadata, "account_id")
     dedupe_key = request_id or hashlib.sha256(raw_body).hexdigest()
+    job_request_id = request_id or new_ulid()
     event_id = uuid4()
     with connection.transaction():
         inserted = connection.execute(
@@ -74,6 +76,7 @@ def ingest_ring_webhook(
             kind="ring_webhook_followup",
             payload={"event_id": str(event_id)},
             run_at=received_at,
+            request_id=job_request_id,
             idempotency_key=f"ring-webhook:{dedupe_key}",
         )
     return True

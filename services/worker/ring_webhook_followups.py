@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from services.worker.settings import Settings
+from services.worker.worker_metrics import WorkerMetrics
 
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.webhook_followups import (
@@ -23,6 +24,7 @@ async def run_ring_webhook_followup_loop(
     *,
     stop: asyncio.Event,
     clock: Callable[[], datetime] | None = None,
+    metrics: WorkerMetrics | None = None,
 ) -> None:
     """Poll leased Ring webhook jobs until worker shutdown."""
     while not stop.is_set():
@@ -34,6 +36,7 @@ async def run_ring_webhook_followup_loop(
                 ring_settings,
                 settings.worker_id,
                 now,
+                metrics,
             )
             if processed:
                 continue
@@ -50,6 +53,7 @@ def process_one_ring_webhook_followup(
     ring_settings: RingSettings,
     worker_id: str,
     now: datetime,
+    metrics: WorkerMetrics | None = None,
 ) -> bool:
     """Process one webhook job through the shared Ring core."""
     return process_core_ring_webhook_followup(
@@ -57,4 +61,6 @@ def process_one_ring_webhook_followup(
         ring_settings,
         worker_id,
         now,
+        None if metrics is None else metrics.observe_ring_webhook_age,
+        None if metrics is None else metrics.observe_ring_token_refresh_failure,
     )

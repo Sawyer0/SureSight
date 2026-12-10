@@ -1,0 +1,206 @@
+"""Production Ring-backed camera look executor for automated worker jobs."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Protocol
+from uuid import UUID
+
+from psycopg import connect
+from services.worker.camera_contracts import (
+    CameraLookRequest,
+    CameraLookResult,
+)
+from services.worker.worker_metrics import WorkerMetrics
+
+from suresight_core.domain.errors import SureSightError
+from suresight_core.ring.client import RingClient
+from suresight_core.ring.settings import RingSettings
+from suresight_core.ring.tokens import get_ring_token
+from suresight_core.vision.bedrock_vision import BedrockVision
+from suresight_core.vision.capture import (
+    CapturedFrames,
+    CapturePower,
+    CaptureRequest,
+    FrameSource,
+    RingMediaSource,
+    capture_frames,
+)
+from suresight_core.vision.lens_check import LensOutcome, LensResult, check_frame
+from suresight_core.vision.settings import VisionSettings
+
+logger = logging.getLogger(__name__)
+LIVE_TRANSPORT_VERIFIED = False
+
+
+class UnverifiedLiveSession:
+    """Represent the missing Ring kit verification without a fake stream URL."""
+
+    def url_for(self, device_id: str, protocol: str) -> str:
+        raise SureSightError(
+            "LIVE_TRANSPORT_UNVERIFIED",
+            "Live RTSPS/WHEP transport has not been verified on the Ring kit",
+        )
+
+
+class RingCameraLookExecutor:
+    """Resolve the active Ring link, capture recent media, and quality-gate analysis."""
+
+    def __init__(
+        self,
+        database_url: str,
+        ring_settings: RingSettings,
+        vision_settings: VisionSettings,
+        *,
+        frame_source_factory: FrameSourceFactory | None = None,
+        bedrock: BedrockVision | None = None,
+        metrics: WorkerMetrics | None = None,
+    ) -> None:
+        self._database_url = database_url
+        self._ring_settings = ring_settings
+        self._vision_settings = vision_settings
+        self._frame_source_factory = frame_source_factory or self._ring_source
+        self._bedrock = bedrock or BedrockVision(vision_settings)
+        self._metrics = metrics
+
+    def look(self, request: CameraLookRequest) -> CameraLookResult:
+        """Run the image fast path and OpenCV gates without persisting raw frames."""
+        source = self._frame_source_factory(request)
+        now = datetime.now(UTC)
+        power = CapturePower.WIRED if request.power_source == "wired" else CapturePower.BATTERY
+        stream_protocol = self._vision_settings.stream_protocol
+        capture_request = CaptureRequest(
+            device_id=request.ring_device_id,
+            since=now - timedelta(hours=24),
+            power=power,
+            stream_protocol=stream_protocol,
+            live_transport_verified=LIVE_TRANSPORT_VERIFIED,
+        )
+        try:
+            captured = asyncio.run(capture_frames(source, capture_request))
+        except SureSightError as error:
+            if error.code == "LIVE_TRANSPORT_UNVERIFIED":
+                return CameraLookResult(
+                    outcome="skipped_live_transport_unverified",
+                    summary="Recent camera media was unavailable; live transport is unverified.",
+                    baseline_signature=None,
+                    crop_digest=None,
+                    first_frame_bbox=None,
+                )
+            raise
+        return self._analyze(captured, request)
+
+    def _ring_source(self, request: CameraLookRequest) -> FrameSource:
+        with connect(self._database_url, autocommit=True, prepare_threshold=None) as connection:
+            row = connection.execute(
+                """SELECT id FROM app.ring_links
+                   WHERE home_id = %s AND status = 'active'""",
+                (request.home_id,),
+            ).fetchone()
+        if row is None or not isinstance(row[0], UUID):
+            raise SureSightError("RING_LINK_BROKEN", "No active Ring link is available")
+        link_id = row[0]
+        client = RingClient(
+            self._ring_settings,
+            link_id,
+            lambda requested_link: self._ring_token(requested_link, request.request_id),
+        )
+        return RingMediaSource(client, UnverifiedLiveSession())
+
+    def _ring_token(self, link_id: UUID, request_id: str) -> str:
+        with connect(self._database_url, autocommit=True, prepare_threshold=None) as connection:
+            return get_ring_token(
+                connection,
+                link_id,
+                self._ring_settings,
+                request_id,
+                observe_refresh_failure=(
+                    None
+                    if self._metrics is None
+                    else self._metrics.observe_ring_token_refresh_failure
+                ),
+            )
+
+    def _analyze(self, captured: CapturedFrames, request: CameraLookRequest) -> CameraLookResult:
+        result: LensResult | None = None
+        selected_frame: bytes | None = None
+        previous_digest = request.previous_crop_digest
+        for frame in captured.frames:
+            checked = check_frame(
+                frame,
+                baseline_signature=request.baseline_signature,
+                crop_bbox=request.crop_bbox,
+            )
+            result = checked
+            selected_frame = frame
+            if checked.outcome != LensOutcome.CLEAR:
+                break
+            if previous_digest is not None and checked.crop_digest == previous_digest:
+                continue
+            break
+        if result is None or selected_frame is None:
+            raise SureSightError("CAMERA_CANT_SEE", "Camera capture returned no usable frame")
+        if result.outcome != LensOutcome.CLEAR:
+            return _lens_result(result)
+        if request.question is None:
+            return CameraLookResult(
+                outcome="clear",
+                summary="The camera view passed its quality checks.",
+                baseline_signature=result.baseline_signature,
+                crop_digest=result.crop_digest,
+                first_frame_bbox=request.crop_bbox or (0.0, 0.0, 1.0, 1.0),
+            )
+        if previous_digest is not None and result.crop_digest == previous_digest:
+            return CameraLookResult(
+                outcome="clear_no_change",
+                summary="No meaningful change was detected in the watched area.",
+                baseline_signature=result.baseline_signature,
+                crop_digest=result.crop_digest,
+                first_frame_bbox=request.crop_bbox or (0.0, 0.0, 1.0, 1.0),
+                answer=None,
+            )
+        if not self._vision_settings.bedrock_enabled:
+            return CameraLookResult(
+                outcome="UNCLEAR",
+                summary="The camera view changed, but image analysis is disabled.",
+                baseline_signature=result.baseline_signature,
+                crop_digest=result.crop_digest,
+                first_frame_bbox=request.crop_bbox or (0.0, 0.0, 1.0, 1.0),
+            )
+        answer = asyncio.run(self._bedrock.answer(selected_frame, request.question)).answer
+        return CameraLookResult(
+            outcome="completed",
+            summary=answer,
+            baseline_signature=result.baseline_signature,
+            crop_digest=result.crop_digest,
+            first_frame_bbox=request.crop_bbox or (0.0, 0.0, 1.0, 1.0),
+            answer=answer,
+        )
+
+
+class FrameSourceFactory(Protocol):
+    """Create a frame source bound to one verified camera request."""
+
+    def __call__(self, request: CameraLookRequest) -> FrameSource: ...
+
+
+def build_camera_executor(
+    database_url: str,
+    ring_settings: RingSettings,
+    vision_settings: VisionSettings,
+    metrics: WorkerMetrics | None = None,
+) -> RingCameraLookExecutor:
+    """Build the worker's production executor from validated settings."""
+    return RingCameraLookExecutor(database_url, ring_settings, vision_settings, metrics=metrics)
+
+
+def _lens_result(result: LensResult) -> CameraLookResult:
+    return CameraLookResult(
+        outcome=result.outcome.value,
+        summary=result.outcome.value,
+        baseline_signature=result.baseline_signature,
+        crop_digest=result.crop_digest,
+        first_frame_bbox=None,
+    )
