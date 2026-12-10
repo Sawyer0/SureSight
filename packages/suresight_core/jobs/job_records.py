@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
 
-_TRACEPARENT_PATTERN = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+from suresight_core.jobs.trace_context import parse_traceparent
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,9 +71,10 @@ def _optional_str(value: object, field_name: str) -> str | None:
         return None
     selected = _required_str(value, field_name)
     if field_name == "traceparent":
-        matched = _TRACEPARENT_PATTERN.fullmatch(selected)
-        if matched is None or int(matched.group(1), 16) == 0 or int(matched.group(2), 16) == 0:
-            raise RuntimeError("Postgres returned an invalid traceparent value")
+        try:
+            parse_traceparent(selected)
+        except ValueError as error:
+            raise RuntimeError("Postgres returned an invalid traceparent value") from error
     return selected
 
 

@@ -182,6 +182,9 @@ def test_json_log_formatter_redacts_secrets_and_contact_fields() -> None:
     )
     record.request_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
     record.error_code = "INTERNAL_ERROR"
+    record.exception = "failed with signed url https://example.test/a?X-Amz-Signature=secret"
+    record.job_id = 42
+    record.confirmation_id = "confirmation-1"
 
     payload = json.loads(JsonLogFormatter().format(record))
 
@@ -190,3 +193,6 @@ def test_json_log_formatter_redacts_secrets_and_contact_fields() -> None:
     assert "[REDACTED]" not in payload["timestamp"]
     assert payload["request_id"] == "01ARZ3NDEKTSV4RRFFQ69G5FAV"
     assert payload["error_code"] == "INTERNAL_ERROR"
+    assert payload["exception"] == "failed with signed url [REDACTED]"
+    assert payload["job_id"] == 42
+    assert payload["confirmation_id"] == "confirmation-1"

@@ -10,7 +10,11 @@ from fastapi import FastAPI
 from opentelemetry.metrics import CallbackOptions, Observation
 from services.worker.camera_contracts import CameraLookExecutor
 from services.worker.camera_executor import RingCameraLookExecutor, build_camera_executor
-from services.worker.confirmation_expiry import Clock, run_confirmation_expiry_loop
+from services.worker.confirmation_expiry import (
+    Clock,
+    oldest_expired_pending_age_seconds,
+    run_confirmation_expiry_loop,
+)
 from services.worker.ring_integration_completions import (
     run_ring_integration_completion_loop,
 )
@@ -26,6 +30,13 @@ from suresight_core.telemetry import configure_service_telemetry, create_observa
 from suresight_core.vision.settings import VisionSettings
 
 logger = logging.getLogger(__name__)
+
+
+def _oldest_expired_confirmation_observations(
+    _callback_options: CallbackOptions,
+) -> list[Observation]:
+    age_seconds = oldest_expired_pending_age_seconds()
+    return [] if age_seconds is None else [Observation(age_seconds)]
 
 
 def create_app(
@@ -189,6 +200,12 @@ def create_app(
     app.state.confirmation_expiry_success_gauge = create_observable_gauge(
         "suresight_confirmation_expiry_last_success_timestamp_seconds",
         expiry_success_observations,
+        unit="s",
+    )
+
+    app.state.confirmation_expiry_oldest_age_gauge = create_observable_gauge(
+        "confirmation_oldest_expired_pending_age_seconds",
+        _oldest_expired_confirmation_observations,
         unit="s",
     )
     register_status_routes(app, configured, loop_health)

@@ -19,6 +19,7 @@ from services.worker.camera_job_queue import (
 )
 
 from suresight_core.jobs.job_records import WorkerJob
+from suresight_core.jobs.worker_jobs import record_worker_dead_letter
 
 
 def dispatch_nightly_sweep(
@@ -99,6 +100,7 @@ def terminal_camera_child(
         ).fetchone()
         if updated is None:
             return False
+        record_worker_dead_letter(terminal_status == "dead")
         parent_job_id = updated[0]
         if job.kind == "camera_look" and terminal_status == "completed":
             apply_nightly_lens_result(connection, job, result, now)

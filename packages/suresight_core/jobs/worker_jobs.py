@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from random import random
@@ -14,14 +13,21 @@ from psycopg.types.json import Jsonb
 
 from suresight_core.jobs.ids import new_ulid, require_ulid
 from suresight_core.jobs.job_records import WorkerJob, worker_job_from_row
-from suresight_core.telemetry import current_request_id, current_traceparent
+from suresight_core.jobs.trace_context import parse_traceparent
+from suresight_core.telemetry import create_counter, current_request_id, current_traceparent
 
 _INITIAL_LEASE = timedelta(seconds=180)
 _RETRY_BASE = timedelta(seconds=5)
 _RETRY_MAX = timedelta(hours=1)
 _COMPLETED_RETENTION = timedelta(days=30)
 _DEAD_RETENTION = timedelta(days=90)
-_TRACEPARENT_PATTERN = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$")
+_DEAD_LETTER_COUNT = create_counter("worker_dead_letter_count")
+
+
+def record_worker_dead_letter(is_dead: bool = True) -> None:
+    """Record one terminal worker job failure when it becomes a dead letter."""
+    if is_dead:
+        _DEAD_LETTER_COUNT.add(1, {"service_name": "worker"})
 
 
 def enqueue_worker_job(
@@ -53,9 +59,7 @@ def enqueue_worker_job(
         selected_request_id = new_ulid()
     selected_traceparent = traceparent if traceparent is not None else current_traceparent()
     if selected_traceparent is not None:
-        matched = _TRACEPARENT_PATTERN.fullmatch(selected_traceparent)
-        if matched is None or int(matched.group(1), 16) == 0 or int(matched.group(2), 16) == 0:
-            raise ValueError("traceparent must be a valid W3C version 00 traceparent")
+        parse_traceparent(selected_traceparent)
     insert_sql = """
         INSERT INTO app.worker_jobs (
             home_id, kind, payload, run_at, request_id, idempotency_key,
@@ -243,6 +247,7 @@ def fail_worker_job(
     status = row[0]
     if not isinstance(status, str):
         raise RuntimeError("Postgres returned an invalid status value")
+    record_worker_dead_letter(status == "dead")
     return status
 
 

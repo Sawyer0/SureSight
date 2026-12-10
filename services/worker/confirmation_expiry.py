@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
+from time import perf_counter
 from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -19,9 +21,22 @@ from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.oauth import delete_expired_unclaimed_ring_tokens
-from suresight_core.telemetry import internal_trace_headers
+from suresight_core.telemetry import create_histogram, internal_trace_headers
 
 logger = logging.getLogger(__name__)
+_SWEEP_DURATION = create_histogram("confirmation_expiry_sweep_duration", unit="s")
+_oldest_expired_pending_expires_at: datetime | None = None
+_OLDEST_EXPIRED_PENDING_AGE_LOCK = threading.Lock()
+
+
+def oldest_expired_pending_age_seconds(now: datetime | None = None) -> float | None:
+    """Return the age of the oldest pending confirmation past its expiry."""
+    with _OLDEST_EXPIRED_PENDING_AGE_LOCK:
+        expires_at = _oldest_expired_pending_expires_at
+    if expires_at is None:
+        return None
+    measured_at = now or datetime.now(UTC)
+    return max(0.0, (measured_at - expires_at).total_seconds())
 
 
 class Clock(Protocol):
@@ -90,7 +105,21 @@ def sweep_expired_confirmations(
     resume: ResumeRequest = _resume_expired_confirmation,
 ) -> int:
     """Expire a bounded batch of confirmations in the application database."""
+    global _oldest_expired_pending_expires_at
     with connect_worker_database(settings.database_url) as connection:
+        age_row = connection.execute(
+            """SELECT min(expires_at)
+               FROM app.pending_confirmations
+               WHERE status = 'pending' AND expires_at <= %s""",
+            (now,),
+        ).fetchone()
+        if age_row is None:
+            raise RuntimeError("Postgres did not return the oldest confirmation expiry age")
+        expiry_value = age_row[0]
+        if expiry_value is not None and not isinstance(expiry_value, datetime):
+            raise RuntimeError("Postgres returned an invalid confirmation expiry timestamp")
+        with _OLDEST_EXPIRED_PENDING_AGE_LOCK:
+            _oldest_expired_pending_expires_at = expiry_value
         expired = expire_pending_confirmations(
             connection,
             now,
@@ -130,6 +159,7 @@ async def run_confirmation_expiry_loop(
         if health is not None:
             health.heartbeat()
         retry_delay = settings.confirmation_expiry_interval_seconds
+        started_at = perf_counter()
         try:
             expired_count = await asyncio.to_thread(sweep, settings, current_clock.now())
             if health is not None:
@@ -151,6 +181,8 @@ async def run_confirmation_expiry_loop(
             )
             if health is not None:
                 retry_delay = health.failed()
+        finally:
+            _SWEEP_DURATION.record(perf_counter() - started_at, {"service_name": "worker"})
         try:
             await asyncio.wait_for(stop.wait(), timeout=retry_delay)
         except TimeoutError:

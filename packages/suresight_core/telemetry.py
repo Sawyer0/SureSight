@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import threading
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
@@ -38,12 +37,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from suresight_core.domain.errors import ERROR_DISPOSITIONS
 from suresight_core.jobs.ids import new_ulid, require_ulid
+from suresight_core.jobs.trace_context import parse_traceparent
 from suresight_core.redaction import redact_sensitive_data
 
 _REQUEST_ID: ContextVar[str | None] = ContextVar("suresight_request_id", default=None)
 _SDK_LOCK = threading.Lock()
 _sdk_endpoint: str | None = None
-_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+_STANDARD_LOG_RECORD_FIELDS = frozenset(logging.LogRecord("", 0, "", 0, "", (), None).__dict__)
 _METRIC_VALUE_ALLOWLIST: dict[str, frozenset[str]] = {
     "service_name": frozenset({"api", "mcp", "agent", "worker"}),
     "http_request_method": frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}),
@@ -111,18 +111,8 @@ class JsonLogFormatter(logging.Formatter):
             "span_id": f"{span_context.span_id:016x}" if span_context.is_valid else None,
             "latency_ms": getattr(record, "latency_ms", None),
         }
-        for field_name in (
-            "latency_ms",
-            "tool_name",
-            "role",
-            "home_id",
-            "error_code",
-            "event",
-            "loop_name",
-            "exception_type",
-        ):
-            value = getattr(record, field_name, None)
-            if value is not None:
+        for field_name, value in record.__dict__.items():
+            if field_name not in _STANDARD_LOG_RECORD_FIELDS and not field_name.startswith("_"):
                 event[field_name] = value
         return json.dumps(redact_sensitive_data(event), separators=(",", ":"), default=str)
 
@@ -246,7 +236,7 @@ def configure_service_telemetry(
 
 def _configure_sdk(service_name: str, endpoint: str | None, headers: str | None) -> None:
     global _sdk_endpoint
-    if endpoint is None:
+    if endpoint is None or not endpoint.strip():
         return
     if not endpoint.startswith(("http://", "https://")):
         raise ValueError("OTLP endpoint must be an HTTP or HTTPS URL")
@@ -382,7 +372,13 @@ def current_traceparent() -> str | None:
     carrier: dict[str, str] = {}
     propagate.inject(carrier)
     value = carrier.get("traceparent")
-    return value if value is not None and _TRACEPARENT.fullmatch(value) else None
+    if value is None:
+        return None
+    try:
+        parse_traceparent(value)
+    except ValueError:
+        return None
+    return value
 
 
 def internal_trace_headers() -> dict[str, str]:
@@ -399,8 +395,10 @@ def trace_context_for_parent(traceparent: str | None) -> Context | None:
     """Extract a valid persisted parent context, returning None for a root span."""
     if traceparent is None:
         return None
-    if _TRACEPARENT.fullmatch(traceparent) is None:
-        raise ValueError("persisted traceparent is invalid")
+    try:
+        parse_traceparent(traceparent)
+    except ValueError as error:
+        raise ValueError("persisted traceparent is invalid") from error
     extracted = TraceContextTextMapPropagator().extract({"traceparent": traceparent})
     span_context = trace.get_current_span(extracted).get_span_context()
     return extracted if span_context.is_valid else None
@@ -410,14 +408,10 @@ def span_link_for_traceparent(traceparent: str | None) -> Link | None:
     """Create a Span Link for a valid delayed-job parent trace context."""
     if traceparent is None:
         return None
-    parsed = _TRACEPARENT.fullmatch(traceparent)
-    if parsed is None:
-        raise ValueError("persisted traceparent is invalid")
-    trace_id = int(parsed.group(1), 16)
-    span_id = int(parsed.group(2), 16)
-    flags = int(parsed.group(3), 16)
-    if trace_id == 0 or span_id == 0:
-        raise ValueError("persisted traceparent contains an invalid zero identifier")
+    try:
+        trace_id, span_id, flags = parse_traceparent(traceparent)
+    except ValueError as error:
+        raise ValueError("persisted traceparent is invalid") from error
     return Link(
         SpanContext(
             trace_id=trace_id,

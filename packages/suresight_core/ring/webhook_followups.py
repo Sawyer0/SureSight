@@ -12,6 +12,7 @@ from opentelemetry import trace
 from psycopg.types.json import Jsonb
 
 from suresight_core.db.worker_connections import connect_worker_database
+from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.jobs.worker_jobs import (
     claim_worker_job,
@@ -52,7 +53,7 @@ def process_one_ring_webhook_followup(
     with worker_job_span(
         job.request_id,
         job.traceparent,
-        delayed=True,
+        delayed=False,
         operation="worker.ring_webhook_followup",
         job_kind=job.kind,
     ) as job_span:
@@ -83,7 +84,12 @@ def process_one_ring_webhook_followup(
             if isinstance(error, RuntimeError):
                 raise
             with connect_worker_database(database_url) as connection:
-                fail_worker_job(connection, job.id, worker_id, "ring_webhook_followup_failed", now)
+                error_code = (
+                    error.code
+                    if isinstance(error, SureSightError)
+                    else "ring_webhook_followup_failed"
+                )
+                fail_worker_job(connection, job.id, worker_id, error_code, now)
     return True
 
 

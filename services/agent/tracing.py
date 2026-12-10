@@ -5,11 +5,14 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from typing import cast
 from uuid import UUID
 
 from langsmith import Client, tracing_context  # pyright: ignore[reportUnknownVariableType]  # The installed LangSmith stub exposes Any in tracing metadata.
 from langsmith.anonymizer import StringNodeRule, create_secret_anonymizer
 from services.agent.settings import Settings
+
+from suresight_core.redaction import redact_sensitive_data
 
 _REDACTED = "[REDACTED]"
 _REDACTION_RULES = [
@@ -50,7 +53,13 @@ _REDACTION_RULES = [
 
 def create_agent_anonymizer() -> Callable[[dict[str, object]], dict[str, object]]:
     """Build the client-side LangSmith anonymizer used for each traced run."""
-    return create_secret_anonymizer(extra_rules=_REDACTION_RULES)
+    anonymize_secrets = create_secret_anonymizer(extra_rules=_REDACTION_RULES)
+
+    def anonymize(payload: dict[str, object]) -> dict[str, object]:
+        shared_redaction = redact_sensitive_data(payload)
+        return cast(dict[str, object], anonymize_secrets(shared_redaction))
+
+    return anonymize
 
 
 @contextmanager

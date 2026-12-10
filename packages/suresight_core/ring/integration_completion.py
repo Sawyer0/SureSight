@@ -11,6 +11,7 @@ from uuid import UUID
 from opentelemetry import trace
 
 from suresight_core.db.worker_connections import connect_worker_database
+from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.jobs.worker_jobs import (
     claim_worker_job,
@@ -49,7 +50,7 @@ def process_ring_integration_completion(
     with worker_job_span(
         job.request_id,
         job.traceparent,
-        delayed=True,
+        delayed=False,
         operation="worker.ring_integration_completion",
         job_kind=job.kind,
     ) as job_span:
@@ -95,7 +96,9 @@ def process_ring_integration_completion(
                     connection,
                     job.id,
                     worker_id,
-                    "ring_integration_completion_failed",
+                    error.code
+                    if isinstance(error, SureSightError)
+                    else "ring_integration_completion_failed",
                     now,
                 )
             return "pending"
