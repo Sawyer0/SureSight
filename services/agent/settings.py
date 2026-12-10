@@ -2,8 +2,35 @@
 
 from __future__ import annotations
 
+import os
+
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class InspectSettingsError(ValueError):
+    """Safe configuration error suitable for display by the inspection CLI."""
+
+
+class InspectSettings(BaseSettings):
+    """Database-only settings for the on-demand checkpoint inspection CLI."""
+
+    model_config = SettingsConfigDict(env_prefix="")
+
+    database_url: str
+
+    @classmethod
+    def load(cls) -> InspectSettings:
+        """Load the required inspection database URL from the environment."""
+        database_url = os.environ.get("DATABASE_URL")
+        if not database_url:
+            raise InspectSettingsError("DATABASE_URL must be configured")
+        return cls(database_url=database_url)
+
+    @staticmethod
+    def reveal_allowed() -> bool:
+        """Return whether this operator session explicitly allows checkpoint reveal."""
+        return os.environ.get("SURESIGHT_INSPECT_ALLOW_REVEAL") == "1"
 
 
 class Settings(BaseSettings):
