@@ -11,6 +11,7 @@ from psycopg import Connection
 from services.worker.settings import Settings
 from services.worker.worker_metrics import WorkerMetrics
 
+from suresight_core.alexa.smart_home_store import SensorState, update_virtual_sensor
 from suresight_core.channels.delivery_router import deliver_notification
 from suresight_core.channels.delivery_types import Channel, Notification, NotificationProvider
 from suresight_core.checkins.consent import check_in_consent_active
@@ -37,6 +38,8 @@ def dispatch_missed_check_in(
     home_id = job_home_id(job)
     check_in_id = UUID(str(job.payload["check_in_id"]))
     with connection.transaction():
+        if _later_snooze_is_pending(connection, home_id, check_in_id, now):
+            return {"status": "skipped_later_snooze"}
         emergency_id = escalate_missed_check_in(
             connection,
             home_id=home_id,
@@ -45,6 +48,31 @@ def dispatch_missed_check_in(
             now=now,
         )
     return {"emergency_id": str(emergency_id)}
+
+
+def _later_snooze_is_pending(
+    connection: Connection[tuple[object, ...]], home_id: UUID, check_in_id: UUID, now: datetime
+) -> bool:
+    """Fence a claimed timeout while a durable one-time later snooze is pending."""
+    row = connection.execute(
+        """SELECT check_in.status,
+                  EXISTS (
+                      SELECT 1 FROM app.worker_jobs AS snooze
+                      WHERE snooze.kind = 'check_in_due' AND snooze.home_id = check_in.home_id
+                        AND snooze.payload ->> 'check_in_id' = check_in.id::text
+                        AND snooze.payload ->> 'check_in_later_snooze' = 'true'
+                        AND snooze.status = 'queued' AND snooze.run_at > %s
+                  )
+           FROM app.check_ins AS check_in
+           WHERE check_in.id = %s AND check_in.home_id = %s
+           FOR UPDATE OF check_in""",
+        (now, check_in_id, home_id),
+    ).fetchone()
+    if row is None:
+        return False
+    if not isinstance(row[0], str) or type(row[1]) is not bool:
+        raise RuntimeError("Postgres returned an invalid pending check-in snooze state")
+    return row[0] == "later_used" and row[1]
 
 
 def dispatch_check_in_due(
@@ -57,7 +85,10 @@ def dispatch_check_in_due(
 ) -> dict[str, object]:
     home_id = job_home_id(job)
     check_in_id = UUID(str(job.payload.get("check_in_id")))
+    if job.payload.get("check_in_sensor_reset") is True:
+        return _reset_check_in_sensor(connection, job, home_id, now)
     delivery_retry = job.payload.get("delivery_retry") is True
+    later_snooze = job.payload.get("check_in_later_snooze") is True
     if not check_in_consent_active(connection, home_id):
         connection.execute(
             """UPDATE app.check_ins SET status = 'canceled', updated_at = %s
@@ -65,15 +96,18 @@ def dispatch_check_in_due(
             (now, check_in_id, home_id),
         )
         return {"status": "skipped_consent_revoked"}
-    scheduled_for, skipped_status = _prepare_check_in_delivery(
-        connection, check_in_id, home_id, job.payload.get("delivery_retry") is True, now
+    scheduled_for, skipped_status = _checkin_delivery_schedule(
+        connection,
+        check_in_id,
+        home_id,
+        delivery_retry=delivery_retry,
+        later_snooze=later_snooze,
+        now=now,
     )
     if scheduled_for is None:
-        if skipped_status is None:
-            raise RuntimeError("Check-in delivery preparation returned no schedule")
         return {"status": skipped_status}
-    if skipped_status is not None:
-        raise RuntimeError("Check-in delivery preparation returned a conflicting state")
+    if not delivery_retry:
+        _start_check_in_sensor(connection, job, check_in_id, home_id, now)
     resident = connection.execute(
         """SELECT id FROM app.members WHERE home_id = %s AND role = 'person_at_home'
            AND invite_status = 'accepted' ORDER BY id LIMIT 1""",
@@ -109,17 +143,101 @@ def dispatch_check_in_due(
                 idempotency_key_prefix=f"check-in-delivery-retry:{check_in_id}",
             )
             _reschedule_check_in_timeout(connection, home_id, check_in_id, result.retry_at, now)
-        elif delivery_retry and result.status == "sent":
+        elif (delivery_retry or later_snooze) and result.status == "sent":
             _reschedule_check_in_timeout(connection, home_id, check_in_id, now, now)
     metrics.observe_prompt(max(0.0, (now - scheduled_for).total_seconds()))
     return {"status": "prompted"}
+
+
+def _reset_check_in_sensor(
+    connection: Connection[tuple[object, ...]], job: WorkerJob, home_id: UUID, now: datetime
+) -> dict[str, object]:
+    transitioned = _update_check_in_sensor(connection, home_id, "DETECTED", now, job.request_id)
+    return {"status": "sensor_reset" if transitioned else "skipped_sensor"}
+
+
+def _checkin_delivery_schedule(
+    connection: Connection[tuple[object, ...]],
+    check_in_id: UUID,
+    home_id: UUID,
+    *,
+    delivery_retry: bool,
+    later_snooze: bool,
+    now: datetime,
+) -> tuple[datetime | None, str | None]:
+    """Resolve a valid prompt time or a terminal skip reason."""
+    scheduled_for, skipped_status = _prepare_check_in_delivery(
+        connection,
+        check_in_id,
+        home_id,
+        delivery_retry=delivery_retry,
+        later_snooze=later_snooze,
+        now=now,
+    )
+    if scheduled_for is None:
+        if skipped_status is None:
+            raise RuntimeError("Check-in delivery preparation returned no schedule")
+        return None, skipped_status
+    if skipped_status is not None:
+        raise RuntimeError("Check-in delivery preparation returned a conflicting state")
+    return scheduled_for, None
+
+
+def _start_check_in_sensor(
+    connection: Connection[tuple[object, ...]],
+    job: WorkerJob,
+    check_in_id: UUID,
+    home_id: UUID,
+    now: datetime,
+) -> None:
+    transitioned = _update_check_in_sensor(connection, home_id, "NOT_DETECTED", now, job.request_id)
+    if not transitioned:
+        return
+    enqueue_worker_job(
+        connection,
+        kind="check_in_due",
+        home_id=home_id,
+        payload={"check_in_id": str(check_in_id), "check_in_sensor_reset": True},
+        run_at=now + timedelta(seconds=60),
+        request_id=job.request_id,
+        idempotency_key=f"alexa-check-in-reset:{check_in_id}:{now.isoformat()}",
+        ignore_duplicate_idempotency_key=True,
+    )
+
+
+def _update_check_in_sensor(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    state: SensorState,
+    now: datetime,
+    request_id: str,
+) -> bool:
+    """Apply a check-in pulse only when the home explicitly enabled the Alexa sensor."""
+    row = connection.execute(
+        "SELECT virtual_sensor_checkin_enabled FROM app.homes WHERE id = %s",
+        (home_id,),
+    ).fetchone()
+    if row is None or type(row[0]) is not bool:
+        raise RuntimeError("Postgres returned an invalid Alexa check-in sensor setting")
+    if not row[0]:
+        return False
+    return update_virtual_sensor(
+        connection,
+        home_id=home_id,
+        sensor_kind="check_in_trigger",
+        state=state,
+        now=now,
+        request_id=request_id,
+    )
 
 
 def _prepare_check_in_delivery(
     connection: Connection[tuple[object, ...]],
     check_in_id: UUID,
     home_id: UUID,
+    *,
     delivery_retry: bool,
+    later_snooze: bool,
     now: datetime,
 ) -> tuple[datetime | None, str | None]:
     with connection.transaction():
@@ -127,6 +245,15 @@ def _prepare_check_in_delivery(
             row = connection.execute(
                 """SELECT scheduled_for FROM app.check_ins
                    WHERE id = %s AND home_id = %s AND status = 'prompted'""",
+                (check_in_id, home_id),
+            ).fetchone()
+            if row is None:
+                return None, "skipped_answered_or_canceled"
+            scheduled_for = row[0]
+        elif later_snooze:
+            row = connection.execute(
+                """SELECT scheduled_for FROM app.check_ins
+                   WHERE id = %s AND home_id = %s AND status = 'later_used' FOR UPDATE""",
                 (check_in_id, home_id),
             ).fetchone()
             if row is None:
@@ -145,7 +272,7 @@ def _prepare_check_in_delivery(
             scheduled_for = row[0]
         if not isinstance(scheduled_for, datetime):
             raise RuntimeError("Postgres returned an invalid scheduled check-in time")
-        if not delivery_retry:
+        if not delivery_retry and not later_snooze:
             wait = connection.execute(
                 "SELECT checkin_wait_minutes FROM app.homes WHERE id = %s", (home_id,)
             ).fetchone()

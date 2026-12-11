@@ -4,7 +4,9 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import cast
 
+import boto3  # pyright: ignore[reportMissingTypeStubs]
 import httpx
 from fastapi import FastAPI
 from opentelemetry.metrics import CallbackOptions, Observation
@@ -27,6 +29,10 @@ from services.worker.supervision import LoopHealth
 from suresight_core.http.error_boundaries import register_fastapi_error_boundaries
 from suresight_core.ring.settings import RingSettings
 from suresight_core.telemetry import configure_service_telemetry, create_observable_gauge
+from suresight_core.vision.package_detection import (
+    PackageDetector,
+    RekognitionLabelsClient,
+)
 from suresight_core.vision.settings import VisionSettings
 
 logger = logging.getLogger(__name__)
@@ -75,6 +81,35 @@ def _overdue_emergency_observations(
     return [Observation(metrics.overdue_emergency_first_contacts)]
 
 
+def _camera_worker_components(
+    database_url: str,
+    ring_settings: RingSettings | None,
+    camera_executor: CameraLookExecutor | None,
+    vision_settings: VisionSettings | None,
+    package_detector: PackageDetector | None,
+    metrics: WorkerMetrics,
+) -> tuple[CameraLookExecutor | None, PackageDetector | None]:
+    if ring_settings is None:
+        return camera_executor, package_detector
+    vision = vision_settings or VisionSettings.load()
+    executor = camera_executor or build_camera_executor(
+        database_url, ring_settings, vision, metrics
+    )
+    detector = package_detector
+    if detector is None and vision.bedrock_enabled:
+        region = vision.aws_region
+        if region is None:
+            raise ValueError("Enabled package analysis requires an AWS region")
+        detector = PackageDetector(
+            vision,
+            cast(
+                RekognitionLabelsClient,
+                boto3.client("rekognition", region_name=region),  # pyright: ignore[reportUnknownMemberType]
+            ),
+        )
+    return executor, detector
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -82,18 +117,19 @@ def create_app(
     ring_settings: RingSettings | None = None,
     camera_executor: CameraLookExecutor | None = None,
     vision_settings: VisionSettings | None = None,
+    package_detector: PackageDetector | None = None,
 ) -> FastAPI:
     """Create the worker's private health application."""
     configured = settings or Settings.load()
     metrics = WorkerMetrics()
-    selected_camera_executor = camera_executor
-    if selected_camera_executor is None and ring_settings is not None:
-        selected_camera_executor = build_camera_executor(
-            configured.database_url,
-            ring_settings,
-            vision_settings or VisionSettings.load(),
-            metrics,
-        )
+    selected_camera_executor, selected_package_detector = _camera_worker_components(
+        configured.database_url,
+        ring_settings,
+        camera_executor,
+        vision_settings,
+        package_detector,
+        metrics,
+    )
     loop_health = {
         "confirmation_expiry": LoopHealth(configured.confirmation_expiry_interval_seconds),
         "job_loop": LoopHealth(configured.job_poll_interval_seconds),
@@ -140,6 +176,8 @@ def create_app(
                     stop=stop,
                     metrics=metrics,
                     camera_executor=selected_camera_executor,
+                    ring_settings=ring_settings,
+                    package_detector=selected_package_detector,
                     health=loop_health["job_loop"],
                 )
             )

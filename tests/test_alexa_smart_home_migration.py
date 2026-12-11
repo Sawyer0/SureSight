@@ -1,0 +1,88 @@
+"""OpenSpec requirement: alexa-smart-home-virtual-sensors.
+
+See openspec/changes/alexa-virtual-sensors/specs/alexa-smart-home-virtual-sensors/spec.md.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from psycopg import connect
+from psycopg.errors import InsufficientPrivilege
+from sqlalchemy.engine import make_url
+
+from database_settings import DatabaseSettings
+
+_BASE_REVISION = "025_slo_evaluations"
+_TARGET_REVISION = "026_alexa_smart_home_sensors"
+
+
+def _alembic_config() -> Config:
+    """Build Alembic configuration from the repository root."""
+    project_root = Path(__file__).parents[1]
+    config = Config(str(project_root / "alembic.ini"))
+    config.set_main_option("script_location", str(project_root / "packages/suresight_core/alembic"))
+    return config
+
+
+def _current_revision(database_url: str) -> str:
+    """Read the applied application migration revision."""
+    with connect(database_url, autocommit=True) as connection:
+        row = connection.execute("SELECT version_num FROM app.alembic_version").fetchone()
+    if row is None or not isinstance(row[0], str):
+        raise RuntimeError("Postgres did not return the current Alembic revision")
+    return row[0]
+
+
+def test_smart_home_migration_upgrade_downgrade_and_token_role_isolation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Upgrade creates sensor storage, downgrade removes it, and ro cannot read tokens."""
+    database_url = DatabaseSettings.load().database_url
+    migration_url = make_url(database_url).update_query_dict(
+        {"options": "-c role=suresight_migrator"}
+    )
+    monkeypatch.setenv("DATABASE_URL_DIRECT", migration_url.render_as_string(hide_password=False))
+    config = _alembic_config()
+    revision = _current_revision(database_url)
+    if revision not in {_BASE_REVISION, _TARGET_REVISION}:
+        raise AssertionError(f"Expected {_BASE_REVISION} or {_TARGET_REVISION}, got {revision}")
+
+    command.upgrade(config, _TARGET_REVISION)
+    assert _current_revision(database_url) == _TARGET_REVISION
+    with connect(database_url, autocommit=True) as connection:
+        defaults = connection.execute(
+            """SELECT column_name, column_default FROM information_schema.columns
+               WHERE table_schema = 'app' AND table_name = 'homes'
+                 AND column_name IN ('virtual_sensor_checkin_enabled', 'anything_counts_enabled')
+               ORDER BY column_name"""
+        ).fetchall()
+        assert defaults == [
+            ("anything_counts_enabled", "true"),
+            ("virtual_sensor_checkin_enabled", "false"),
+        ]
+        purpose_constraint = connection.execute(
+            """SELECT pg_get_constraintdef(oid) FROM pg_constraint
+               WHERE conrelid = 'app.home_consents'::regclass
+                 AND conname = 'ck_home_consents_purpose'"""
+        ).fetchone()
+        assert purpose_constraint == (
+            "CHECK ((purpose = ANY (ARRAY['check_ins'::text, 'look_in'::text, "
+            "'virtual_sensors'::text])))",
+        )
+        connection.execute("SET ROLE suresight_ro")
+        with pytest.raises(InsufficientPrivilege), connection.transaction():
+            connection.execute("SELECT home_id FROM app.alexa_smart_home_links")
+
+    command.downgrade(config, _BASE_REVISION)
+    assert _current_revision(database_url) == _BASE_REVISION
+    with connect(database_url, autocommit=True) as connection:
+        assert connection.execute(
+            """SELECT to_regclass('app.alexa_smart_home_links'),
+                      to_regclass('app.alexa_virtual_sensors')"""
+        ).fetchone() == (None, None)
+    command.upgrade(config, _TARGET_REVISION)
+    assert _current_revision(database_url) == _TARGET_REVISION

@@ -20,6 +20,7 @@ from suresight_core.emergencies.actions import open_check_in_help_emergency
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 
 CheckInAnswer = Literal["okay", "help", "later", "away"]
+_LATER_SNOOZE = timedelta(minutes=30)
 
 
 def create_extra_check_in(
@@ -137,7 +138,52 @@ def answer_check_in(
             now=now,
         )
         return "HELP"
+    if answer == "later":
+        snoozed_prompt_at = now + _LATER_SNOOZE
+        _reschedule_missed_check_in_timeout(
+            connection,
+            home_id=home_id,
+            check_in_id=check_in_id,
+            snoozed_prompt_at=snoozed_prompt_at,
+            now=now,
+        )
+        enqueue_worker_job(
+            connection,
+            kind="check_in_due",
+            home_id=home_id,
+            payload={"check_in_id": str(check_in_id), "check_in_later_snooze": True},
+            run_at=snoozed_prompt_at,
+            idempotency_key=f"check-in-later:{check_in_id}",
+            ignore_duplicate_idempotency_key=True,
+        )
     return status.upper()
+
+
+def _reschedule_missed_check_in_timeout(
+    connection: Connection[tuple[object, ...]],
+    *,
+    home_id: UUID,
+    check_in_id: UUID,
+    snoozed_prompt_at: datetime,
+    now: datetime,
+) -> None:
+    """Move the missed-check-in deadline beyond the one-time snooze prompt."""
+    home = connection.execute(
+        "SELECT checkin_wait_minutes FROM app.homes WHERE id = %s", (home_id,)
+    ).fetchone()
+    if home is None or not isinstance(home[0], int):
+        raise RuntimeError("Home check-in wait interval is invalid")
+    timeout_at = snoozed_prompt_at + timedelta(minutes=home[0])
+    cursor = connection.execute(
+        """UPDATE app.worker_jobs
+           SET status = 'queued', run_at = %s, locked_by = NULL, lease_until = NULL,
+               updated_at = %s
+           WHERE kind = 'check_in_missed' AND status IN ('queued', 'running')
+             AND idempotency_key = %s""",
+        (timeout_at, now, f"check-in-missed:{check_in_id}"),
+    )
+    if cursor.rowcount != 1:
+        raise CheckInError("CONFLICT", "The missed-check-in deadline could not be snoozed")
 
 
 def _require_answer_permission(

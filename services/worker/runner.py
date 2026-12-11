@@ -31,10 +31,12 @@ from suresight_core.jobs.worker_jobs import (
     complete_worker_job,
     fail_worker_job,
 )
+from suresight_core.ring.settings import RingSettings
 from suresight_core.telemetry import (
     record_redacted_exception,
     worker_job_span,
 )
+from suresight_core.vision.package_detection import PackageDetector
 
 logger = logging.getLogger(__name__)
 _JOB_KINDS = (
@@ -48,6 +50,9 @@ _JOB_KINDS = (
     "storm_check",
     "watch",
     "camera_look",
+    "alexa_change_report",
+    "battery_solar_sample",
+    "package_watch",
 )
 _SCHEDULED_JOB_KINDS = frozenset(
     {
@@ -57,6 +62,9 @@ _SCHEDULED_JOB_KINDS = frozenset(
         "nightly_sweep",
         "storm_check",
         "watch",
+        "alexa_change_report",
+        "battery_solar_sample",
+        "package_watch",
     }
 )
 
@@ -83,6 +91,8 @@ def process_one_job(
     providers: Mapping[Channel, NotificationProvider],
     metrics: WorkerMetrics,
     camera_executor: CameraLookExecutor | None = None,
+    ring_settings: RingSettings | None = None,
+    package_detector: PackageDetector | None = None,
 ) -> bool:
     """Claim and process at most one supported job with lease fencing."""
     require_utc(now)
@@ -102,7 +112,15 @@ def process_one_job(
                 job_span.set_attribute("job.attempt", job.attempts)
                 try:
                     result = process_job(
-                        connection, job, now, settings, providers, metrics, camera_executor
+                        connection,
+                        job,
+                        now,
+                        settings,
+                        providers,
+                        metrics,
+                        camera_executor,
+                        ring_settings,
+                        package_detector,
                     )
                 except RuntimeError as error:
                     record_redacted_exception(job_span, error)
@@ -131,7 +149,20 @@ def process_one_job(
                         extra={"event": "worker_job_lease_lost", "kind": kind},
                     )
                 return True
-            if job.kind == "watch" and str(result.get("status", "")).startswith("skipped"):
+            if job.kind in {"watch", "package_watch"} and str(result.get("status", "")).startswith(
+                "skipped"
+            ):
+                connection.execute(
+                    """UPDATE app.worker_jobs SET status = 'skipped', result = %s,
+                              locked_by = NULL, lease_until = NULL, updated_at = %s
+                       WHERE id = %s AND status = 'running' AND locked_by = %s
+                         AND lease_until > %s""",
+                    (Jsonb(result), now, job.id, settings.worker_id, now),
+                )
+                return True
+            if job.kind == "alexa_change_report" and str(result.get("status", "")).startswith(
+                "skipped"
+            ):
                 connection.execute(
                     """UPDATE app.worker_jobs SET status = 'skipped', result = %s,
                               locked_by = NULL, lease_until = NULL, updated_at = %s
@@ -190,6 +221,8 @@ async def run_job_loop(
     providers: Mapping[Channel, NotificationProvider] | None = None,
     metrics: WorkerMetrics | None = None,
     camera_executor: CameraLookExecutor | None = None,
+    ring_settings: RingSettings | None = None,
+    package_detector: PackageDetector | None = None,
     health: LoopHealth | None = None,
 ) -> None:
     """Run supported durable jobs until a graceful stop signal arrives."""
@@ -208,6 +241,8 @@ async def run_job_loop(
                 provider_map,
                 metric_sink,
                 camera_executor,
+                ring_settings,
+                package_detector,
             )
             if health is not None:
                 health.succeeded()

@@ -10,6 +10,7 @@ from uuid import UUID
 
 from psycopg import Connection
 from services.worker.camera_contracts import CameraLookExecutor, CameraLookRequest
+from services.worker.camera_dark import apply_camera_light_result
 from services.worker.settings import Settings
 from services.worker.storm_notifications import notify_members
 from services.worker.watch_state import (
@@ -112,6 +113,14 @@ def dispatch_watch(
         )
     )
     save_watch_result(connection, watch_id, watch.device_id, result, now)
+    apply_camera_light_result(
+        connection,
+        job.home_id,
+        watch.device_id,
+        {"status": result.outcome, "frame_too_dark": result.frame_too_dark},
+        now,
+        job.request_id,
+    )
     answer_notification = _process_watch_answer(
         connection,
         job,
@@ -306,4 +315,8 @@ def dispatch_camera_look(
         )
     )
     save_device_baseline(connection, device_id, result.baseline_signature, now)
-    return {"status": result.outcome, "summary": result.summary}
+    return {
+        "status": result.outcome,
+        "summary": result.summary,
+        "frame_too_dark": result.frame_too_dark,
+    }

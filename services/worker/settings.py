@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import AliasChoices, Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from suresight_core.billing.settings import validate_billing_staging_override
+from suresight_core.ring.crypto import TokenKeyring
+from suresight_core.ring.keyrings import keyring_from_base64
 
 
 class Settings(BaseSettings):
@@ -58,6 +60,37 @@ class Settings(BaseSettings):
             "SURESIGHT_WORKER_AGENT_INTERNAL_TOKEN",
         )
     )
+    alexa_lwa_client_id: SecretStr | None = Field(
+        default=None, validation_alias="SURESIGHT_ALEXA_LWA_CLIENT_ID"
+    )
+    alexa_lwa_client_secret: SecretStr | None = Field(
+        default=None, validation_alias="SURESIGHT_ALEXA_LWA_CLIENT_SECRET"
+    )
+    alexa_token_keys: dict[int, SecretStr] | None = Field(
+        default=None, validation_alias="SURESIGHT_ALEXA_TOKEN_KEYS"
+    )
+
+    @field_validator("alexa_lwa_client_id", "alexa_lwa_client_secret", mode="before")
+    @classmethod
+    def normalize_optional_alexa_secret(cls, value: object) -> object:
+        """Treat empty optional Compose credentials as unconfigured."""
+        return None if value == "" else value
+
+    @field_validator("alexa_token_keys", mode="before")
+    @classmethod
+    def normalize_optional_alexa_keys(cls, value: object) -> object:
+        """Treat an empty optional key setting as unconfigured."""
+        return None if value == "" else value
+
+    @property
+    def alexa_token_keyring(self) -> TokenKeyring:
+        """Build the configured versioned LWA token keyring or fail when absent."""
+        if not self.alexa_token_keys:
+            raise ValueError("SURESIGHT_ALEXA_TOKEN_KEYS is required for Alexa Smart Home")
+        return keyring_from_base64(
+            max(self.alexa_token_keys),
+            {version: key.get_secret_value() for version, key in self.alexa_token_keys.items()},
+        )
 
     @model_validator(mode="after")
     def validate_billing_staging_override(self) -> Settings:

@@ -49,6 +49,9 @@ ERROR_DISPOSITIONS: Mapping[str, ErrorDisposition] = MappingProxyType(
         "NOTIFICATION_UNAVAILABLE": ErrorDisposition(503, True, "NOTIFICATION_UNAVAILABLE"),
         "RING_UNAVAILABLE": ErrorDisposition(503, True, "RING_UNAVAILABLE"),
         "ALEXA_API_ERROR": ErrorDisposition(502, True, "ALEXA_API_ERROR"),
+        "ALEXA_SMART_HOME_LINK_BROKEN": ErrorDisposition(
+            409, False, "ALEXA_SMART_HOME_LINK_BROKEN"
+        ),
         "ALEXA_PROGRESSIVE_RESPONSE_FAILED": ErrorDisposition(
             502, True, "ALEXA_PROGRESSIVE_RESPONSE_FAILED"
         ),

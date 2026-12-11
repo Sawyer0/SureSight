@@ -137,11 +137,13 @@ def test_lens_check_emits_baseline_and_detects_changed_crop() -> None:
 
 
 def test_lens_check_reports_blackout_as_camera_cant_see() -> None:
+    """OpenSpec task 3.2: distinguish a dark frame for Needs Light state."""
     dark = np.zeros((128, 128, 3), dtype=np.uint8)
     result = check_frame(_jpeg(dark))
 
     assert result.outcome is LensOutcome.CAMERA_CANT_SEE
     assert not result.meaningful_change
+    assert result.frame_too_dark
 
 
 def test_lens_check_reports_moved_camera_against_baseline() -> None:

@@ -8,6 +8,8 @@ from uuid import UUID, uuid4
 
 from psycopg import Connection
 
+from suresight_core.alexa.camera_health import refresh_camera_watching
+from suresight_core.alexa.smart_home_store import update_virtual_sensor
 from suresight_core.checkins.consent import check_in_consent_active
 from suresight_core.db.refs import allocate_short_ref
 from suresight_core.jobs.job_records import WorkerJob
@@ -40,12 +42,61 @@ def apply_nightly_lens_result(
             (now, device_id),
         ).fetchone()
         if row is not None and isinstance(row[0], UUID) and row[1] == 2:
+            refresh_camera_watching(
+                connection,
+                home_id=row[0],
+                device_id=device_id,
+                now=now,
+                request_id=job.request_id,
+            )
             create_camera_dark_check_in(connection, row[0], now)
     elif status in {"clear", "clear_no_change", "completed"}:
         connection.execute(
             "UPDATE app.devices SET lens_strikes = 0, updated_at = %s WHERE id = %s",
             (now, device_id),
         )
+        if job.home_id is not None:
+            refresh_camera_watching(
+                connection,
+                home_id=job.home_id,
+                device_id=device_id,
+                now=now,
+                request_id=job.request_id,
+            )
+    apply_camera_light_result(connection, job.home_id, device_id, result, now, job.request_id)
+
+
+def apply_camera_light_result(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID | None,
+    device_id: UUID,
+    result: Mapping[str, object],
+    now: datetime,
+    request_id: str | None = None,
+) -> None:
+    """Reflect OpenCV's explicit darkness signal without using model output."""
+    if home_id is None:
+        return
+    if result.get("status") not in {
+        "CAMERA_CANT_SEE",
+        "CAMERA_MOVED",
+        "clear",
+        "clear_no_change",
+        "completed",
+    }:
+        return
+    frame_too_dark = result.get("frame_too_dark")
+    if type(frame_too_dark) is not bool:
+        return
+    update_virtual_sensor(
+        connection,
+        home_id=home_id,
+        device_id=device_id,
+        sensor_kind="camera_needs_light",
+        state="NOT_DETECTED" if frame_too_dark else "DETECTED",
+        now=now,
+        request_id=request_id,
+    )
 
 
 def create_camera_dark_check_in(

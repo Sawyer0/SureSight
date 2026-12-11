@@ -32,6 +32,7 @@ class CameraLookResult:
     crop_digest: str | None
     first_frame_bbox: tuple[float, float, float, float] | None
     answer: str | None = None
+    frame_too_dark: bool = False
 
 
 class CameraLookExecutor(Protocol):

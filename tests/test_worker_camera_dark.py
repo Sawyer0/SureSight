@@ -1,10 +1,13 @@
 """Nightly lens strike policy checks."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import cast
 from uuid import uuid4
 
+import pytest
 from psycopg import Connection
+from services.worker import camera_dark
 from services.worker.camera_dark import apply_nightly_lens_result
 
 from suresight_core.jobs.job_records import WorkerJob
@@ -28,6 +31,41 @@ class FakeConnection:
         return FakeCursor(self.row)
 
 
+def _transition_recorder(
+    transitions: list[dict[str, object]],
+) -> Callable[..., bool]:
+    def record(_connection: Connection[tuple[object, ...]], **values: object) -> bool:
+        transitions.append(values)
+        return True
+
+    return record
+
+
+def _watching_recorder(
+    transitions: list[dict[str, object]],
+) -> Callable[..., bool]:
+    def record(
+        _connection: Connection[tuple[object, ...]],
+        *,
+        home_id: object,
+        device_id: object,
+        now: object,
+        request_id: object = None,
+    ) -> bool:
+        transitions.append(
+            {
+                "home_id": home_id,
+                "device_id": device_id,
+                "now": now,
+                "request_id": request_id,
+                "sensor_kind": "camera_watching",
+            }
+        )
+        return True
+
+    return record
+
+
 def _job() -> WorkerJob:
     return WorkerJob(
         id=1,
@@ -42,8 +80,10 @@ def _job() -> WorkerJob:
     )
 
 
-def test_only_bad_lens_frames_increment_nightly_strikes() -> None:
+def test_only_bad_lens_frames_increment_nightly_strikes(monkeypatch: pytest.MonkeyPatch) -> None:
     connection = FakeConnection((uuid4(), 2))
+    monkeypatch.setattr(camera_dark, "update_virtual_sensor", _transition_recorder([]))
+    monkeypatch.setattr(camera_dark, "refresh_camera_watching", _watching_recorder([]))
 
     apply_nightly_lens_result(
         cast(Connection[tuple[object, ...]], connection),
@@ -57,8 +97,12 @@ def test_only_bad_lens_frames_increment_nightly_strikes() -> None:
     assert "checkins_enabled" in connection.statements[1]
 
 
-def test_clear_night_resets_strikes_and_fetch_failure_is_excluded() -> None:
+def test_clear_night_resets_strikes_and_fetch_failure_is_excluded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     connection = FakeConnection()
+    monkeypatch.setattr(camera_dark, "update_virtual_sensor", _transition_recorder([]))
+    monkeypatch.setattr(camera_dark, "refresh_camera_watching", _watching_recorder([]))
     job = _job()
     now = datetime(2026, 12, 9, tzinfo=UTC)
 
@@ -77,3 +121,80 @@ def test_clear_night_resets_strikes_and_fetch_failure_is_excluded() -> None:
 
     assert len(connection.statements) == 1
     assert "lens_strikes = 0" in connection.statements[0]
+
+
+def test_nightly_camera_lens_results_update_virtual_sensors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec task 3.2: a second failed lens strike clears Watching."""
+    transitions: list[dict[str, object]] = []
+    watch_updates: list[dict[str, object]] = []
+    monkeypatch.setattr(camera_dark, "refresh_camera_watching", _watching_recorder(watch_updates))
+    monkeypatch.setattr(
+        camera_dark,
+        "update_virtual_sensor",
+        _transition_recorder(transitions),
+    )
+    connection = FakeConnection((uuid4(), 2))
+    job = _job()
+    now = datetime(2026, 12, 9, tzinfo=UTC)
+
+    apply_nightly_lens_result(
+        cast(Connection[tuple[object, ...]], connection),
+        job,
+        {"status": "CAMERA_CANT_SEE", "frame_too_dark": True},
+        now,
+    )
+
+    assert [values["sensor_kind"] for values in watch_updates] == ["camera_watching"]
+    assert [values["sensor_kind"] for values in transitions] == ["camera_needs_light"]
+    assert transitions[0]["state"] == "NOT_DETECTED"
+
+
+def test_nightly_lens_recovery_restores_watching_and_light_states(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec task 3.2: clear frames restore both camera sensors."""
+    transitions: list[dict[str, object]] = []
+    watch_updates: list[dict[str, object]] = []
+    monkeypatch.setattr(camera_dark, "refresh_camera_watching", _watching_recorder(watch_updates))
+    monkeypatch.setattr(
+        camera_dark,
+        "update_virtual_sensor",
+        _transition_recorder(transitions),
+    )
+    connection = FakeConnection()
+    job = _job()
+    now = datetime(2026, 12, 9, tzinfo=UTC)
+
+    apply_nightly_lens_result(
+        cast(Connection[tuple[object, ...]], connection),
+        job,
+        {"status": "clear", "frame_too_dark": False},
+        now,
+    )
+
+    assert [transition["sensor_kind"] for transition in watch_updates] == ["camera_watching"]
+    assert [transition["sensor_kind"] for transition in transitions] == ["camera_needs_light"]
+    assert transitions[0]["state"] == "DETECTED"
+
+
+def test_nightly_non_lens_result_does_not_transition_sensors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec task 3.2: security event output cannot trigger virtual sensors."""
+    transitions: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        camera_dark,
+        "update_virtual_sensor",
+        _transition_recorder(transitions),
+    )
+
+    apply_nightly_lens_result(
+        cast(Connection[tuple[object, ...]], FakeConnection()),
+        _job(),
+        {"status": "security_event", "frame_too_dark": False},
+        datetime(2026, 12, 9, tzinfo=UTC),
+    )
+
+    assert transitions == []
