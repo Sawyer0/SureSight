@@ -1,0 +1,80 @@
+name: SureSight quality gates
+
+on:
+  pull_request:
+  push:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.6-bookworm
+        env:
+          POSTGRES_DB: suresight
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d suresight"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      SURESIGHT_TEST_DATABASE_URL: postgresql://postgres@localhost:5432/suresight
+      DATABASE_URL_DIRECT: postgresql://suresight_migrator@localhost:5432/suresight
+      SURESIGHT_SLO_DATABASE_URL: postgresql://suresight_ro@localhost:5432/suresight
+      SURESIGHT_API_AGENT_INTERNAL_URL: http://localhost
+      SURESIGHT_API_APP_ORIGIN: http://localhost
+      SURESIGHT_RING_APP_NAME: SureSight
+      SURESIGHT_RING_APP_VERSION: 0.1.0
+      SURESIGHT_RING_CURRENT_KEY_VERSION: "1"
+      SURESIGHT_RING_HARDWARE_ID: 00000000-0000-4000-8000-000000000000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen --extra dev
+      - name: Generate ephemeral test credentials
+        run: |
+          printf 'SURESIGHT_AGENT_INTERNAL_TOKEN=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_API_AGENT_INTERNAL_TOKEN=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_WORKER_AGENT_INTERNAL_TOKEN=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_LIVE_VIEW_SIGNING_KEY=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_MCP_SESSION_SIGNING_KEY=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_RING_APPSTORE_HMAC_KEY=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_RING_WEBHOOK_SIGNING_KEY=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_RING_OAUTH_CLIENT_ID=%s\n' "$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          ring_key="$(openssl rand -base64 32)"
+          printf 'SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS={"1":"%s"}\n' "$ring_key" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_RING_OAUTH_CLIENT_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: uv run ruff check .
+      - run: uv run pyright
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - run: >-
+          psql -h localhost -U postgres -d suresight -v ON_ERROR_STOP=1
+          -f packages/suresight_core/db/bootstrap_roles.sql
+      - run: uv run alembic upgrade head
+      - run: uv run pytest -q -m "not langsmith"
+      - run: uv run python -m services.worker.slo_budget
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

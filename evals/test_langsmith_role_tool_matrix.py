@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 from evals.langsmith_runner import (
-    EvaluationSettings,
-    _judge_score,
     evaluate_recorded_outputs,
+    judge_score,
+    load_evaluation_settings,
     validate_matrix_examples,
 )
 from evals.mcp_tool_matrix import matrix_cases
@@ -76,7 +76,7 @@ def test_recorded_examples_must_cover_every_matrix_case() -> None:
 @pytest.mark.parametrize(("score", "expected"), [(True, True), (1, True), (0, False)])
 def test_judge_score_is_a_strict_pass_fail_value(score: object, expected: bool) -> None:
     """Evaluation judge results are converted into an enforcing CI decision."""
-    assert _judge_score({"score": score}) is expected
+    assert judge_score({"score": score}) is expected
 
 
 def test_restricted_circle_member_trajectory_cannot_call_camera_check() -> None:
@@ -104,7 +104,7 @@ def test_restricted_circle_member_trajectory_cannot_call_camera_check() -> None:
 @pytest.mark.asyncio
 async def test_recorded_role_tool_matrix_with_llm_judges() -> None:
     """Run all recorded role/tool cases with trajectory and correctness judges."""
-    settings = EvaluationSettings()
+    settings = load_evaluation_settings()
     await evaluate_recorded_outputs(
         Client(),
         dataset=settings.dataset,
