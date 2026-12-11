@@ -1,0 +1,162 @@
+name: SureSight Tier 2 PostgreSQL integration
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "47 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-pooler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SURESIGHT_API_APP_ORIGIN: http://localhost
+      SURESIGHT_API_AGENT_INTERNAL_URL: http://localhost
+      SURESIGHT_RING_APP_NAME: SureSight
+      SURESIGHT_RING_APP_VERSION: 0.1.0
+      SURESIGHT_RING_CURRENT_KEY_VERSION: "1"
+      SURESIGHT_RING_HARDWARE_ID: 00000000-0000-4000-8000-000000000000
+    services:
+      postgres:
+        image: postgres:16.6-bookworm
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen --extra dev
+      - name: Generate ephemeral integration credentials
+        run: |
+          printf 'SURESIGHT_API_AGENT_INTERNAL_TOKEN=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_AGENT_INTERNAL_TOKEN=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_WORKER_AGENT_INTERNAL_TOKEN=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_MCP_SESSION_SIGNING_KEY=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_RING_APPSTORE_HMAC_KEY=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_RING_WEBHOOK_SIGNING_KEY=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_RING_OAUTH_CLIENT_ID=%s\n' "$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_RING_OAUTH_CLIENT_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SURESIGHT_LIVE_VIEW_SIGNING_KEY=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          ring_key="$(openssl rand -base64 32)"
+          printf 'SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS={"1":"%s"}\n' "$ring_key" >> "$GITHUB_ENV"
+      - name: Create disposable worker and migration databases
+        env:
+          APP_ENV: test
+          SURESIGHT_TEST_SUPERUSER_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+          SURESIGHT_TEST_ADMIN_DATABASE_URL: postgresql://suresight_test_admin@127.0.0.1:5432/postgres
+          SURESIGHT_TEST_MIGRATOR_DATABASE_URL: postgresql://suresight_migrator@127.0.0.1:5432/postgres
+          SURESIGHT_TEST_LANGGRAPH_DATABASE_URL: postgresql://langgraph_rw@127.0.0.1:5432/postgres
+          SURESIGHT_TEST_RW_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:5432/postgres
+          SURESIGHT_TEST_RO_DATABASE_URL: postgresql://suresight_ro@127.0.0.1:5432/postgres
+          SURESIGHT_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/test_gw0
+        run: >-
+          uv run pytest -q -n 2 --suresight-test-harness
+          tests/test_db_cloning.py
+      - name: Run migration cycle on dedicated clone
+        env:
+          SURESIGHT_TEST_ADMIN_DATABASE_URL: postgresql://suresight_test_admin@127.0.0.1:5432/postgres
+          SURESIGHT_TEST_MIGRATOR_DATABASE_URL: postgresql://suresight_migrator@127.0.0.1:5432/postgres
+        run: uv run python scripts/run_migration_cycle.py
+      - name: Start PgBouncer transaction-mode service
+        run: |
+          cp scripts/pgbouncer-userlist.txt "$RUNNER_TEMP/pgbouncer-userlist.txt"
+          docker run --detach --name suresight-pgbouncer-ci --network host \
+            --env 'DATABASES=* = host=127.0.0.1 port=5432' \
+            --env PGBOUNCER_LISTEN_ADDR=127.0.0.1 \
+            --env PGBOUNCER_LISTEN_PORT=6432 \
+            --env PGBOUNCER_AUTH_TYPE=trust \
+            --env PGBOUNCER_AUTH_FILE=/etc/pgbouncer/userlist.txt \
+            --env PGBOUNCER_POOL_MODE=transaction \
+            --env PGBOUNCER_MAX_CLIENT_CONN=100 \
+            --volume "$RUNNER_TEMP/pgbouncer-userlist.txt:/etc/pgbouncer/userlist.txt:ro" \
+            pgbouncer/pgbouncer:1.25.2
+      - name: Run PgBouncer transaction-mode smoke
+        env:
+          SURESIGHT_TEST_PGBOUNCER_RO_DATABASE_URL: postgresql://suresight_ro@127.0.0.1:6432/test_gw0
+          SURESIGHT_TEST_PGBOUNCER_RW_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
+          SURESIGHT_TEST_PGBOUNCER_LANGGRAPH_DATABASE_URL: postgresql://langgraph_rw@127.0.0.1:6432/test_gw0
+        run: uv run python -m scripts.check_pgbouncer
+      - name: Stop PgBouncer before database cloning
+        if: always()
+        run: >-
+          docker ps --all --quiet --filter name=^/suresight-pgbouncer-ci$ |
+          xargs --no-run-if-empty docker rm --force
+      - name: Exercise Tier 2 runtime and integration scenarios
+        env:
+          SURESIGHT_TEST_SUPERUSER_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+          SURESIGHT_TEST_ADMIN_DATABASE_URL: postgresql://suresight_test_admin@127.0.0.1:5432/postgres
+          SURESIGHT_TEST_MIGRATOR_DATABASE_URL: postgresql://suresight_migrator@127.0.0.1:5432/postgres
+          SURESIGHT_TEST_LANGGRAPH_DATABASE_URL: postgresql://langgraph_rw@127.0.0.1:5432/test_gw0
+          SURESIGHT_TEST_RW_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:5432/test_gw0
+          SURESIGHT_TEST_RO_DATABASE_URL: postgresql://suresight_ro@127.0.0.1:5432/test_gw0
+          SURESIGHT_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/test_gw0
+        run: >-
+          uv run pytest -q -n 2 --suresight-test-harness
+          tests/test_agent_resume.py tests/test_authz.py tests/test_worker_runner.py
+          tests/test_worker_jobs.py tests/test_worker_confirmation_expiry.py
+          tests/test_worker_ring_webhook_followups.py tests/test_ring_webhook_api.py
+          tests/test_alexa_skill.py tests/test_sms_inbound.py tests/test_agent_chat.py
+          tests/test_agent_graph.py tests/test_mcp_asgi_transport.py
+          tests/test_database_roles.py tests/test_channel_delivery.py
+      - name: Start PgBouncer for API and MCP readiness
+        run: |
+          cp scripts/pgbouncer-userlist.txt "$RUNNER_TEMP/pgbouncer-userlist.txt"
+          docker run --detach --name suresight-pgbouncer-ci --network host \
+            --env 'DATABASES=* = host=127.0.0.1 port=5432' \
+            --env PGBOUNCER_LISTEN_ADDR=127.0.0.1 \
+            --env PGBOUNCER_LISTEN_PORT=6432 \
+            --env PGBOUNCER_AUTH_TYPE=trust \
+            --env PGBOUNCER_AUTH_FILE=/etc/pgbouncer/userlist.txt \
+            --env PGBOUNCER_POOL_MODE=transaction \
+            --env PGBOUNCER_MAX_CLIENT_CONN=100 \
+            --volume "$RUNNER_TEMP/pgbouncer-userlist.txt:/etc/pgbouncer/userlist.txt:ro" \
+            pgbouncer/pgbouncer:1.25.2
+      - name: Start API and MCP under Uvicorn and probe readiness
+        env:
+          SURESIGHT_API_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
+          SURESIGHT_API_APP_ALEMBIC_HEAD: 027_package_watch_and_solar
+          SURESIGHT_API_HEALTH_PORT: "18080"
+          SURESIGHT_API_LANGGRAPH_DATABASE_URL: postgresql://langgraph_rw@127.0.0.1:6432/test_gw0
+          SURESIGHT_MCP_DATABASE_URL: postgresql://suresight_ro@127.0.0.1:6432/test_gw0
+          SURESIGHT_MCP_WRITE_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
+          SURESIGHT_MCP_APP_ALEMBIC_HEAD: 027_package_watch_and_solar
+          SURESIGHT_MCP_HEALTH_PORT: "18081"
+          SURESIGHT_MCP_APP_ORIGIN: http://localhost
+        run: |
+          set -euo pipefail
+          uv run python -m services.api & api_pid=$!
+          uv run python -m services.mcp & mcp_pid=$!
+          trap 'kill "$api_pid" "$mcp_pid" 2>/dev/null || true' EXIT
+          for endpoint in http://127.0.0.1:18080/readyz http://127.0.0.1:18081/readyz; do
+            ready=0
+            for attempt in $(seq 1 30); do
+              if curl --fail --silent "$endpoint"; then
+                ready=1
+                break
+              fi
+              sleep 1
+            done
+            test "$ready" -eq 1
+          done
+      - name: Stop PgBouncer transaction-mode service
+        if: always()
+        run: >-
+          docker ps --all --quiet --filter name=^/suresight-pgbouncer-ci$ |
+          xargs --no-run-if-empty docker rm --force

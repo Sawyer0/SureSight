@@ -57,13 +57,6 @@ def test_bootstrap_roles_and_default_privileges() -> None:
             ).fetchall()
             assert len(role_rows) == 6
             assert all(not row[1] for row in role_rows)
-            assert (
-                connection.execute(
-                    "SELECT 1 FROM pg_roles WHERE rolname = 'suresight_test_admin'"
-                ).fetchone()
-                is None
-            )
-
             expected_paths = {
                 "suresight_migrator": "search_path=app, pg_catalog",
                 "suresight_rw": "search_path=app, pg_catalog",

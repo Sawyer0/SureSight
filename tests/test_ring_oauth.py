@@ -26,6 +26,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
 from database_settings import DatabaseSettings
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.ring.crypto import TokenKeyring, encrypt_token
 from suresight_core.ring.integration_completion import (
@@ -33,6 +34,8 @@ from suresight_core.ring.integration_completion import (
 )
 from suresight_core.ring.oauth import expected_ring_nonce, ring_account_hash
 from suresight_core.ring.settings import RingSettings
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 _ACCOUNT_ID = "ring-account-integration-test"
 _CAMERA_ID = "ring-camera-integration-test"

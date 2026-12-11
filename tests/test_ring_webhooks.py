@@ -12,9 +12,12 @@ import pytest
 from psycopg import connect
 
 from database_settings import DatabaseSettings
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.jobs.ids import require_ulid
 from suresight_core.ring.webhooks import ingest_ring_webhook, verify_ring_signature
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 
 @pytest.mark.parametrize(

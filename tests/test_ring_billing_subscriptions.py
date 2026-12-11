@@ -8,6 +8,7 @@ from typing import cast
 import pytest
 from pydantic import ValidationError
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.billing.subscriptions import (
     RingSubscriptionsResponse,
     entitlement_allows_paid_features,
@@ -16,6 +17,8 @@ from suresight_core.billing.subscriptions import (
     validate_subscription_payload,
 )
 from suresight_core.ring.client import RingClient
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 
 def test_stage4_task_1_1_reads_location_scoped_paid_and_trial_subscriptions() -> None:

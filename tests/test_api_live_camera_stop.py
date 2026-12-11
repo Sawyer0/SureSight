@@ -16,9 +16,12 @@ from services.api.settings import Settings
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response as StarletteResponse
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.db.live_camera_sessions import DueLiveCameraSession
 from suresight_core.ring.settings import RingSettings
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -69,6 +72,7 @@ async def test_owner_stop_deletes_exact_location_once_and_is_idempotent(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
+    """Allow the owner to delete the Ring session once and close it idempotently."""
     user_id, session_id, link_id = uuid4(), uuid4(), uuid4()
     deleted: list[str] = []
     state = {"closed": False}
@@ -111,6 +115,7 @@ async def test_non_owner_cannot_stop_another_members_live_session(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
+    """Reject a member who does not own the live Ring session."""
     user_id, session_id = uuid4(), uuid4()
     calls: list[str] = []
 
@@ -138,6 +143,7 @@ async def test_ring_close_failure_returns_gateway_error_and_keeps_session_retrya
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
+    """Keep the session retryable when Ring rejects the close request."""
     user_id, session_id, link_id = uuid4(), uuid4(), uuid4()
     closed: list[UUID] = []
 

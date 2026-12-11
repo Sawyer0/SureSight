@@ -43,7 +43,10 @@ package = false
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = [".", "packages"]
-markers = ["langsmith: external LLM evaluation recorded in LangSmith"]
+markers = [
+    "langsmith: external LLM evaluation recorded in LangSmith",
+    "ring_behavior(tag): evidence category for every Ring behavior test",
+]
 
 [tool.ruff]
 line-length = 100
@@ -65,4 +68,6 @@ venv = ".venv"
 dev = [
     "agentevals>=0.0.9",
     "openevals>=0.2.6",
+    "pytest-xdist>=3.6,<4",
+    "respx>=0.22,<1",
 ]

@@ -10,9 +10,12 @@ from aiortc import RTCPeerConnection, RTCSessionDescription
 from aiortc.mediastreams import VideoStreamTrack
 from av import VideoFrame
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.settings import RingSettings
 from suresight_core.vision.whep import receive_whep_frames
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 API_BASE_URL = "https://api.amazonvision.com"
 SESSION_URL = (
@@ -45,6 +48,7 @@ class SyntheticVideoTrack(VideoStreamTrack):
 async def test_whep_capture_survives_failed_delete_of_exact_location_url(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Keep captured frames when cleanup of the Ring session fails."""
     server_peer = RTCPeerConnection()
     server_peer.addTrack(SyntheticVideoTrack())
     delete_urls: list[str] = []
@@ -100,6 +104,7 @@ async def test_whep_capture_survives_failed_delete_of_exact_location_url(
 
 @pytest.mark.asyncio
 async def test_whep_does_not_delete_untrusted_location_url() -> None:
+    """Never send a delete request to an untrusted Ring session location."""
     delete_urls: list[str] = []
 
     async def ring_playground(_request: httpx.Request) -> httpx.Response:
@@ -132,6 +137,7 @@ async def test_whep_does_not_delete_untrusted_location_url() -> None:
 
 @pytest.mark.asyncio
 async def test_whep_cleanup_failure_does_not_mask_capture_error() -> None:
+    """Preserve the capture failure when Ring session cleanup also fails."""
     delete_urls: list[str] = []
 
     async def ring_playground(request: httpx.Request) -> httpx.Response:

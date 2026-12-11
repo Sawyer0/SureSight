@@ -23,6 +23,7 @@ from services.mcp.database import ToolDatabasePools
 from services.mcp.media_get_tool import create_media_get_tool
 
 from database_settings import DatabaseSettings
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.authz.live_camera_access import live_camera_access_error
 from suresight_core.authz.live_view_tokens import verify_live_view_ticket
@@ -381,9 +382,11 @@ async def test_camera_check_keeps_snapshot_when_live_view_link_cannot_be_signed(
 
 
 @pytest.mark.asyncio
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
 async def test_live_camera_session_survives_restart_and_deletes_exact_location(
     camera_tool_fixture: CameraToolFixture,
 ) -> None:
+    """Assumed: a persisted Ring WHEP session is deleted through its exact location URL."""
     fixture = camera_tool_fixture
     camera_check = cast(Callable[..., Awaitable[object]], create_camera_check_tool(fixture.runtime))
     result = await camera_check(device=fixture.camera_ref, context=fixture.context)

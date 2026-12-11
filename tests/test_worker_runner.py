@@ -2,26 +2,34 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import asyncio
+from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from psycopg import connect
+from psycopg import Connection, connect
 from services.worker.admin_jobs import register_admin_job_routes
 from services.worker.camera_sweep_jobs import dispatch_nightly_sweep, terminal_camera_child
 from services.worker.checkin_schedules import reconcile_daily_check_ins
 from services.worker.runner import (
     WorkerMetrics,
     process_one_job,
+    run_reconciler_loop,
     run_reconciler_once,
 )
 from services.worker.settings import Settings as WorkerSettings
 
 from database_settings import DatabaseSettings
 from support_keys import SureSightTestKeys
+from suresight_core.channels.delivery_types import (
+    Notification,
+    NotificationProvider,
+    ProviderReceipt,
+)
 from suresight_core.checkins.consent import record_person_at_home_consent
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.worker_jobs import (
@@ -102,6 +110,56 @@ class FixedClock:
 
     def now(self) -> datetime:
         return datetime(2026, 12, 9, 15, tzinfo=UTC)
+
+
+class SuccessfulNotificationProvider:
+    """Capture an emergency notification without contacting an external service."""
+
+    def send(
+        self, notification: Notification, connection: Connection[tuple[object, ...]]
+    ) -> ProviderReceipt:
+        del notification, connection
+        return ProviderReceipt("sent", "test-emergency-delivery")
+
+    def status(self, provider_message_id: str) -> ProviderReceipt:
+        return ProviderReceipt("sent", provider_message_id)
+
+
+@pytest.mark.asyncio
+async def test_reconciler_loop_runs_on_startup_and_waits_sixty_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """OpenSpec: the in-process worker reconciles on startup at a 60-second cadence."""
+    import services.worker.runner as runner_module
+
+    settings = _worker_settings(_dsn(), suresight_test_keys)
+    stop = asyncio.Event()
+    calls: list[tuple[object, ...]] = []
+    timeouts: list[float | None] = []
+    original_wait_for = asyncio.wait_for
+
+    def record_reconcile(*arguments: object) -> None:
+        calls.append(arguments)
+        stop.set()
+
+    async def run_in_thread(function: Callable[..., Any], *arguments: Any) -> Any:
+        return function(*arguments)
+
+    async def track_wait_timeout(awaitable: Awaitable[Any], timeout: float | None = None) -> Any:
+        timeouts.append(timeout)
+        return await original_wait_for(awaitable, timeout=timeout)
+
+    monkeypatch.setenv("SURESIGHT_ENVIRONMENT", "development")
+    monkeypatch.setattr(runner_module, "run_reconciler_once", record_reconcile)
+    monkeypatch.setattr(runner_module.asyncio, "to_thread", run_in_thread)
+    monkeypatch.setattr(runner_module.asyncio, "wait_for", track_wait_timeout)
+
+    await run_reconciler_loop(settings, clock=FixedClock(), stop=stop)
+
+    assert len(calls) == 1
+    assert calls[0][1] == datetime(2026, 12, 9, 15, tzinfo=UTC)
+    assert timeouts == [60.0]
 
 
 def test_daily_reconciler_materializes_idempotently(
@@ -235,7 +293,14 @@ def test_prompt_wait_and_missed_escalation_jobs(
     home_id, *_ = opted_in_home
     due_at = datetime(2026, 12, 9, 14, tzinfo=UTC)
     settings = _worker_settings(_dsn(), suresight_test_keys)
+    provider: NotificationProvider = SuccessfulNotificationProvider()
     with connect(_dsn(), autocommit=True) as connection:
+        connection.execute(
+            """UPDATE app.members SET escalation_rank = 1, gets = ARRAY['emergencies']::text[],
+                      channels = ARRAY['push']::text[]
+               WHERE home_id = %s AND role = 'holder'""",
+            (home_id,),
+        )
         reconcile_daily_check_ins(connection, due_at)
         daily = connection.execute(
             """SELECT id FROM app.check_ins WHERE home_id = %s AND kind = 'daily'
@@ -254,7 +319,7 @@ def test_prompt_wait_and_missed_escalation_jobs(
         ).fetchone()
         assert missed is not None
         assert missed == (due_at + timedelta(minutes=30),)
-        assert process_one_job(settings, missed[0], {}, WorkerMetrics())
+        assert process_one_job(settings, missed[0], {"push": provider}, WorkerMetrics())
         assert connection.execute(
             "SELECT status FROM app.check_ins WHERE id = %s", (daily[0],)
         ).fetchone() == ("missed",)
@@ -263,6 +328,15 @@ def test_prompt_wait_and_missed_escalation_jobs(
                WHERE home_id = %s AND check_in_id = %s""",
             (home_id, daily[0]),
         ).fetchone() == ("check_in_missed", "open")
+        assert process_one_job(settings, missed[0], {"push": provider}, WorkerMetrics())
+        assert connection.execute(
+            """SELECT delivery.kind, delivery.channel, delivery.status,
+                      emergency.reason
+               FROM app.deliveries AS delivery
+               JOIN app.emergencies AS emergency ON emergency.id = delivery.ref_id
+               WHERE emergency.home_id = %s AND emergency.check_in_id = %s""",
+            (home_id, daily[0]),
+        ).fetchone() == ("emergency", "push", "sent", "check_in_missed")
 
 
 def test_quiet_hours_deferred_check_in_is_rescheduled(

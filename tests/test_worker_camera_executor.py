@@ -11,6 +11,7 @@ import numpy as np
 from services.worker.camera_contracts import CameraLookRequest
 from services.worker.camera_executor import RingCameraLookExecutor
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.ring.settings import RingSettings
 from suresight_core.vision.settings import VisionSettings
 
@@ -68,7 +69,9 @@ def _ring_settings() -> RingSettings:
     return cast(RingSettings, object())
 
 
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
 def test_live_transport_stays_unverified_after_fast_paths_miss() -> None:
+    """Assumed: Ring live transport remains unused until its behavior is verified."""
     source = FixtureFrameSource(None)
     executor = RingCameraLookExecutor(
         "postgresql://test.invalid/suresight",
@@ -83,7 +86,9 @@ def test_live_transport_stays_unverified_after_fast_paths_miss() -> None:
     assert not source.live_called
 
 
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
 def test_automated_look_keeps_first_frame_as_normalized_baseline_only() -> None:
+    """Assumed: Ring camera analysis uses its first fixture frame as the baseline."""
     source = FixtureFrameSource(_jpeg())
     executor = RingCameraLookExecutor(
         "postgresql://test.invalid/suresight",

@@ -7,6 +7,7 @@ from httpx import ASGITransport, AsyncClient
 from services.api.routes.ring_oauth import RingOAuthRoutes
 from services.api.settings import Settings
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.domain.errors import SureSightError
@@ -153,6 +154,7 @@ async def test_explicit_http_and_validation_errors_keep_bounded_responses() -> N
     assert invalid.json()["detail"] == "The request is invalid"
 
 
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
 async def test_unauthenticated_ring_link_returns_401() -> None:
     """Ring link boundary requirement: POST /link requires a verified session."""
     client = AsyncClient(

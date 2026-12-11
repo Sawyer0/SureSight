@@ -15,11 +15,14 @@ from psycopg import connect
 from pydantic import SecretStr
 
 from database_settings import DatabaseSettings
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.linking import sync_devices
 from suresight_core.ring.settings import RingSettings
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 _CAMERA_ID = "ava1.ring.device.camera-opaque"
 _SENSOR_ID = "ava1.ring.device.sensor-opaque"

@@ -7,6 +7,7 @@
 .aws/
 .agents/
 .uv-cache/
+openwiki/
 
 # Documentation, specs & agent instructions
 docs/

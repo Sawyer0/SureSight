@@ -1,0 +1,57 @@
+name: SureSight Tier 1 PR gate
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  tier1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16.6-bookworm
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen --extra dev
+      - run: npm ci
+        working-directory: apps/web
+      - name: Run Tier 1 checks
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SURESIGHT_CI_METRICS_PATH: ${{ runner.temp }}/ci-metrics/tier1-gate.json
+          SURESIGHT_TEST_POSTGRES_HOST: 127.0.0.1
+          SURESIGHT_TEST_POSTGRES_PORT: "5432"
+        run: uv run python scripts/run_tier1_gate.py
+      - name: Upload Tier 1 duration record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tier1-duration-${{ github.run_id }}
+          path: ${{ runner.temp }}/ci-metrics/tier1-gate.json
+          if-no-files-found: error
+          retention-days: 90

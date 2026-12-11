@@ -108,5 +108,5 @@ async def test_recorded_role_tool_matrix_with_llm_judges() -> None:
     await evaluate_recorded_outputs(
         Client(),
         dataset=settings.dataset,
-        judge_model=settings.judge_model,
+        settings=settings,
     )

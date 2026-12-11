@@ -16,8 +16,11 @@ from services.api.main import create_app
 from services.api.settings import Settings as ApiSettings
 
 from database_settings import DatabaseSettings
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.ring.settings import RingSettings
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 
 def _ring_settings(suresight_test_keys: SureSightTestKeys, signing_key: str) -> RingSettings:

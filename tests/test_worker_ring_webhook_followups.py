@@ -17,6 +17,7 @@ from services.worker.ring_webhook_followups import process_one_ring_webhook_foll
 from services.worker.settings import Settings as WorkerSettings
 
 from database_settings import DatabaseSettings
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 from suresight_core.ring.crypto import TokenKeyring, encrypt_token
@@ -26,6 +27,8 @@ from suresight_core.ring.sessions import (
 )
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.webhooks import ingest_ring_webhook
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 
 @pytest.fixture
