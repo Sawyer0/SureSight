@@ -24,6 +24,9 @@ from test_api_live_camera_expiry import (
 from test_api_live_camera_stop import (
     test_non_owner_cannot_stop_another_members_live_session as live_camera_stop_test,
 )
+from test_whep_playground_smoke import (
+    test_smoke_device_id_comes_from_ring_inventory as whep_smoke_inventory_test,
+)
 
 pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
@@ -65,6 +68,7 @@ def test_ring_behavior_detection_follows_live_camera_dependencies() -> None:
     assert references_ring_behavior(live_camera_auth_test)
     assert references_ring_behavior(live_camera_expiry_test)
     assert references_ring_behavior(live_camera_stop_test)
+    assert references_ring_behavior(whep_smoke_inventory_test)
 
 
 @pytest.mark.asyncio

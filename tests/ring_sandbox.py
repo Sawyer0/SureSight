@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
 from types import FunctionType, ModuleType
 
 import httpx
@@ -172,6 +173,7 @@ _RING_BEHAVIOR_MODULE_PREFIXES = (
     "suresight_core.ring",
     "suresight_core.vision.whep",
 )
+_TESTS_DIRECTORY = Path(__file__).resolve().parent
 
 
 def references_ring_behavior(test_function: FunctionType) -> bool:
@@ -196,11 +198,16 @@ def _function_references_ring_behavior(
             return True
         if (
             isinstance(value, FunctionType)
-            and value.__module__ == test_function.__module__
+            and _is_test_helper(value)
             and _function_references_ring_behavior(value, visited)
         ):
             return True
     return False
+
+
+def _is_test_helper(function: FunctionType) -> bool:
+    """Allow dependency tracing through helpers defined anywhere under tests."""
+    return Path(function.__code__.co_filename).resolve().is_relative_to(_TESTS_DIRECTORY)
 
 
 def ring_behavior_suite(tag: RingVerificationTag) -> pytest.MarkDecorator:
