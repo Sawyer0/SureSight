@@ -111,12 +111,22 @@ def create_app(
     register_status_routes(app, configured)
     register_confirmation_routes(app, configured, resume_client)
     from services.api.routes.alexa import register_alexa_routes
+    from services.api.routes.alexa_smart_home import register_alexa_smart_home_routes
     from services.api.routes.email_webhooks import register_email_webhook_routes
     from services.api.routes.push_subscriptions import register_push_subscription_routes
 
     register_email_webhook_routes(app, configured)
     register_push_subscription_routes(app, configured)
     register_alexa_routes(app, configured)
+    if (
+        configured.alexa_smart_home_bridge_secret is not None
+        and configured.alexa_lwa_client_id is not None
+        and configured.alexa_lwa_client_secret is not None
+        and configured.alexa_event_gateway_url is not None
+        and configured.alexa_token_keys
+        and configured.alexa_smart_home_skill_id is not None
+    ):
+        register_alexa_smart_home_routes(app, configured)
     if ring_settings is not None:
         from services.api.routes.live_camera import (
             register_live_camera_start_route,
