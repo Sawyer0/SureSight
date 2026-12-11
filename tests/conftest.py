@@ -13,6 +13,8 @@ from database_settings import DatabaseSettings
 from support_keys import SureSightTestKeys
 from suresight_core.checkins.consent import record_person_at_home_consent
 
+pytest_plugins = ("db_cloning",)
+
 
 @pytest.fixture(scope="session")
 def suresight_test_keys() -> SureSightTestKeys:
