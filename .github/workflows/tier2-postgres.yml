@@ -93,6 +93,11 @@ jobs:
           SURESIGHT_TEST_PGBOUNCER_RW_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
           SURESIGHT_TEST_PGBOUNCER_LANGGRAPH_DATABASE_URL: postgresql://langgraph_rw@127.0.0.1:6432/test_gw0
         run: uv run python -m scripts.check_pgbouncer
+      - name: Stop PgBouncer before database cloning
+        if: always()
+        run: >-
+          docker ps --all --quiet --filter name=^/suresight-pgbouncer-ci$ |
+          xargs --no-run-if-empty docker rm --force
       - name: Exercise Tier 2 runtime and integration scenarios
         env:
           SURESIGHT_TEST_SUPERUSER_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
@@ -110,6 +115,19 @@ jobs:
           tests/test_alexa_skill.py tests/test_sms_inbound.py tests/test_agent_chat.py
           tests/test_agent_graph.py tests/test_mcp_asgi_transport.py
           tests/test_database_roles.py tests/test_channel_delivery.py
+      - name: Start PgBouncer for API and MCP readiness
+        run: |
+          cp scripts/pgbouncer-userlist.txt "$RUNNER_TEMP/pgbouncer-userlist.txt"
+          docker run --detach --name suresight-pgbouncer-ci --network host \
+            --env 'DATABASES=* = host=127.0.0.1 port=5432' \
+            --env PGBOUNCER_LISTEN_ADDR=127.0.0.1 \
+            --env PGBOUNCER_LISTEN_PORT=6432 \
+            --env PGBOUNCER_AUTH_TYPE=trust \
+            --env PGBOUNCER_AUTH_FILE=/etc/pgbouncer/userlist.txt \
+            --env PGBOUNCER_POOL_MODE=transaction \
+            --env PGBOUNCER_MAX_CLIENT_CONN=100 \
+            --volume "$RUNNER_TEMP/pgbouncer-userlist.txt:/etc/pgbouncer/userlist.txt:ro" \
+            pgbouncer/pgbouncer:1.25.2
       - name: Start API and MCP under Uvicorn and probe readiness
         env:
           SURESIGHT_API_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
@@ -139,4 +157,6 @@ jobs:
           done
       - name: Stop PgBouncer transaction-mode service
         if: always()
-        run: docker ps --all --quiet --filter name=^/suresight-pgbouncer-ci$ | xargs --no-run-if-empty docker rm --force
+        run: >-
+          docker ps --all --quiet --filter name=^/suresight-pgbouncer-ci$ |
+          xargs --no-run-if-empty docker rm --force
