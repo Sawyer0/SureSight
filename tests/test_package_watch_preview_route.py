@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from services.api.routes import package_watch_preview
 from services.api.settings import Settings
 
+from support_keys import SureSightTestKeys
 from suresight_core.authz.live_view_tokens import verify_live_view_ticket
 
 
@@ -79,15 +80,14 @@ class _Result:
 
 
 USER_ID, MEMBER_ID, HOME_ID, DEVICE_ID = uuid4(), uuid4(), uuid4(), uuid4()
-_KEY = "a" * 32
 
 
-def _settings() -> Settings:
+def _settings(keys: SureSightTestKeys) -> Settings:
     return Settings(
         database_url="postgresql://localhost/test",
         app_alembic_head="head",
         app_origin="https://suresight.example",
-        live_view_signing_key=SecretStr(_KEY),
+        live_view_signing_key=SecretStr(keys.text("live-view-signing")),
     )
 
 
@@ -112,6 +112,7 @@ def _request() -> Request:
 
 def test_package_preview_issues_session_bound_single_use_ticket(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """OpenSpec 4.3: preview ticket binds the verified member to the selected camera."""
     connection = _Connection()
@@ -121,11 +122,13 @@ def test_package_preview_issues_session_bound_single_use_ticket(
         yield connection
 
     monkeypatch.setattr(package_watch_preview, "connect", connect_fake)
-    payload = package_watch_preview.package_watch_preview_endpoint(_settings())(
+    payload = package_watch_preview.package_watch_preview_endpoint(_settings(suresight_test_keys))(
         HOME_ID, DEVICE_ID, _request()
     )
     claims = verify_live_view_ticket(
-        payload["ticket"], _KEY.encode(), now=int(datetime.now(UTC).timestamp())
+        payload["ticket"],
+        suresight_test_keys.text("live-view-signing").encode(),
+        now=int(datetime.now(UTC).timestamp()),
     )
     assert payload["camera_name"] == "Front Door"
     assert claims.user_id == USER_ID
@@ -140,6 +143,7 @@ def test_package_preview_issues_session_bound_single_use_ticket(
 
 def test_package_preview_rejects_non_holder_and_non_manager(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """OpenSpec 4.3: only an authorized home settings role can request preview."""
     connection = _Connection(role="person_at_home")
@@ -149,7 +153,7 @@ def test_package_preview_rejects_non_holder_and_non_manager(
         yield connection
 
     monkeypatch.setattr(package_watch_preview, "connect", connect_fake)
-    endpoint = package_watch_preview.package_watch_preview_endpoint(_settings())
+    endpoint = package_watch_preview.package_watch_preview_endpoint(_settings(suresight_test_keys))
     with pytest.raises(HTTPException) as caught:
         endpoint(HOME_ID, DEVICE_ID, _request())
     assert caught.value.status_code == 403
@@ -158,6 +162,7 @@ def test_package_preview_rejects_non_holder_and_non_manager(
 
 def test_package_preview_requires_virtual_sensor_consent(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """OpenSpec 4.3: package setup preview is withheld without resident sensor consent."""
     connection = _Connection(consented=False)
@@ -167,7 +172,7 @@ def test_package_preview_requires_virtual_sensor_consent(
         yield connection
 
     monkeypatch.setattr(package_watch_preview, "connect", connect_fake)
-    endpoint = package_watch_preview.package_watch_preview_endpoint(_settings())
+    endpoint = package_watch_preview.package_watch_preview_endpoint(_settings(suresight_test_keys))
     with pytest.raises(HTTPException) as caught:
         endpoint(HOME_ID, DEVICE_ID, _request())
     assert caught.value.status_code == 409
@@ -176,6 +181,7 @@ def test_package_preview_requires_virtual_sensor_consent(
 
 def test_package_camera_list_returns_only_validated_home_camera_settings(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """OpenSpec 4.3: camera setup choices are restricted to the verified active home."""
     connection = _Connection()
@@ -185,7 +191,9 @@ def test_package_camera_list_returns_only_validated_home_camera_settings(
         yield connection
 
     monkeypatch.setattr(package_watch_preview, "connect", connect_fake)
-    cameras = package_watch_preview.package_camera_list_endpoint(_settings())(HOME_ID, _request())
+    cameras = package_watch_preview.package_camera_list_endpoint(_settings(suresight_test_keys))(
+        HOME_ID, _request()
+    )
     assert cameras == {
         "cameras": [
             {
@@ -203,6 +211,7 @@ def test_package_camera_list_returns_only_validated_home_camera_settings(
 
 def test_manager_preview_requires_holder_notice_to_be_sent(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """OpenSpec 4.3: a manager preview does not start when owner notice is deferred."""
     connection = _Connection(role="manager")
@@ -217,7 +226,7 @@ def test_manager_preview_requires_holder_notice_to_be_sent(
         return SimpleNamespace(status="deferred")
 
     monkeypatch.setattr(package_watch_preview, "deliver_notification", deferred_notice)
-    endpoint = package_watch_preview.package_watch_preview_endpoint(_settings())
+    endpoint = package_watch_preview.package_watch_preview_endpoint(_settings(suresight_test_keys))
     with pytest.raises(HTTPException) as caught:
         endpoint(HOME_ID, DEVICE_ID, _request())
     assert caught.value.status_code == 409

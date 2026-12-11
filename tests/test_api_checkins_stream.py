@@ -9,13 +9,15 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from psycopg import OperationalError
-from pydantic import SecretStr
 from services.api.routes import checkin_events
 from services.api.settings import Settings
+
+from support_keys import SureSightTestKeys
 
 
 def test_checkin_stream_closes_cleanly_when_membership_is_revoked(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     calls = 0
 
@@ -34,7 +36,7 @@ def test_checkin_stream_closes_cleanly_when_membership_is_revoked(
     settings = Settings(
         database_url="postgresql://invalid",
         app_alembic_head="020_camera_consent_read_access",
-        agent_internal_token=SecretStr("synthetic-agent-token"),
+        agent_internal_token=suresight_test_keys.secret("api-agent-internal"),
     )
 
     async def collect() -> list[str]:
@@ -48,6 +50,7 @@ def test_checkin_stream_closes_cleanly_when_membership_is_revoked(
 
 def test_checkin_stream_closes_cleanly_after_database_disconnect(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     async def unavailable_to_thread(
         function: Callable[..., object], *args: object
@@ -58,7 +61,7 @@ def test_checkin_stream_closes_cleanly_after_database_disconnect(
     settings = Settings(
         database_url="postgresql://invalid",
         app_alembic_head="020_camera_consent_read_access",
-        agent_internal_token=SecretStr("synthetic-agent-token"),
+        agent_internal_token=suresight_test_keys.secret("api-agent-internal"),
     )
 
     async def collect() -> list[str]:

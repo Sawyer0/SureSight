@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from pydantic import SecretStr
 from services.api.settings import Settings as ApiSettings
 from services.worker.settings import Settings as WorkerSettings
+
+from support_keys import SureSightTestKeys
 
 
 def test_api_settings_reject_override_without_explicit_environment() -> None:
@@ -20,7 +21,9 @@ def test_api_settings_reject_override_without_explicit_environment() -> None:
         )
 
 
-def test_worker_settings_rejects_production_billing_override() -> None:
+def test_worker_settings_rejects_production_billing_override(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Stage 4 billing overrides are rejected for production workers."""
     with pytest.raises(ValueError, match="forbidden in production"):
         WorkerSettings.model_validate(
@@ -31,12 +34,14 @@ def test_worker_settings_rejects_production_billing_override() -> None:
                 "billing_staging_override": True,
                 "weather_user_agent": "SureSight test worker",
                 "agent_internal_url": "http://agent",
-                "agent_internal_token": SecretStr("test-only"),
+                "agent_internal_token": suresight_test_keys.secret("billing-settings-agent"),
             }
         )
 
 
-def test_worker_settings_accepts_explicit_staging_billing_override() -> None:
+def test_worker_settings_accepts_explicit_staging_billing_override(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Stage 4 staging workers may explicitly enable billing test overrides."""
     settings = WorkerSettings.model_validate(
         {
@@ -46,7 +51,7 @@ def test_worker_settings_accepts_explicit_staging_billing_override() -> None:
             "billing_staging_override": True,
             "weather_user_agent": "SureSight test worker",
             "agent_internal_url": "http://agent",
-            "agent_internal_token": SecretStr("test-only"),
+            "agent_internal_token": suresight_test_keys.secret("billing-settings-agent"),
         }
     )
 

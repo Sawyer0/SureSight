@@ -8,16 +8,28 @@ from services.agent.graph import create_agent_graph, create_chat_model, is_trans
 from services.agent.safety import enforce_card_safety
 from services.agent.settings import Settings
 
+from support_keys import SureSightTestKeys
 
-def test_chat_model_requires_explicit_bedrock_configuration() -> None:
-    settings = _settings(bedrock_model_id=None, aws_region=None)
+
+def test_chat_model_requires_explicit_bedrock_configuration(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    settings = _settings(
+        suresight_test_keys.text("agent-graph-session"), bedrock_model_id=None, aws_region=None
+    )
 
     with pytest.raises(ValueError, match="BEDROCK_MODEL_ID"):
         create_chat_model(settings)
 
 
-def test_chat_model_uses_configured_region_and_model() -> None:
-    settings = _settings(bedrock_model_id="test-model", aws_region="us-east-1")
+def test_chat_model_uses_configured_region_and_model(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    settings = _settings(
+        suresight_test_keys.text("agent-graph-session"),
+        bedrock_model_id="test-model",
+        aws_region="us-east-1",
+    )
 
     model = create_chat_model(settings)
 
@@ -26,8 +38,14 @@ def test_chat_model_uses_configured_region_and_model() -> None:
     assert model.region_name == "us-east-1"
 
 
-def test_graph_uses_in_memory_checkpointer_and_compiles_without_aws_call() -> None:
-    settings = _settings(bedrock_model_id="test-model", aws_region="us-east-1")
+def test_graph_uses_in_memory_checkpointer_and_compiles_without_aws_call(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    settings = _settings(
+        suresight_test_keys.text("agent-graph-session"),
+        bedrock_model_id="test-model",
+        aws_region="us-east-1",
+    )
 
     graph = create_agent_graph(settings, [], InMemorySaver())
 
@@ -86,13 +104,13 @@ def test_transient_error_classification_uses_provider_status() -> None:
     assert not is_transient_error(ValueError("invalid input"))
 
 
-def _settings(**overrides: object) -> Settings:
+def _settings(signing_key: str, **overrides: object) -> Settings:
     values: dict[str, object] = {
         "database_url": "postgresql://unused",
         "database_url_direct": "postgresql://unused-direct",
         "internal_token": "x" * 32,
         "mcp_url": "http://mcp.invalid",
-        "SURESIGHT_MCP_SESSION_SIGNING_KEY": "y" * 32,
+        "SURESIGHT_MCP_SESSION_SIGNING_KEY": signing_key,
         "bedrock_model_id": "test-model",
         "aws_region": "us-east-1",
     }

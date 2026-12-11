@@ -6,11 +6,13 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 from services.api.routes import virtual_sensor_consent as route
 from services.api.settings import Settings
 from starlette.requests import Request
 from starlette.types import Scope
+
+from support_keys import SureSightTestKeys
 
 
 class _Connection:
@@ -48,16 +50,17 @@ def _request(user_id: object | None) -> Request:
     return request
 
 
-def _settings() -> Settings:
+def _settings(keys: SureSightTestKeys) -> Settings:
     return Settings(
         database_url="postgresql://invalid",
         app_alembic_head="020_camera_consent_read_access",
-        agent_internal_token=SecretStr("synthetic-agent-token"),
+        agent_internal_token=keys.secret("api-agent-internal"),
     )
 
 
 def test_consent_endpoint_uses_verified_resident_identity_and_records_explicit_choice(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     user_id, member_id, home_id = uuid4(), uuid4(), uuid4()
     connection = _Connection()
@@ -86,7 +89,7 @@ def test_consent_endpoint_uses_verified_resident_identity_and_records_explicit_c
     monkeypatch.setattr(route, "connect", _Connect)
     monkeypatch.setattr(route, "active_member", active_member)
     monkeypatch.setattr(route, "record_person_at_home_consent", record)
-    endpoint = route.set_consent_endpoint(_settings())
+    endpoint = route.set_consent_endpoint(_settings(suresight_test_keys))
 
     assert endpoint(home_id, route.VirtualSensorConsentInput(accepted=True), _request(user_id)) == {
         "accepted": True
@@ -107,6 +110,7 @@ def test_consent_route_rejects_caller_selected_identity_fields() -> None:
 
 def test_consent_route_requires_verified_session_before_database_access(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     def reject_database(*_args: object, **_kwargs: object) -> None:
         pytest.fail("the database must not be queried without a verified session")
@@ -122,7 +126,7 @@ def test_consent_route_requires_verified_session_before_database_access(
         }
     )
     with pytest.raises(HTTPException) as failure:
-        route.set_consent_endpoint(_settings())(
+        route.set_consent_endpoint(_settings(suresight_test_keys))(
             uuid4(), route.VirtualSensorConsentInput(accepted=True), request
         )
     assert failure.value.status_code == 401
@@ -130,6 +134,7 @@ def test_consent_route_requires_verified_session_before_database_access(
 
 def test_consent_route_rejects_nonresident_members(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     connection = _Connection()
 
@@ -154,7 +159,7 @@ def test_consent_route_rejects_nonresident_members(
     monkeypatch.setattr(route, "active_member", holder_member)
     monkeypatch.setattr(route, "record_person_at_home_consent", reject_mutation)
     with pytest.raises(HTTPException) as failure:
-        route.set_consent_endpoint(_settings())(
+        route.set_consent_endpoint(_settings(suresight_test_keys))(
             uuid4(), route.VirtualSensorConsentInput(accepted=True), _request(uuid4())
         )
     assert failure.value.status_code == 403
@@ -162,6 +167,7 @@ def test_consent_route_rejects_nonresident_members(
 
 def test_consent_status_reads_only_callers_resident_record(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id, user_id, member_id = uuid4(), uuid4(), uuid4()
     connection = _Connection()
@@ -183,6 +189,6 @@ def test_consent_status_reads_only_callers_resident_record(
         return member_id, "person_at_home"
 
     monkeypatch.setattr(route, "active_member", resident_member)
-    result = route.get_consent_endpoint(_settings())(home_id, _request(user_id))
+    result = route.get_consent_endpoint(_settings(suresight_test_keys))(home_id, _request(user_id))
     assert result == {"accepted": True}
     assert connection.executions[0][1] == (home_id, member_id)

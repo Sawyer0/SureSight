@@ -14,6 +14,7 @@ from services.agent.chat import stream_turn
 from services.agent.metrics import AgentMetrics
 from services.agent.resume import ResumeRequest
 
+from support_keys import SureSightTestKeys
 from suresight_core.authz.session_tokens import verify_session_token
 from suresight_core.jobs.ids import new_ulid
 from test_agent_chat import (
@@ -30,8 +31,9 @@ from test_agent_chat import (
 @pytest.mark.asyncio
 async def test_new_message_cancels_pending_interrupt_with_old_confirmation_token(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
-    key = "y" * 32
+    key = suresight_test_keys.text("agent_chat_resume")
     settings = configured_settings(key)
     request_id = new_ulid()
     confirmation_id = uuid4()

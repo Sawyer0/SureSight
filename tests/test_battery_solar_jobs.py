@@ -8,7 +8,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from psycopg import Connection
-from pydantic import SecretStr
 from services.worker.battery_solar_jobs import (
     SampleCamera,
     _finalize_previous_solar_day,  # pyright: ignore[reportPrivateUsage]
@@ -19,14 +18,16 @@ from services.worker.battery_solar_jobs import (
 )
 from services.worker.settings import Settings
 
+from support_keys import SureSightTestKeys
 
-def _settings() -> Settings:
+
+def _settings(keys: SureSightTestKeys) -> Settings:
     return Settings(
         database_url="postgresql://local/test",
         app_alembic_head="027_package_watch_and_solar",
         weather_user_agent="SureSight/test",
         agent_internal_url="http://agent",
-        agent_internal_token=SecretStr("test-only"),
+        agent_internal_token=keys.secret("worker-agent-internal"),
     )
 
 
@@ -126,7 +127,9 @@ def test_solar_daily_net_uses_directional_daytime_change() -> None:
     assert connection.insert_params[3:6] == (-10, 5, -15)
 
 
-def test_hourly_weather_uses_current_period_daytime_and_celsius() -> None:
+def test_hourly_weather_uses_current_period_daytime_and_celsius(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     now = datetime(2026, 12, 1, 15, tzinfo=UTC)
     camera = SampleCamera(uuid4(), uuid4(), "ring-id", True, uuid4(), "UTC", 40.0, -70.0)
     calls: list[str] = []
@@ -148,7 +151,10 @@ def test_hourly_weather_uses_current_period_daytime_and_celsius() -> None:
             }
         }
 
-    assert current_hourly_weather(camera, _settings(), now, getter) == (False, -1.0)
+    assert current_hourly_weather(camera, _settings(suresight_test_keys), now, getter) == (
+        False,
+        -1.0,
+    )
     assert calls[-1].endswith("/gridpoints/BOX/1,2/forecast/hourly")
 
 
@@ -176,6 +182,7 @@ def test_hourly_weather_uses_current_period_daytime_and_celsius() -> None:
 )
 def test_hourly_weather_missing_or_invalid_period_fails_closed(
     periods: list[object],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     now = datetime(2026, 12, 1, 15, tzinfo=UTC)
     camera = SampleCamera(uuid4(), uuid4(), "ring-id", True, uuid4(), "UTC", 40.0, -70.0)
@@ -186,7 +193,7 @@ def test_hourly_weather_missing_or_invalid_period_fails_closed(
         return {"properties": {"periods": periods}}
 
     with pytest.raises(RuntimeError):
-        current_hourly_weather(camera, _settings(), now, getter)
+        current_hourly_weather(camera, _settings(suresight_test_keys), now, getter)
 
 
 def test_refresh_watching_preserves_each_active_fault_reason(

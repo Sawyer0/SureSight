@@ -17,12 +17,12 @@ from services.api.settings import Settings
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response as StarletteResponse
 
+from support_keys import SureSightTestKeys
 from suresight_core.authz.live_view_tokens import LiveViewClaims, mint_live_view_ticket
 from suresight_core.db.live_camera_sessions import LiveCameraTicket
 from suresight_core.ring.device_discovery import DiscoveredCamera
 from suresight_core.ring.settings import RingSettings
 
-_KEY = b"a" * 32
 _LOCATION = (
     "https://api.amazonvision.com/v1/devices/ring-camera/media/streaming/"
     "whep/sessions/session-id?location=exact-query"
@@ -42,12 +42,14 @@ async def run_inline[**P, R](func: Callable[P, R], *args: P.args, **kwargs: P.kw
     return func(*args, **kwargs)
 
 
-def _api(user_id: UUID, handler: Callable[[httpx.Request], httpx.Response]) -> FastAPI:
+def _api(
+    user_id: UUID, handler: Callable[[httpx.Request], httpx.Response], signing_key: str
+) -> FastAPI:
     """Build a tiny authenticated API surface with a fake Ring transport."""
     settings = Settings(
         database_url="postgresql://localhost/test",
         app_alembic_head="head",
-        live_view_signing_key=SecretStr("a" * 32),
+        live_view_signing_key=SecretStr(signing_key),
     )
     ring_settings = RingSettings.model_construct(
         api_base_url="https://api.amazonvision.com",
@@ -73,9 +75,9 @@ def _api(user_id: UUID, handler: Callable[[httpx.Request], httpx.Response]) -> F
     return app
 
 
-def _ticket(user_id: UUID, camera_id: UUID) -> str:
+def _ticket(user_id: UUID, camera_id: UUID, signing_key: str) -> str:
     token, _ = mint_live_view_ticket(
-        signing_key=_KEY,
+        signing_key=signing_key.encode("ascii"),
         user_id=user_id,
         member_id=uuid4(),
         home_id=uuid4(),
@@ -90,11 +92,12 @@ def _ticket(user_id: UUID, camera_id: UUID) -> str:
 @pytest.mark.asyncio
 async def test_start_proxies_video_offer_and_keeps_ring_location_server_side(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
     power_source: str,
     expected_cap: int,
 ) -> None:
     user_id, camera_id, link_id = uuid4(), uuid4(), uuid4()
-    ticket = _ticket(user_id, camera_id)
+    ticket = _ticket(user_id, camera_id, suresight_test_keys.text("api-live-camera"))
     stored_locations: list[str] = []
     deleted_locations: list[str] = []
 
@@ -157,7 +160,7 @@ async def test_start_proxies_video_offer_and_keeps_ring_location_server_side(
     monkeypatch.setattr(live_camera_start, "discover_selected_camera", discover_camera)
     monkeypatch.setattr(live_camera_start, "access_token", access_token)
     monkeypatch.setattr(live_camera_start, "record_session", record_session)
-    app = _api(user_id, ring)
+    app = _api(user_id, ring, suresight_test_keys.text("api-live-camera"))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://suresight"
     ) as client:
@@ -184,6 +187,7 @@ async def test_start_proxies_video_offer_and_keeps_ring_location_server_side(
 @pytest.mark.asyncio
 async def test_start_rejects_audio_before_consuming_ticket_or_contacting_ring(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     user_id, camera_id = uuid4(), uuid4()
     calls: list[str] = []
@@ -197,7 +201,7 @@ async def test_start_rejects_audio_before_consuming_ticket_or_contacting_ring(
 
     monkeypatch.setattr(live_camera_start, "consume_ticket", consume_ticket)
     monkeypatch.setattr(live_camera_start, "run_in_threadpool", run_inline)
-    app = _api(user_id, ring)
+    app = _api(user_id, ring, suresight_test_keys.text("api-live-camera"))
     audio_offer = _OFFER.replace("m=video", "m=audio")
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://suresight"
@@ -207,7 +211,9 @@ async def test_start_rejects_audio_before_consuming_ticket_or_contacting_ring(
             content=audio_offer,
             headers={
                 "Content-Type": "application/sdp",
-                "X-SureSight-Live-View-Ticket": _ticket(user_id, camera_id),
+                "X-SureSight-Live-View-Ticket": _ticket(
+                    user_id, camera_id, suresight_test_keys.text("api-live-camera")
+                ),
             },
         )
     await app.state.ring_http_client.aclose()
@@ -216,13 +222,15 @@ async def test_start_rejects_audio_before_consuming_ticket_or_contacting_ring(
 
 
 @pytest.mark.asyncio
-async def test_start_rejects_ticket_bound_to_another_signed_in_user() -> None:
+async def test_start_rejects_ticket_bound_to_another_signed_in_user(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     user_id, other_user_id, camera_id = uuid4(), uuid4(), uuid4()
 
     def ring_must_not_be_contacted(_: httpx.Request) -> NoReturn:
         pytest.fail("Ring must not be contacted")
 
-    app = _api(user_id, ring_must_not_be_contacted)
+    app = _api(user_id, ring_must_not_be_contacted, suresight_test_keys.text("api-live-camera"))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://suresight"
     ) as client:
@@ -231,7 +239,9 @@ async def test_start_rejects_ticket_bound_to_another_signed_in_user() -> None:
             content=_OFFER,
             headers={
                 "Content-Type": "application/sdp",
-                "X-SureSight-Live-View-Ticket": _ticket(other_user_id, camera_id),
+                "X-SureSight-Live-View-Ticket": _ticket(
+                    other_user_id, camera_id, suresight_test_keys.text("api-live-camera")
+                ),
             },
         )
     await app.state.ring_http_client.aclose()
@@ -241,7 +251,9 @@ async def test_start_rejects_ticket_bound_to_another_signed_in_user() -> None:
 @pytest.mark.parametrize("encryption_mode", ["take", "e2ee"])
 @pytest.mark.asyncio
 async def test_start_rejects_locally_encrypted_camera_before_ring_session(
-    monkeypatch: pytest.MonkeyPatch, encryption_mode: str
+    monkeypatch: pytest.MonkeyPatch,
+    encryption_mode: str,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """Stage 4 live-camera access rechecks local encryption after ticket minting."""
     user_id, camera_id = uuid4(), uuid4()
@@ -260,7 +272,7 @@ async def test_start_rejects_locally_encrypted_camera_before_ring_session(
     monkeypatch.setattr(live_camera_start, "consume_ticket", consume_ticket)
     monkeypatch.setattr(live_camera_start, "fail_ticket", fail_ticket)
     monkeypatch.setattr(live_camera_start, "run_in_threadpool", run_inline)
-    app = _api(user_id, ring_must_not_be_contacted)
+    app = _api(user_id, ring_must_not_be_contacted, suresight_test_keys.text("api-live-camera"))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://suresight"
     ) as client:
@@ -269,7 +281,9 @@ async def test_start_rejects_locally_encrypted_camera_before_ring_session(
             content=_OFFER,
             headers={
                 "Content-Type": "application/sdp",
-                "X-SureSight-Live-View-Ticket": _ticket(user_id, camera_id),
+                "X-SureSight-Live-View-Ticket": _ticket(
+                    user_id, camera_id, suresight_test_keys.text("api-live-camera")
+                ),
             },
         )
     await app.state.ring_http_client.aclose()

@@ -57,7 +57,7 @@ select = ["E", "F", "I", "B", "UP", "C4", "C90", "SIM", "FIX"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 include = ["packages", "services", "tests", "evals"]
-extraPaths = ["packages"]
+extraPaths = ["packages", "tests"]
 venvPath = "."
 venv = ".venv"
 

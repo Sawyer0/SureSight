@@ -16,6 +16,7 @@ from psycopg.types.json import Jsonb
 from services.mcp.change_application import apply_approved_change_batch
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.authz.session_tokens import SessionClaims, SessionIdentityError, SessionRole
 from suresight_core.changes.application import (
     ChangeApplicationError,
@@ -261,12 +262,15 @@ def test_non_manager_cannot_change_another_membership_or_alerts(
 
 def test_undo_restores_jsonb_and_removes_invitation_and_watch(
     home_and_holder: tuple[UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """Undo restores JSONB member values and removes created invitation/watch rows."""
     home_id, user_id, member_id = home_and_holder
     device_id = uuid4()
     now = datetime.now(UTC)
-    keyring = TokenKeyring(current_version=1, keys={1: b"u" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("change-undo-invitation")}
+    )
     with connect(DatabaseSettings.load().database_url) as connection:
         connection.execute("BEGIN")
         try:
@@ -455,11 +459,14 @@ def test_mcp_boundary_revalidates_identity_and_approved_batch(
 
 def test_invitation_application_persists_only_encrypted_delivery_secret(
     home_and_holder: tuple[UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """The invitation job carries its id while only the token hash/envelope persist."""
     home_id, user_id, member_id = home_and_holder
     now = datetime.now(UTC)
-    keyring = TokenKeyring(current_version=3, keys={3: b"i" * 32})
+    keyring = TokenKeyring(
+        current_version=3, keys={3: suresight_test_keys.raw("change-application-invitation")}
+    )
     changes = (
         ValidatedChange(
             "invite_member",

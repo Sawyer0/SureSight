@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from psycopg import Connection
 
+from support_keys import SureSightTestKeys
 from suresight_core.alexa import smart_home as smart_home_module
 from suresight_core.alexa import smart_home_store as smart_home_store_module
 from suresight_core.alexa.smart_home import (
@@ -34,9 +35,17 @@ from suresight_core.alexa.smart_home_store import (
 from suresight_core.ring.crypto import TokenKeyring
 
 
-def test_lwa_token_encryption_binds_link_kind_and_key_version() -> None:
+def test_lwa_token_encryption_binds_link_kind_and_key_version(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Stored LWA tokens use link-scoped AES-GCM authenticated data."""
-    keyring = TokenKeyring(current_version=2, keys={1: b"o" * 32, 2: b"s" * 32})
+    keyring = TokenKeyring(
+        current_version=2,
+        keys={
+            1: suresight_test_keys.raw("alexa-smart-home-1"),
+            2: suresight_test_keys.raw("alexa-smart-home-2"),
+        },
+    )
     link_id = uuid4()
     version, encrypted = encrypt_lwa_token(keyring, link_id, "access", "lwa-access-value")
 
@@ -204,9 +213,13 @@ class _LinkConnection:
         return _Result(self.row)
 
 
-def test_locked_smart_home_link_uses_row_lock_before_decrypting() -> None:
+def test_locked_smart_home_link_uses_row_lock_before_decrypting(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Token refresh reads link credentials under SELECT FOR UPDATE."""
-    keyring = TokenKeyring(current_version=1, keys={1: b"t" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("alexa-smart-home-3")}
+    )
     link_id, home_id = uuid4(), uuid4()
     _, access = encrypt_lwa_token(keyring, link_id, "access", "access-value")
     _, refresh = encrypt_lwa_token(keyring, link_id, "refresh", "refresh-value")
@@ -361,6 +374,7 @@ def _no_consent(_connection: Connection[tuple[object, ...]], _home_id: UUID) -> 
 
 def test_change_report_401_refreshes_once_then_retries(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """Event Gateway 401 triggers one LWA refresh and one retry with the new token."""
     link_id, home_id, sensor_id = uuid4(), uuid4(), uuid4()
@@ -396,7 +410,9 @@ def test_change_report_401_refreshes_once_then_retries(
         return next(http_statuses)
 
     client = AlexaSmartHomeClient("client", "secret", http_request=http_request)
-    keyring = TokenKeyring(current_version=1, keys={1: b"k" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("alexa-smart-home-4")}
+    )
     refreshed_link = SmartHomeLink(
         link.id,
         link.home_id,
@@ -445,6 +461,7 @@ def test_change_report_401_refreshes_once_then_retries(
 
 def test_invalid_grant_commits_broken_link_before_error_reaches_worker(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """Invalid grant persists link status in a committed transaction before raising."""
     home_id, sensor_id = uuid4(), uuid4()
@@ -489,7 +506,7 @@ def test_invalid_grant_commits_broken_link_before_error_reaches_worker(
         cast(Connection[tuple[object, ...]], connection),
         sensor_id,
         AlexaSmartHomeClient("client", "secret", http_request=_constant_401),
-        TokenKeyring(current_version=1, keys={1: b"k" * 32}),
+        TokenKeyring(current_version=1, keys={1: suresight_test_keys.raw("alexa-smart-home-5")}),
         datetime(2026, 12, 1, tzinfo=UTC),
     )
 
@@ -501,6 +518,7 @@ def test_invalid_grant_commits_broken_link_before_error_reaches_worker(
 
 def test_removed_smart_home_link_returns_terminal_result(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """A removed link completes the report job with a terminal skipped result."""
     home_id = uuid4()
@@ -531,7 +549,7 @@ def test_removed_smart_home_link_returns_terminal_result(
         cast(Connection[tuple[object, ...]], connection),
         sensor.id,
         AlexaSmartHomeClient("client", "secret", http_request=_constant_401),
-        TokenKeyring(current_version=1, keys={1: b"k" * 32}),
+        TokenKeyring(current_version=1, keys={1: suresight_test_keys.raw("alexa-smart-home-6")}),
         datetime(2026, 12, 1, tzinfo=UTC),
     )
 
@@ -542,6 +560,7 @@ def test_removed_smart_home_link_returns_terminal_result(
 
 def test_broken_smart_home_link_returns_terminal_result_without_send(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """An already-broken link is terminal and does not call the Event Gateway."""
     home_id, link_id = uuid4(), uuid4()
@@ -600,7 +619,7 @@ def test_broken_smart_home_link_returns_terminal_result_without_send(
         cast(Connection[tuple[object, ...]], connection),
         sensor.id,
         AlexaSmartHomeClient("client", "secret", http_request=http_request),
-        TokenKeyring(current_version=1, keys={1: b"k" * 32}),
+        TokenKeyring(current_version=1, keys={1: suresight_test_keys.raw("alexa-smart-home-7")}),
         datetime(2026, 12, 1, tzinfo=UTC),
     )
 

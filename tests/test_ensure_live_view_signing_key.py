@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from support_keys import SureSightTestKeys
+
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ensure_live_view_signing_key.py"
 _KEY_LINE = re.compile(r"^SURESIGHT_LIVE_VIEW_SIGNING_KEY=([0-9a-f]{64})$", re.MULTILINE)
 
@@ -27,9 +29,11 @@ def test_script_creates_private_env_from_template_and_generates_key(tmp_path: Pa
     assert env_file.stat().st_mode & 0o077 == 0
 
 
-def test_script_preserves_an_existing_signing_key(tmp_path: Path) -> None:
+def test_script_preserves_an_existing_signing_key(
+    tmp_path: Path, suresight_test_keys: SureSightTestKeys
+) -> None:
     env_file = tmp_path / ".env"
-    original_key = "a" * 64
+    original_key = suresight_test_keys.text("live-view-env-preserve")
     env_file.write_text(f"OTHER_SETTING=value\nSURESIGHT_LIVE_VIEW_SIGNING_KEY={original_key}\n")
 
     result = subprocess.run(

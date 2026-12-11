@@ -7,6 +7,7 @@ from httpx import ASGITransport, AsyncClient
 from services.api.routes.ring_oauth import RingOAuthRoutes
 from services.api.settings import Settings
 
+from support_keys import SureSightTestKeys
 from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.domain.errors import SureSightError
 from suresight_core.http.error_boundaries import register_fastapi_error_boundaries
@@ -173,7 +174,9 @@ async def test_unauthenticated_ring_link_returns_401() -> None:
     assert response.json()["code"] == "UNAUTHORIZED"
 
 
-async def test_mcp_http_auth_failure_uses_shared_error_boundary() -> None:
+async def test_mcp_http_auth_failure_uses_shared_error_boundary(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """MCP HTTP boundary requirement: missing tokens use the shared envelope."""
     from pydantic import SecretStr
     from services.mcp.main import create_app as create_mcp_app
@@ -185,9 +188,9 @@ async def test_mcp_http_auth_failure_uses_shared_error_boundary() -> None:
             "write_database_url": "postgresql://readwrite@example.invalid/suresight",
             "app_alembic_head": "024_worker_job_traceparent",
             "app_origin": "https://app.example.invalid",
-            "session_signing_key": SecretStr("s" * 32),
+            "session_signing_key": suresight_test_keys.secret("http-error-boundary-session"),
             "invitation_token_encryption_keys": {
-                1: SecretStr("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+                1: SecretStr(suresight_test_keys.base64("http-error-boundary-invitation"))
             },
             "invitation_current_key_version": 1,
         }

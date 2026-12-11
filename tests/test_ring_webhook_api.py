@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
@@ -17,34 +16,35 @@ from services.api.main import create_app
 from services.api.settings import Settings as ApiSettings
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.ring.settings import RingSettings
 
 
-def _ring_settings(signing_key: str) -> RingSettings:
+def _ring_settings(suresight_test_keys: SureSightTestKeys, signing_key: str) -> RingSettings:
     """Build test-only Ring settings without requiring outbound Ring access."""
     return RingSettings(
         oauth_client_id=SecretStr("synthetic-client-id"),
         oauth_client_secret=SecretStr("synthetic-client-secret"),
-        appstore_hmac_key=SecretStr("a" * 32),
+        appstore_hmac_key=suresight_test_keys.secret("ring-appstore-hmac"),
         webhook_signing_key=SecretStr(signing_key),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),
-        token_encryption_keys={1: SecretStr(base64.b64encode(b"k" * 32).decode("ascii"))},
+        token_encryption_keys={1: SecretStr(suresight_test_keys.base64("ring-token-encryption"))},
         current_key_version=1,
     )
 
 
 @pytest.fixture
-def webhook_client() -> Iterator[tuple[TestClient, str]]:
+def webhook_client(suresight_test_keys: SureSightTestKeys) -> Iterator[tuple[TestClient, str]]:
     """Create the HTTP app and signing key for one real-Postgres webhook test."""
     database_url = DatabaseSettings.load().database_url
-    signing_key = "synthetic-ring-webhook-signing-key-material"
+    signing_key = suresight_test_keys.text("ring-webhook-signing")
     api_settings = ApiSettings(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
     )
-    app = create_app(api_settings, ring_settings=_ring_settings(signing_key))
+    app = create_app(api_settings, ring_settings=_ring_settings(suresight_test_keys, signing_key))
     with TestClient(app) as client:
         yield client, signing_key
 

@@ -10,11 +10,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from psycopg import Connection
-from pydantic import SecretStr
 from services.worker import checkin_jobs
 from services.worker.settings import Settings
 from services.worker.worker_metrics import WorkerMetrics
 
+from support_keys import SureSightTestKeys
 from suresight_core.channels.delivery_types import Channel, DeliveryResult, NotificationProvider
 from suresight_core.jobs.job_records import WorkerJob
 
@@ -69,18 +69,19 @@ def _job(payload: Mapping[str, object] | None = None) -> WorkerJob:
     )
 
 
-def _settings() -> Settings:
+def _settings(keys: SureSightTestKeys) -> Settings:
     return Settings(
         database_url="postgresql://local/test",
         app_alembic_head="026_alexa_smart_home_sensors",
         weather_user_agent="SureSight test",
         agent_internal_url="http://agent",
-        agent_internal_token=SecretStr("test-only"),
+        agent_internal_token=keys.secret("worker-agent-internal"),
     )
 
 
 def test_due_checkin_opens_sensor_and_schedules_one_minute_reset(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     now = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
     checkin = uuid4()
@@ -123,7 +124,7 @@ def test_due_checkin_opens_sensor_and_schedules_one_minute_reset(
         cast(Connection[tuple[object, ...]], connection),
         job,
         now,
-        _settings(),
+        _settings(suresight_test_keys),
         cast(Mapping[Channel, NotificationProvider], {}),
         WorkerMetrics(),
     )
@@ -141,7 +142,9 @@ def test_due_checkin_opens_sensor_and_schedules_one_minute_reset(
     assert scheduled[0]["run_at"] == now + timedelta(seconds=60)
 
 
-def test_checkin_sensor_reset_restores_detected_state(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_checkin_sensor_reset_restores_detected_state(
+    monkeypatch: pytest.MonkeyPatch, suresight_test_keys: SureSightTestKeys
+) -> None:
     now = datetime(2026, 12, 11, 12, 1, tzinfo=UTC)
     transitions: list[dict[str, object]] = []
 
@@ -155,7 +158,7 @@ def test_checkin_sensor_reset_restores_detected_state(monkeypatch: pytest.Monkey
         cast(Connection[tuple[object, ...]], _Connection()),
         _job({"check_in_id": str(uuid4()), "check_in_sensor_reset": True}),
         now,
-        _settings(),
+        _settings(suresight_test_keys),
         cast(Mapping[Channel, NotificationProvider], {}),
         WorkerMetrics(),
     )
@@ -168,6 +171,7 @@ def test_checkin_sensor_reset_restores_detected_state(monkeypatch: pytest.Monkey
 
 def test_disabled_checkin_sensor_does_not_create_virtual_sensor(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     now = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
     transitions: list[dict[str, object]] = []
@@ -206,7 +210,7 @@ def test_disabled_checkin_sensor_does_not_create_virtual_sensor(
         cast(Connection[tuple[object, ...]], _Connection(enabled=False)),
         _job(),
         now,
-        _settings(),
+        _settings(suresight_test_keys),
         cast(Mapping[Channel, NotificationProvider], {}),
         WorkerMetrics(),
     )
@@ -218,6 +222,7 @@ def test_disabled_checkin_sensor_does_not_create_virtual_sensor(
 
 def test_later_snooze_reprompts_without_clearing_the_one_time_marker(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     now = datetime(2026, 12, 11, 12, 30, tzinfo=UTC)
     connection = _Connection(enabled=False)
@@ -235,7 +240,7 @@ def test_later_snooze_reprompts_without_clearing_the_one_time_marker(
         cast(Connection[tuple[object, ...]], connection),
         _job({"check_in_id": str(uuid4()), "check_in_later_snooze": True}),
         now=now,
-        settings=_settings(),
+        settings=_settings(suresight_test_keys),
         providers=cast(Mapping[Channel, NotificationProvider], {}),
         metrics=WorkerMetrics(),
     )
@@ -252,6 +257,7 @@ def test_later_snooze_reprompts_without_clearing_the_one_time_marker(
 
 def test_deferred_later_snooze_retry_keeps_later_used_status_and_payload(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     now = datetime(2026, 12, 11, 12, 30, tzinfo=UTC)
     retry_at = now + timedelta(hours=2)
@@ -334,7 +340,7 @@ def test_deferred_later_snooze_retry_keeps_later_used_status_and_payload(
         cast(Connection[tuple[object, ...]], connection),
         _job({"check_in_id": str(checkin_id), "check_in_later_snooze": True}),
         now,
-        _settings(),
+        _settings(suresight_test_keys),
         cast(Mapping[Channel, NotificationProvider], {}),
         WorkerMetrics(),
     )

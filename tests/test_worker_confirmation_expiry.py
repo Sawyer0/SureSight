@@ -8,7 +8,6 @@ from uuid import UUID, uuid4
 
 from psycopg import connect
 from psycopg.types.json import Jsonb
-from pydantic import SecretStr
 from services.worker.confirmation_expiry import (
     oldest_expired_pending_age_seconds,
     run_confirmation_expiry_loop,
@@ -17,6 +16,7 @@ from services.worker.confirmation_expiry import (
 from services.worker.settings import Settings
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.jobs.ids import new_ulid
 
 
@@ -30,14 +30,16 @@ class FixedClock:
         return self.instant
 
 
-async def test_expiry_loop_passes_injected_clock_to_sweep() -> None:
+async def test_expiry_loop_passes_injected_clock_to_sweep(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """The first worker sweep uses the injected UTC clock and cleanly stops."""
     instant = datetime(2026, 12, 8, 12, tzinfo=UTC)
     settings = Settings(
         database_url="postgresql://worker@localhost/suresight",
         app_alembic_head="005_confirmation_notice",
         agent_internal_url="http://agent:8080",
-        agent_internal_token=SecretStr("0123456789abcdef0123456789abcdef"),
+        agent_internal_token=suresight_test_keys.secret("confirmation-expiry-agent"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
         confirmation_expiry_interval_seconds=60,
     )
@@ -60,7 +62,9 @@ async def test_expiry_loop_passes_injected_clock_to_sweep() -> None:
     assert observed == [(settings, instant)]
 
 
-def test_postgres_expiry_sweep_uses_injected_instant_and_queues_terminal_jobs() -> None:
+def test_postgres_expiry_sweep_uses_injected_instant_and_queues_terminal_jobs(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """A real Postgres sweep expires due state and retains its terminal work."""
     database_url = DatabaseSettings.load().database_url
     user_id, home_id, member_id, confirmation_id = uuid4(), uuid4(), uuid4(), uuid4()
@@ -70,7 +74,7 @@ def test_postgres_expiry_sweep_uses_injected_instant_and_queues_terminal_jobs() 
         database_url=database_url,
         app_alembic_head="005_confirmation_notice",
         agent_internal_url="http://agent:8080",
-        agent_internal_token=SecretStr("test-agent-token-that-is-not-a-secret"),
+        agent_internal_token=suresight_test_keys.secret("confirmation-expiry-agent"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
     with connect(database_url) as connection:

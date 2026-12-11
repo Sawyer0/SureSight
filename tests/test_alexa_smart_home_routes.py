@@ -20,6 +20,7 @@ from services.api.settings import Settings
 from starlette.requests import Request
 from starlette.types import Message, Scope
 
+from support_keys import SureSightTestKeys
 from suresight_core.alexa.smart_home import AlexaSmartHomeClient, LwaTokens
 from suresight_core.alexa.smart_home_store import VirtualSensor
 from suresight_core.ring.crypto import TokenKeyring
@@ -38,12 +39,12 @@ class _Client(AlexaSmartHomeClient):
         return "lwa-user-1"
 
 
-def _settings() -> Settings:
+def _settings(keys: SureSightTestKeys) -> Settings:
     return Settings(
         database_url="postgresql://local/test",
         app_alembic_head="026_alexa_smart_home_sensors",
         alexa_smart_home_skill_id="skill-id",
-        alexa_smart_home_bridge_secret=SecretStr("b" * 32),
+        alexa_smart_home_bridge_secret=SecretStr(keys.text("alexa-bridge")),
         alexa_event_gateway_url="https://api.amazonalexa.com",
     )
 
@@ -87,9 +88,10 @@ def _directive(
 @pytest.mark.parametrize("signature", [None, "invalid"])
 def test_bridge_authentication_fails_closed_before_directive_processing(
     signature: str | None,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     app = FastAPI()
-    route_module.register_alexa_smart_home_routes(app, _settings(), _Client())
+    route_module.register_alexa_smart_home_routes(app, _settings(suresight_test_keys), _Client())
     route = next(
         item
         for item in app.routes
@@ -126,13 +128,18 @@ def test_bridge_authentication_fails_closed_before_directive_processing(
 
 def test_accept_grant_exchanges_tokens_and_stores_encrypted_link(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id = uuid4()
     stored: dict[str, object] = {}
     monkeypatch.setattr(
         Settings,
         "alexa_token_keyring",
-        property(lambda _settings: TokenKeyring(current_version=1, keys={1: b"n" * 32})),
+        property(
+            lambda _settings: TokenKeyring(
+                current_version=1, keys={1: suresight_test_keys.raw("alexa-token")}
+            )
+        ),
     )
 
     def fake_connect(*_args: object, **_kwargs: object) -> object:
@@ -158,7 +165,9 @@ def test_accept_grant_exchanges_tokens_and_stores_encrypted_link(
         },
     )
 
-    response = route_module.dispatch_smart_home_directive(_settings(), body, _Client())
+    response = route_module.dispatch_smart_home_directive(
+        _settings(suresight_test_keys), body, _Client()
+    )
 
     event = _mapping(response["event"])
     header = _mapping(event["header"])
@@ -172,6 +181,7 @@ def test_accept_grant_exchanges_tokens_and_stores_encrypted_link(
 
 def test_discovery_caps_endpoints_and_uses_contact_sensor_health(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id = uuid4()
     sensors = tuple(_sensor(home_id, index) for index in range(301))
@@ -202,7 +212,9 @@ def test_discovery_caps_endpoints_and_uses_contact_sensor_health(
         {"scope": {"type": "BearerToken", "token": "scope-token"}},
     )
 
-    response = route_module.dispatch_smart_home_directive(_settings(), body, _Client())
+    response = route_module.dispatch_smart_home_directive(
+        _settings(suresight_test_keys), body, _Client()
+    )
 
     event = _mapping(response["event"])
     payload = _mapping(event["payload"])
@@ -226,10 +238,14 @@ def test_discovery_caps_endpoints_and_uses_contact_sensor_health(
     assert connect_options == [{"autocommit": True, "prepare_threshold": None}]
 
 
-def test_discovery_without_scope_token_returns_alexa_error_response() -> None:
+def test_discovery_without_scope_token_returns_alexa_error_response(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     body = _directive("Alexa.Discovery", "Discover", {"scope": {"type": "BearerToken"}})
 
-    response = route_module.dispatch_smart_home_directive(_settings(), body, _Client())
+    response = route_module.dispatch_smart_home_directive(
+        _settings(suresight_test_keys), body, _Client()
+    )
 
     event = _mapping(response["event"])
     header = _mapping(event["header"])
@@ -238,8 +254,12 @@ def test_discovery_without_scope_token_returns_alexa_error_response() -> None:
     assert payload["type"] == "INVALID_AUTHORIZATION_CREDENTIAL"
 
 
-def test_malformed_directive_returns_alexa_error_response() -> None:
-    response = route_module.dispatch_smart_home_directive(_settings(), {"directive": []}, _Client())
+def test_malformed_directive_returns_alexa_error_response(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    response = route_module.dispatch_smart_home_directive(
+        _settings(suresight_test_keys), {"directive": []}, _Client()
+    )
 
     event = _mapping(response["event"])
     header = _mapping(event["header"])
@@ -250,6 +270,7 @@ def test_malformed_directive_returns_alexa_error_response() -> None:
 
 def test_skill_identity_comparison_uses_constant_time_function(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     calls: list[tuple[str, str]] = []
 
@@ -259,15 +280,15 @@ def test_skill_identity_comparison_uses_constant_time_function(
 
     monkeypatch.setattr(route_module.hmac, "compare_digest", compare_digest)
     route_module._verify_skill_id(  # pyright: ignore[reportPrivateUsage]
-        _settings(),
+        _settings(suresight_test_keys),
         {"context": {"System": {"application": {"applicationId": "skill-id"}}}},
     )
 
     assert calls == [("skill-id", "skill-id")]
 
 
-def test_malformed_json_body_returns_http_400() -> None:
-    settings = _settings()
+def test_malformed_json_body_returns_http_400(suresight_test_keys: SureSightTestKeys) -> None:
+    settings = _settings(suresight_test_keys)
     app = FastAPI()
     route_module.register_alexa_smart_home_routes(app, settings, _Client())
     route = next(
@@ -310,6 +331,7 @@ def test_malformed_json_body_returns_http_400() -> None:
 
 def test_discovery_returns_empty_when_virtual_sensor_consent_is_missing(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id = uuid4()
 
@@ -335,7 +357,9 @@ def test_discovery_returns_empty_when_virtual_sensor_consent_is_missing(
         {"scope": {"type": "BearerToken", "token": "scope-token"}},
     )
 
-    response = route_module.dispatch_smart_home_directive(_settings(), body, _Client())
+    response = route_module.dispatch_smart_home_directive(
+        _settings(suresight_test_keys), body, _Client()
+    )
 
     event = _mapping(response["event"])
     payload = _mapping(event["payload"])
@@ -344,6 +368,7 @@ def test_discovery_returns_empty_when_virtual_sensor_consent_is_missing(
 
 def test_report_state_returns_detection_and_endpoint_health_ok(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id = uuid4()
     endpoint_id = "suresight-report-state"
@@ -387,7 +412,9 @@ def test_report_state_returns_detection_and_endpoint_health_ok(
         },
     )
 
-    response = route_module.dispatch_smart_home_directive(_settings(), body, _Client())
+    response = route_module.dispatch_smart_home_directive(
+        _settings(suresight_test_keys), body, _Client()
+    )
 
     context = _mapping(response["context"])
     properties = cast(list[object], context["properties"])

@@ -14,8 +14,7 @@ from services.api.routes.auth import COOKIE_NAME, register_auth_routes
 from services.api.settings import Settings
 
 from database_settings import DatabaseSettings
-
-_SIGNING_KEY = "test-only-web-session-key-32-bytes"
+from support_keys import SureSightTestKeys
 
 
 class CaptureEmailCode:
@@ -45,12 +44,14 @@ class CaptureSmsCode:
 
 
 @pytest.fixture
-def auth_client() -> Iterator[tuple[TestClient, CaptureEmailCode, CaptureSmsCode, UUID, str]]:
+def auth_client(
+    suresight_test_keys: SureSightTestKeys,
+) -> Iterator[tuple[TestClient, CaptureEmailCode, CaptureSmsCode, UUID, str]]:
     email_sender, sms_sender = CaptureEmailCode(), CaptureSmsCode()
     settings = Settings(
         database_url=DatabaseSettings.load().database_url,
         app_alembic_head="test-head",
-        web_session_signing_key=SecretStr(_SIGNING_KEY),
+        web_session_signing_key=SecretStr(suresight_test_keys.text("api-auth-session")),
     )
     app = FastAPI()
     register_auth_routes(app, settings, email_sender, sms_sender)

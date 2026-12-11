@@ -13,27 +13,29 @@ from services.worker import job_dispatch
 from services.worker.settings import Settings
 from services.worker.worker_metrics import WorkerMetrics
 
+from support_keys import SureSightTestKeys
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.ring.crypto import TokenKeyring
 
 
-def _settings() -> Settings:
+def _settings(keys: SureSightTestKeys) -> Settings:
     return Settings(
         database_url="postgresql://local/test",
         app_alembic_head="026_alexa_smart_home_sensors",
         weather_user_agent="SureSight/test",
         agent_internal_url="http://agent",
-        agent_internal_token=SecretStr("test-only"),
+        agent_internal_token=keys.secret("alexa_worker_agent"),
         alexa_lwa_client_id=SecretStr("client-id"),
         alexa_lwa_client_secret=SecretStr("x" * 32),
-        alexa_token_keys={1: SecretStr("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")},
+        alexa_token_keys={1: SecretStr(keys.base64("alexa-token"))},
     )
 
 
 def test_alexa_change_report_job_uses_sensor_id_and_configured_keyring(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     sensor_id = uuid4()
     job = WorkerJob(
@@ -65,7 +67,7 @@ def test_alexa_change_report_job_uses_sensor_id_and_configured_keyring(
         cast(Connection[tuple[object, ...]], object()),
         job,
         datetime(2026, 12, 1, tzinfo=UTC),
-        _settings(),
+        _settings(suresight_test_keys),
         cast(dict[Channel, NotificationProvider], {}),
         WorkerMetrics(),
         None,
@@ -73,10 +75,14 @@ def test_alexa_change_report_job_uses_sensor_id_and_configured_keyring(
 
     assert result == {"status": "sent"}
     assert captured["sensor_id"] == sensor_id
-    assert captured["keyring"] == TokenKeyring(current_version=1, keys={1: b"\x00" * 32})
+    assert captured["keyring"] == TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("alexa-token")}
+    )
 
 
-def test_alexa_change_report_rejects_missing_sensor_id() -> None:
+def test_alexa_change_report_rejects_missing_sensor_id(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     job = WorkerJob(
         id=18,
         home_id=uuid4(),
@@ -94,7 +100,7 @@ def test_alexa_change_report_rejects_missing_sensor_id() -> None:
             cast(Connection[tuple[object, ...]], object()),
             job,
             datetime(2026, 12, 1, tzinfo=UTC),
-            _settings(),
+            _settings(suresight_test_keys),
             cast(dict[Channel, NotificationProvider], {}),
             WorkerMetrics(),
             None,
@@ -105,7 +111,9 @@ def test_alexa_change_report_rejects_missing_sensor_id() -> None:
         raise AssertionError("A malformed durable job must fail loudly")
 
 
-def test_package_job_missing_detector_raises_retriable_domain_error() -> None:
+def test_package_job_missing_detector_raises_retriable_domain_error(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     class SnapshotExecutor:
         def capture_package_crop(self, _request: object) -> object:
             raise AssertionError("The missing detector is rejected before camera capture")
@@ -126,7 +134,7 @@ def test_package_job_missing_detector_raises_retriable_domain_error() -> None:
             cast(Connection[tuple[object, ...]], object()),
             job,
             datetime(2026, 12, 1, tzinfo=UTC),
-            _settings(),
+            _settings(suresight_test_keys),
             SnapshotExecutor(),  # type: ignore[arg-type]
             None,
         )

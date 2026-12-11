@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import threading
 from collections.abc import Iterator
@@ -18,6 +17,7 @@ from services.worker.ring_webhook_followups import process_one_ring_webhook_foll
 from services.worker.settings import Settings as WorkerSettings
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 from suresight_core.ring.crypto import TokenKeyring, encrypt_token
 from suresight_core.ring.sessions import (
@@ -60,29 +60,29 @@ def ring_api() -> Iterator[str]:
     server.server_close()
 
 
-def _ring_settings(api_base_url: str) -> RingSettings:
+def _ring_settings(suresight_test_keys: SureSightTestKeys, api_base_url: str) -> RingSettings:
     """Build local-only Ring settings with matching token encryption material."""
     return RingSettings(
         oauth_client_id=SecretStr("synthetic-client-id"),
         oauth_client_secret=SecretStr("synthetic-client-secret"),
-        appstore_hmac_key=SecretStr("a" * 32),
-        webhook_signing_key=SecretStr("w" * 32),
+        appstore_hmac_key=suresight_test_keys.secret("ring-appstore-hmac"),
+        webhook_signing_key=suresight_test_keys.secret("ring-webhook-signing"),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),
-        token_encryption_keys={1: SecretStr(base64.b64encode(b"k" * 32).decode("ascii"))},
+        token_encryption_keys={1: SecretStr(suresight_test_keys.base64("ring-token-encryption"))},
         current_key_version=1,
         api_base_url=api_base_url,
     )
 
 
-def _worker_settings(database_url: str) -> WorkerSettings:
+def _worker_settings(suresight_test_keys: SureSightTestKeys, database_url: str) -> WorkerSettings:
     """Build worker settings with synthetic private-service credentials."""
     return WorkerSettings(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
         agent_internal_url="http://agent.invalid",
-        agent_internal_token=SecretStr("synthetic-agent-token-for-tests"),
+        agent_internal_token=suresight_test_keys.secret("agent-internal-token"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
 
@@ -185,11 +185,15 @@ def _cleanup(
         connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
 
 
-def test_app_integration_removed_wipes_tokens_cancels_jobs_and_ends_sessions() -> None:
+def test_app_integration_removed_wipes_tokens_cancels_jobs_and_ends_sessions(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Unlink teardown updates link, active sessions, and queued camera work atomically."""
     database_url = DatabaseSettings.load().database_url
     now = datetime.now(UTC)
-    keyring = TokenKeyring(current_version=1, keys={1: b"k" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
     user_id, home_id, link_id, device_id, member_id, account_id = _insert_ring_home(
         database_url, keyring, now, online=True
     )
@@ -239,10 +243,10 @@ def test_app_integration_removed_wipes_tokens_cancels_jobs_and_ends_sessions() -
                     (uuid4(), home_id, device_id, member_id, now + timedelta(days=1), status),
                 )
             assert ring_media_session_is_active(connection, session_id, now)
-        worker_settings = _worker_settings(database_url)
+        worker_settings = _worker_settings(suresight_test_keys, database_url)
         processed = process_one_ring_webhook_followup(
             worker_settings,
-            _ring_settings("https://ring.invalid"),
+            _ring_settings(suresight_test_keys, "https://ring.invalid"),
             "ring-worker-test",
             now,
         )
@@ -285,12 +289,15 @@ def test_app_integration_removed_wipes_tokens_cancels_jobs_and_ends_sessions() -
 
 
 def test_device_online_event_refreshes_camera_status_from_ring(
+    suresight_test_keys: SureSightTestKeys,
     ring_api: str,
 ) -> None:
     """Refresh device status from the authenticated Ring API before updating Postgres."""
     database_url = DatabaseSettings.load().database_url
     now = datetime.now(UTC)
-    keyring = TokenKeyring(current_version=1, keys={1: b"k" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
     user_id, home_id, _link_id, device_id, _member_id, account_id = _insert_ring_home(
         database_url, keyring, now, online=False
     )
@@ -307,8 +314,8 @@ def test_device_online_event_refreshes_camera_status_from_ring(
     event_id = _store_event(database_url, payload, now)
     try:
         processed = process_one_ring_webhook_followup(
-            _worker_settings(database_url),
-            _ring_settings(ring_api),
+            _worker_settings(suresight_test_keys, database_url),
+            _ring_settings(suresight_test_keys, ring_api),
             "ring-worker-test",
             now,
         )
@@ -336,6 +343,7 @@ def test_device_online_event_refreshes_camera_status_from_ring(
     ],
 )
 def test_subscription_webhook_reconciles_authoritative_ring_snapshot(
+    suresight_test_keys: SureSightTestKeys,
     event_type: str,
     sub_type: str,
     ring_status: str,
@@ -344,7 +352,9 @@ def test_subscription_webhook_reconciles_authoritative_ring_snapshot(
     """Subscription webhook triggers read-back and persists the location entitlement."""
     database_url = DatabaseSettings.load().database_url
     now = datetime.now(UTC)
-    keyring = TokenKeyring(current_version=1, keys={1: b"k" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
     user_id, home_id, _link_id, _device_id, _member_id, account_id = _insert_ring_home(
         database_url, keyring, now, online=True
     )
@@ -402,8 +412,8 @@ def test_subscription_webhook_reconciles_authoritative_ring_snapshot(
     event_id = _store_event(database_url, payload, now)
     try:
         processed = process_one_ring_webhook_followup(
-            _worker_settings(database_url),
-            _ring_settings(api_base_url),
+            _worker_settings(suresight_test_keys, database_url),
+            _ring_settings(suresight_test_keys, api_base_url),
             "ring-worker-test",
             now,
         )
@@ -431,7 +441,9 @@ def test_subscription_webhook_reconciles_authoritative_ring_snapshot(
         _cleanup(database_url, home_id, user_id, event_id, request_id)
 
 
-def test_malformed_followup_payload_releases_lease_for_retry() -> None:
+def test_malformed_followup_payload_releases_lease_for_retry(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Malformed job payloads fail the claimed job instead of stranding its lease."""
     database_url = DatabaseSettings.load().database_url
     now = datetime.now(UTC)
@@ -449,8 +461,8 @@ def test_malformed_followup_payload_releases_lease_for_retry() -> None:
         )
     try:
         processed = process_one_ring_webhook_followup(
-            _worker_settings(database_url),
-            _ring_settings("https://ring.invalid"),
+            _worker_settings(suresight_test_keys, database_url),
+            _ring_settings(suresight_test_keys, "https://ring.invalid"),
             "ring-worker-test",
             now,
         )

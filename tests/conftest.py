@@ -10,7 +10,16 @@ import pytest
 from psycopg import connect
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.checkins.consent import record_person_at_home_consent
+
+
+@pytest.fixture(scope="session")
+def suresight_test_keys() -> SureSightTestKeys:
+    """Provide purpose-separated keys derived from a fresh in-memory seed."""
+    import secrets
+
+    return SureSightTestKeys(secrets.token_bytes(32))
 
 
 @pytest.fixture

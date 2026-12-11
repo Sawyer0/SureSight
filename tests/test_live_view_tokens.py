@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from support_keys import SureSightTestKeys
 from suresight_core.authz.live_view_tokens import (
     LIVE_VIEW_TICKET_TTL_SECONDS,
     LiveViewTokenError,
@@ -11,13 +12,13 @@ from suresight_core.authz.live_view_tokens import (
     verify_live_view_ticket,
 )
 
-_KEY = b"live-view-signing-key-for-unit-tests"
 
-
-def test_live_view_ticket_round_trip_binds_member_role_home_and_camera() -> None:
+def test_live_view_ticket_round_trip_binds_member_role_home_and_camera(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     user_id, member_id, home_id, camera_id = (uuid4() for _ in range(4))
     token, issued = mint_live_view_ticket(
-        signing_key=_KEY,
+        signing_key=suresight_test_keys.raw("live-view-ticket"),
         user_id=user_id,
         member_id=member_id,
         home_id=home_id,
@@ -27,7 +28,9 @@ def test_live_view_ticket_round_trip_binds_member_role_home_and_camera() -> None
         now=1_800_000_000,
     )
 
-    verified = verify_live_view_ticket(token, _KEY, now=1_800_000_001)
+    verified = verify_live_view_ticket(
+        token, suresight_test_keys.raw("live-view-ticket"), now=1_800_000_001
+    )
 
     assert verified == issued
     assert verified.user_id == user_id
@@ -42,9 +45,11 @@ def test_live_view_ticket_round_trip_binds_member_role_home_and_camera() -> None
     assert verified.exp - verified.iat == LIVE_VIEW_TICKET_TTL_SECONDS
 
 
-def test_live_view_ticket_rejects_expiry_and_tampering() -> None:
+def test_live_view_ticket_rejects_expiry_and_tampering(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     token, claims = mint_live_view_ticket(
-        signing_key=_KEY,
+        signing_key=suresight_test_keys.raw("live-view-ticket"),
         user_id=uuid4(),
         member_id=uuid4(),
         home_id=uuid4(),
@@ -55,9 +60,11 @@ def test_live_view_ticket_rejects_expiry_and_tampering() -> None:
     altered = f"{token[:-1]}{'A' if token[-1] != 'A' else 'B'}"
 
     with pytest.raises(LiveViewTokenError):
-        verify_live_view_ticket(token, _KEY, now=claims.exp)
+        verify_live_view_ticket(token, suresight_test_keys.raw("live-view-ticket"), now=claims.exp)
     with pytest.raises(LiveViewTokenError):
-        verify_live_view_ticket(altered, _KEY, now=claims.iat + 1)
+        verify_live_view_ticket(
+            altered, suresight_test_keys.raw("live-view-ticket"), now=claims.iat + 1
+        )
 
 
 def test_live_view_ticket_rejects_weak_signing_key() -> None:
@@ -65,9 +72,14 @@ def test_live_view_ticket_rejects_weak_signing_key() -> None:
         verify_live_view_ticket("malformed", b"short")
 
 
-def test_live_view_ticket_rejects_non_ascii_token_segments() -> None:
+def test_live_view_ticket_rejects_non_ascii_token_segments(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     with pytest.raises(LiveViewTokenError):
-        verify_live_view_ticket("é.eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.sig", _KEY)
+        verify_live_view_ticket(
+            "é.eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.sig",
+            suresight_test_keys.raw("live-view-ticket"),
+        )
 
 
 @pytest.mark.parametrize(
@@ -78,10 +90,12 @@ def test_live_view_ticket_rejects_non_ascii_token_segments() -> None:
         "https://user:pass@suresight-media.s3.us-east-1.amazonaws.com/frame.jpg",
     ],
 )
-def test_live_view_ticket_rejects_untrusted_snapshot_origins(snapshot_url: str) -> None:
+def test_live_view_ticket_rejects_untrusted_snapshot_origins(
+    snapshot_url: str, suresight_test_keys: SureSightTestKeys
+) -> None:
     with pytest.raises(LiveViewTokenError, match="snapshot URL is invalid"):
         mint_live_view_ticket(
-            signing_key=_KEY,
+            signing_key=suresight_test_keys.raw("live-view-ticket"),
             user_id=uuid4(),
             member_id=uuid4(),
             home_id=uuid4(),

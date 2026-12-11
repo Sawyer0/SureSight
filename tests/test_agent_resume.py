@@ -26,6 +26,7 @@ from services.agent.resume import (
 )
 from services.agent.settings import Settings
 
+from support_keys import SureSightTestKeys
 from suresight_core.authz.session_tokens import verify_session_token
 from suresight_core.jobs.ids import new_ulid
 
@@ -64,12 +65,16 @@ def test_resume_rejects_status_action_mismatch() -> None:
 @pytest.mark.asyncio
 async def test_private_resume_route_rejects_missing_internal_credential(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     monkeypatch.setenv("SURESIGHT_AGENT_DATABASE_URL", "postgresql://unused")
     monkeypatch.setenv("SURESIGHT_AGENT_DATABASE_URL_DIRECT", "postgresql://unused-direct")
     monkeypatch.setenv("SURESIGHT_AGENT_INTERNAL_TOKEN", "x" * 32)
     monkeypatch.setenv("SURESIGHT_AGENT_MCP_URL", "http://mcp/internal")
-    monkeypatch.setenv("SURESIGHT_MCP_SESSION_SIGNING_KEY", "y" * 32)
+    monkeypatch.setenv(
+        "SURESIGHT_MCP_SESSION_SIGNING_KEY",
+        suresight_test_keys.text("agent-resume-session"),
+    )
     settings = Settings.load()
     app = FastAPI()
     register_resume_route(app, settings)
@@ -96,13 +101,14 @@ async def test_private_resume_route_rejects_missing_internal_credential(
 @pytest.mark.asyncio
 async def test_resume_mints_fresh_token_and_invokes_injected_graph_after_fourteen_minutes(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """A resumed turn gets a fresh token and the expected LangGraph Command."""
     monkeypatch.setenv("SURESIGHT_AGENT_DATABASE_URL", "postgresql://unused")
     monkeypatch.setenv("SURESIGHT_AGENT_DATABASE_URL_DIRECT", "postgresql://unused-direct")
     monkeypatch.setenv("SURESIGHT_AGENT_INTERNAL_TOKEN", "x" * 32)
     monkeypatch.setenv("SURESIGHT_AGENT_MCP_URL", "http://mcp/internal")
-    signing_key = "y" * 32
+    signing_key = suresight_test_keys.text("agent-resume-session")
     monkeypatch.setenv("SURESIGHT_MCP_SESSION_SIGNING_KEY", signing_key)
     settings = Settings.load()
     now = datetime.now(UTC)
