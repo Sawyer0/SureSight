@@ -6,7 +6,7 @@ import asyncio
 import hashlib
 import hmac
 from collections.abc import Mapping
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID, uuid4
@@ -85,6 +85,15 @@ def _directive(
     return {"directive": directive}
 
 
+class _Connection:
+    def __init__(self) -> None:
+        self.transaction_count = 0
+
+    def transaction(self) -> AbstractContextManager[None]:
+        self.transaction_count += 1
+        return nullcontext()
+
+
 @pytest.mark.parametrize("signature", [None, "invalid"])
 def test_bridge_authentication_fails_closed_before_directive_processing(
     signature: str | None,
@@ -132,6 +141,7 @@ def test_accept_grant_exchanges_tokens_and_stores_encrypted_link(
 ) -> None:
     home_id = uuid4()
     stored: dict[str, object] = {}
+    connection = _Connection()
     monkeypatch.setattr(
         Settings,
         "alexa_token_keyring",
@@ -143,7 +153,7 @@ def test_accept_grant_exchanges_tokens_and_stores_encrypted_link(
     )
 
     def fake_connect(*_args: object, **_kwargs: object) -> object:
-        return nullcontext(object())
+        return nullcontext(connection)
 
     def fake_link_home(_connection: object, _user: str) -> UUID:
         return home_id
@@ -177,6 +187,7 @@ def test_accept_grant_exchanges_tokens_and_stores_encrypted_link(
     assert stored["access_token"] == "event-access"
     assert stored["refresh_token"] == "event-refresh"
     assert stored["event_gateway_url"] == "https://api.amazonalexa.com"
+    assert connection.transaction_count == 1
 
 
 def test_discovery_caps_endpoints_and_uses_contact_sensor_health(
@@ -186,10 +197,11 @@ def test_discovery_caps_endpoints_and_uses_contact_sensor_health(
     home_id = uuid4()
     sensors = tuple(_sensor(home_id, index) for index in range(301))
     connect_options: list[dict[str, object]] = []
+    connection = _Connection()
 
     def fake_connect(*_args: object, **kwargs: object) -> object:
         connect_options.append(kwargs)
-        return nullcontext(object())
+        return nullcontext(connection)
 
     def fake_link_home(_connection: object, _user: str) -> UUID:
         return home_id
@@ -220,6 +232,7 @@ def test_discovery_caps_endpoints_and_uses_contact_sensor_health(
     payload = _mapping(event["payload"])
     endpoints = cast(list[object], payload["endpoints"])
     assert len(endpoints) == 300
+    assert connection.transaction_count == 1
     first = _mapping(endpoints[0])
     assert first["displayCategories"] == ["CONTACT_SENSOR"]
     capabilities = {
@@ -334,9 +347,10 @@ def test_discovery_returns_empty_when_virtual_sensor_consent_is_missing(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id = uuid4()
+    connection = _Connection()
 
     def fake_connect(*_args: object, **_kwargs: object) -> object:
-        return nullcontext(object())
+        return nullcontext(connection)
 
     def fake_link_home(_connection: object, _user: str) -> UUID:
         return home_id
@@ -364,6 +378,7 @@ def test_discovery_returns_empty_when_virtual_sensor_consent_is_missing(
     event = _mapping(response["event"])
     payload = _mapping(event["payload"])
     assert payload["endpoints"] == []
+    assert connection.transaction_count == 1
 
 
 def test_report_state_returns_detection_and_endpoint_health_ok(

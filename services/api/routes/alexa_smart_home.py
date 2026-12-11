@@ -131,7 +131,10 @@ def _process_accept_grant(
         tokens = client.exchange_authorization_code(code)
         lwa_user_id = client.user_profile(grantee_token)
         now = datetime.now(UTC)
-        with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
+        with (
+            connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection,
+            connection.transaction(),
+        ):
             home_id = link_home_for_lwa_user(connection, lwa_user_id)
             if home_id is None:
                 return _error_response(
@@ -195,7 +198,10 @@ def _process_discovery(
             "INVALID_AUTHORIZATION_CREDENTIAL",
             "Account linking is required",
         )
-    with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
+    with (
+        connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection,
+        connection.transaction(),
+    ):
         home_id = link_home_for_lwa_user(connection, lwa_user_id)
         if home_id is None or not _active_link_exists(connection, home_id, lwa_user_id):
             return _discovery_response(request_id, [])
