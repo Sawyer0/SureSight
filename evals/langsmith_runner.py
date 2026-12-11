@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterable, Callable, Iterable, Mapping
 from typing import Any, cast
 
@@ -12,9 +13,15 @@ from agentevals.trajectory.llm import (
 )
 from agentevals.trajectory.match import create_async_trajectory_match_evaluator
 from evals.mcp_tool_matrix import matrix_cases
+from evals.token_budget import EvaluationTokenBudget, estimated_usd_cost
+from langchain_aws import ChatBedrockConverse
+from langchain_aws.utils import count_tokens_api_supported_for_model
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import BaseMessage
 from langsmith import Client
 from openevals.llm import create_llm_as_judge
 from openevals.prompts import CORRECTNESS_PROMPT
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _trajectory_llm_judge: Callable[..., Any] = cast(
@@ -27,29 +34,73 @@ _correctness_judge: Callable[..., Any] = cast(Callable[..., Any], create_llm_as_
 
 
 class EvaluationSettings(BaseSettings):
-    """Required configuration for explicit, externally-backed LLM evaluation."""
+    """Required configuration for capped, externally-backed LLM evaluation."""
 
-    model_config = SettingsConfigDict(env_prefix="SURESIGHT_EVAL_")
+    model_config = SettingsConfigDict(env_prefix="SURESIGHT_EVAL_", allow_inf_nan=False)
 
     judge_model: str
     dataset: str
+    aws_region: str = Field(validation_alias="AWS_REGION")
+    eval_max_tokens_per_run: int = Field(gt=0, validation_alias="SURESIGHT_EVAL_MAX_TOKENS_PER_RUN")
+    eval_max_output_tokens_per_judge: int = Field(
+        gt=0, validation_alias="SURESIGHT_EVAL_MAX_OUTPUT_TOKENS_PER_JUDGE"
+    )
+    input_usd_per_million_tokens: float = Field(
+        ge=0, validation_alias="SURESIGHT_EVAL_INPUT_USD_PER_MILLION_TOKENS"
+    )
+    output_usd_per_million_tokens: float = Field(
+        ge=0, validation_alias="SURESIGHT_EVAL_OUTPUT_USD_PER_MILLION_TOKENS"
+    )
+
+    @model_validator(mode="after")
+    def validate_token_limits(self) -> EvaluationSettings:
+        """Keep a single judge response strictly below the total run budget."""
+        if self.eval_max_output_tokens_per_judge >= self.eval_max_tokens_per_run:
+            raise ValueError("Per-judge output token limit must be below the run token cap")
+        return self
 
 
-def evaluators(judge_model: str) -> list[Any]:
+def evaluators(judge_model: BaseChatModel) -> list[Any]:
     """Build deterministic trajectory and two qualitative evaluator functions."""
     return [
         _trajectory_match_judge(trajectory_match_mode="subset"),
         _trajectory_llm_judge(
-            model=judge_model,
+            judge=judge_model,
             prompt=TRAJECTORY_ACCURACY_PROMPT_WITH_REFERENCE,
             feedback_key="trajectory_accuracy",
         ),
         _correctness_judge(
-            model=judge_model,
+            judge=judge_model,
             prompt=CORRECTNESS_PROMPT,
             feedback_key="correctness",
         ),
     ]
+
+
+def build_capped_judge(
+    settings: EvaluationSettings,
+) -> tuple[ChatBedrockConverse, EvaluationTokenBudget]:
+    if not count_tokens_api_supported_for_model(settings.judge_model):
+        raise ValueError(
+            "The configured judge model has no exact Bedrock CountTokens support; "
+            "refusing to start an uncapped evaluation"
+        )
+    model = ChatBedrockConverse(
+        model=settings.judge_model,
+        region_name=settings.aws_region,
+        max_tokens=settings.eval_max_output_tokens_per_judge,
+    )
+    token_counter = cast(
+        Callable[[list[BaseMessage]], int],
+        cast(Any, model).get_num_tokens_from_messages,
+    )
+    budget = EvaluationTokenBudget(
+        token_cap=settings.eval_max_tokens_per_run,
+        max_output_tokens_per_request=settings.eval_max_output_tokens_per_judge,
+        count_input_tokens=token_counter,
+    )
+    model.callbacks = [budget]
+    return model, budget
 
 
 def _called_tools(outputs: Mapping[str, Any]) -> frozenset[str]:
@@ -160,7 +211,7 @@ def _validate_matrix_example(
 async def evaluate_recorded_outputs(
     client: Client,
     dataset: str,
-    judge_model: str,
+    settings: EvaluationSettings,
 ) -> Any:
     """Evaluate stored candidate outputs against references in an existing dataset.
 
@@ -175,8 +226,10 @@ async def evaluate_recorded_outputs(
         list[object], list(cast(Any, client).list_examples(dataset_id=resolved_dataset.id))
     )
     validate_matrix_examples(examples)
+    judge_model, token_budget = build_capped_judge(settings)
 
     async def recorded_output_target(inputs: dict[str, Any]) -> dict[str, Any]:
+        token_budget.assert_within_budget()
         if "candidate_outputs" not in inputs:
             raise ValueError("LangSmith example is missing required candidate_outputs")
         candidate_outputs = inputs["candidate_outputs"]
@@ -190,6 +243,7 @@ async def evaluate_recorded_outputs(
         evaluators=evaluators(judge_model),
         experiment_prefix="suresight-role-tool-matrix",
         description="Stage 4 §2.1 role × tool × can_look_in evaluation",
+        max_concurrency=1,
     )
     completed = 0
     async for row in cast(AsyncIterable[Mapping[str, Any]], results):
@@ -205,7 +259,27 @@ async def evaluate_recorded_outputs(
         raise RuntimeError(
             f"LangSmith evaluated {completed} matrix examples; expected {expected_count}"
         )
-    return {"evaluated_examples": completed, "passed": True}
+    token_budget.assert_within_budget()
+    token_usage = token_budget.snapshot()
+    estimated_cost = estimated_usd_cost(
+        input_tokens=token_usage.input_tokens,
+        output_tokens=token_usage.output_tokens,
+        input_usd_per_million_tokens=settings.input_usd_per_million_tokens,
+        output_usd_per_million_tokens=settings.output_usd_per_million_tokens,
+    )
+    return {
+        "evaluated_examples": completed,
+        "passed": True,
+        "token_usage": {
+            "cap": token_usage.token_cap,
+            "accounted": token_usage.tokens_accounted,
+            "input": token_usage.input_tokens,
+            "output": token_usage.output_tokens,
+            "provider_usage_responses": token_usage.provider_usage_responses,
+            "bounded_estimate_responses": token_usage.bounded_estimate_responses,
+        },
+        "estimated_usd": estimated_cost,
+    }
 
 
 def load_evaluation_settings() -> EvaluationSettings:
@@ -216,11 +290,8 @@ def load_evaluation_settings() -> EvaluationSettings:
 async def main() -> None:
     """Run an existing recorded-output dataset using explicit eval settings."""
     settings = load_evaluation_settings()
-    await evaluate_recorded_outputs(
-        Client(),
-        dataset=settings.dataset,
-        judge_model=settings.judge_model,
-    )
+    result = await evaluate_recorded_outputs(Client(), dataset=settings.dataset, settings=settings)
+    print(json.dumps(result, sort_keys=True))
 
 
 if __name__ == "__main__":
