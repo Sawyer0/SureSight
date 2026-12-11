@@ -173,7 +173,7 @@ def _run_artifact_duration(api_url: str, repository: str, token: str, run_id: in
         return artifact_duration(response.read())
 
 
-def _previous_durations() -> list[float]:
+def previous_durations() -> list[float]:
     repository = os.environ.get("GITHUB_REPOSITORY")
     api_url = os.environ.get("GITHUB_API_URL")
     token = os.environ.get("GITHUB_TOKEN")
@@ -191,6 +191,14 @@ def _previous_durations() -> list[float]:
             duration = _run_artifact_duration(api_url, repository, token, run_id)
             if duration is not None:
                 durations.append(duration)
+        except urllib.error.HTTPError as error:
+            if error.code not in {401, 403, 404}:
+                raise RuntimeError("Unable to read prior Tier 1 duration artifact") from error
+            print(
+                f"Tier 1 duration artifact for run {run_id} is unavailable "
+                f"(HTTP {error.code}); excluding it from history",
+                file=sys.stderr,
+            )
         except (OSError, urllib.error.URLError, json.JSONDecodeError) as error:
             raise RuntimeError("Unable to read prior Tier 1 duration artifact") from error
         if len(durations) == 19:
@@ -276,7 +284,7 @@ def main() -> int:
     if not metrics_path_value:
         raise RuntimeError("SURESIGHT_CI_METRICS_PATH must point to the workflow metrics artifact")
     metrics_path = Path(metrics_path_value)
-    history = _previous_durations()
+    history = previous_durations()
     started = time.monotonic()
     failed = False
     try:

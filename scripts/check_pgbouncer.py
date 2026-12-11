@@ -7,8 +7,8 @@ import os
 
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
-from scripts.check_pgbouncer_safety import scan_violations
 
+from scripts.check_pgbouncer_safety import scan_violations
 from suresight_core.db.pools import create_read_pool, create_write_pool
 
 

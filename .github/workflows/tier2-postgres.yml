@@ -43,13 +43,10 @@ jobs:
           PGBOUNCER_LISTEN_ADDR: 0.0.0.0
           PGBOUNCER_LISTEN_PORT: "6432"
           PGBOUNCER_AUTH_TYPE: trust
-          PGBOUNCER_AUTH_FILE: /etc/pgbouncer/userlist.txt
           PGBOUNCER_POOL_MODE: transaction
           PGBOUNCER_MAX_CLIENT_CONN: "100"
         ports:
           - 6432:6432
-        volumes:
-          - ./scripts/pgbouncer-userlist.txt:/etc/pgbouncer/userlist.txt:ro
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
