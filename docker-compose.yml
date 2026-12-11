@@ -3,12 +3,21 @@ name: suresight
 services:
   postgres:
     image: postgres:16.6-bookworm
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        chown postgres:postgres /var/lib/postgresql/archive
+        exec /usr/local/bin/docker-entrypoint.sh postgres \
+          -c archive_mode=on \
+          -c archive_timeout=60s \
+          -c "archive_command=test ! -f /var/lib/postgresql/archive/%f && cp %p /var/lib/postgresql/archive/%f"
     environment:
       POSTGRES_DB: suresight
       POSTGRES_USER: postgres
       POSTGRES_HOST_AUTH_METHOD: trust
     volumes:
       - suresight_postgres:/var/lib/postgresql/data
+      - suresight_postgres_wal_archive:/var/lib/postgresql/archive
       - ./packages/suresight_core/db/bootstrap_roles.sql:/docker-entrypoint-initdb.d/001-bootstrap-roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d suresight"]
@@ -169,3 +178,4 @@ services:
 
 volumes:
   suresight_postgres:
+  suresight_postgres_wal_archive:
