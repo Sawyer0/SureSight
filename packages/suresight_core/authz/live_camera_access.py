@@ -6,6 +6,8 @@ from uuid import UUID
 
 from psycopg import Connection
 
+from suresight_core.billing.subscriptions import entitlement_allows_paid_features
+
 
 def live_camera_access_error(
     connection: Connection[tuple[object, ...]],
@@ -13,10 +15,13 @@ def live_camera_access_error(
     member_id: UUID,
     home_id: UUID,
     role: str,
+    *,
+    app_env: str,
+    staging_override: bool,
 ) -> str | None:
-    """Recheck current membership, role, look-in permission, consent, and pause state."""
+    """Recheck subscription, membership, role, look-in permission, and consent."""
     row = connection.execute(
-        """SELECT member.role, member.can_look_in,
+        """SELECT member.role, member.can_look_in, home.subscription_status,
                   (home.look_in_paused IS FALSE),
                   EXISTS (
                       SELECT 1 FROM app.home_consents AS consent
@@ -33,9 +38,15 @@ def live_camera_access_error(
     ).fetchone()
     if row is None:
         return "LIVE_VIEW_UNAUTHORIZED"
-    current_role, current_can_look_in, unpaused, consented = row
+    current_role, current_can_look_in, subscription_status, unpaused, consented = row
     if current_role != role or not isinstance(current_can_look_in, bool):
         return "LIVE_VIEW_UNAUTHORIZED"
+    if not isinstance(subscription_status, str):
+        raise RuntimeError("Postgres returned an invalid live-camera subscription state")
+    if not entitlement_allows_paid_features(
+        subscription_status, app_env=app_env, staging_override=staging_override
+    ):
+        return "SUBSCRIPTION_INACTIVE"
     if role not in {"holder", "person_at_home"} and not (
         role in {"manager", "circle_member"} and current_can_look_in
     ):

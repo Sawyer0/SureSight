@@ -65,6 +65,8 @@ class LiveCameraStartRoute:
         ring_location: str | None = None
         session_persisted = False
         try:
+            if camera.encryption_mode != "none":
+                raise HTTPException(status_code=503, detail="This camera cannot start live view")
             discovered = await run_in_threadpool(
                 discover_selected_camera,
                 self.settings,
