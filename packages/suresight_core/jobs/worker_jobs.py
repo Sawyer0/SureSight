@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from random import random
+from typing import cast
 from uuid import UUID
 
 from psycopg import Connection
@@ -12,12 +13,21 @@ from psycopg.types.json import Jsonb
 
 from suresight_core.jobs.ids import new_ulid, require_ulid
 from suresight_core.jobs.job_records import WorkerJob, worker_job_from_row
+from suresight_core.jobs.trace_context import parse_traceparent
+from suresight_core.telemetry import create_counter, current_request_id, current_traceparent
 
 _INITIAL_LEASE = timedelta(seconds=180)
 _RETRY_BASE = timedelta(seconds=5)
 _RETRY_MAX = timedelta(hours=1)
 _COMPLETED_RETENTION = timedelta(days=30)
 _DEAD_RETENTION = timedelta(days=90)
+_DEAD_LETTER_COUNT = create_counter("worker_dead_letter_count")
+
+
+def record_worker_dead_letter(is_dead: bool = True) -> None:
+    """Record one terminal worker job failure when it becomes a dead letter."""
+    if is_dead:
+        _DEAD_LETTER_COUNT.add(1, {"service_name": "worker"})
 
 
 def enqueue_worker_job(
@@ -27,24 +37,40 @@ def enqueue_worker_job(
     payload: Mapping[str, object],
     run_at: datetime,
     request_id: str | None = None,
+    traceparent: str | None = None,
     home_id: UUID | None = None,
     idempotency_key: str | None = None,
     parent_job_id: int | None = None,
     max_attempts: int = 3,
+    ignore_duplicate_idempotency_key: bool = False,
 ) -> int:
     """Insert one durable job and return its database id; duplicate keys fail."""
     _require_utc(run_at, "run_at")
     if max_attempts < 1:
         raise ValueError("max_attempts must be at least one")
-    selected_request_id = require_ulid(request_id) if request_id is not None else new_ulid()
-    row = connection.execute(
-        """
+    if ignore_duplicate_idempotency_key and idempotency_key is None:
+        raise ValueError("idempotency_key is required when duplicate conflicts are ignored")
+    active_request_id = current_request_id()
+    if request_id is not None:
+        selected_request_id = require_ulid(request_id)
+    elif active_request_id is not None:
+        selected_request_id = require_ulid(active_request_id)
+    else:
+        selected_request_id = new_ulid()
+    selected_traceparent = traceparent if traceparent is not None else current_traceparent()
+    if selected_traceparent is not None:
+        parse_traceparent(selected_traceparent)
+    insert_sql = """
         INSERT INTO app.worker_jobs (
             home_id, kind, payload, run_at, request_id, idempotency_key,
-            parent_job_id, max_attempts
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        RETURNING id
-        """,
+            parent_job_id, max_attempts, traceparent
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """
+    if ignore_duplicate_idempotency_key:
+        insert_sql += " ON CONFLICT (idempotency_key) DO NOTHING"
+    insert_sql += " RETURNING id"
+    row = connection.execute(
+        insert_sql,
         (
             home_id,
             kind,
@@ -54,8 +80,14 @@ def enqueue_worker_job(
             idempotency_key,
             parent_job_id,
             max_attempts,
+            selected_traceparent,
         ),
     ).fetchone()
+    if row is None and ignore_duplicate_idempotency_key and idempotency_key is not None:
+        row = connection.execute(
+            "SELECT id FROM app.worker_jobs WHERE idempotency_key = %s",
+            (idempotency_key,),
+        ).fetchone()
     if row is None or not isinstance(row[0], int):
         raise RuntimeError("Postgres did not return the worker job id")
     return row[0]
@@ -107,15 +139,27 @@ def claim_worker_job(
                 locked_by = %s, lease_until = %s, updated_at = %s
             FROM next_job
             WHERE job.id = next_job.id
-            RETURNING job.id, job.home_id, job.kind, job.payload, job.attempts,
-                      job.max_attempts, job.request_id, job.parent_job_id,
-                      job.pending_children
+            RETURNING jsonb_build_object(
+                'id', job.id,
+                'home_id', job.home_id,
+                'kind', job.kind,
+                'payload', job.payload,
+                'attempts', job.attempts,
+                'max_attempts', job.max_attempts,
+                'request_id', job.request_id,
+                'parent_job_id', job.parent_job_id,
+                'pending_children', job.pending_children,
+                'traceparent', job.traceparent
+            ) AS worker_job
             """,
             (now, now, kind, kind, job_id, job_id, worker_id, now + _INITIAL_LEASE, now),
         ).fetchone()
     if row is None:
         return None
-    return worker_job_from_row(row)
+    worker_job = row[0]
+    if not isinstance(worker_job, dict):
+        raise RuntimeError("Postgres returned an invalid worker job record")
+    return worker_job_from_row(cast(Mapping[str, object], worker_job))
 
 
 def heartbeat_worker_job(
@@ -203,6 +247,7 @@ def fail_worker_job(
     status = row[0]
     if not isinstance(status, str):
         raise RuntimeError("Postgres returned an invalid status value")
+    record_worker_dead_letter(status == "dead")
     return status
 
 

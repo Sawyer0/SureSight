@@ -14,6 +14,9 @@ from services.agent.resume import register_resume_route
 from services.agent.settings import Settings
 from services.agent.status import register_status_routes
 
+from suresight_core.http.error_boundaries import register_fastapi_error_boundaries
+from suresight_core.telemetry import configure_service_telemetry
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create the agent process health application."""
@@ -45,6 +48,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
 
     app = FastAPI(title="SureSight Agent", lifespan=lifespan)
+    configure_service_telemetry(
+        app,
+        "agent",
+        configured.otlp_endpoint,
+        configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
+    )
+    register_fastapi_error_boundaries(app)
     register_status_routes(app, configured)
     register_resume_route(app, configured)
     register_chat_route(app, configured)

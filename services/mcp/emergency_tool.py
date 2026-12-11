@@ -18,7 +18,6 @@ from suresight_core.emergencies.actions import (
     EmergencyReason,
     apply_emergency_action,
 )
-from suresight_core.emergencies.errors import EmergencyError
 
 
 def create_emergency_tool():
@@ -58,7 +57,9 @@ async def _verified_state(
     claims_value = await context.get_state("suresight_session_claims")
     pool_value = await context.get_state("suresight_database_pool")
     if not isinstance(claims_value, SessionClaims) or not isinstance(pool_value, ConnectionPool):
-        return ToolResult(content="Verified MCP session state is unavailable", is_error=True)
+        return ToolResult(
+            content="UNAUTHORIZED: verified MCP session state is unavailable", is_error=True
+        )
     try:
         requested_home_id = UUID(home_id)
     except ValueError:
@@ -106,28 +107,25 @@ def _persist_emergency_action(
 ) -> object:
     """Resolve a short reference and apply one emergency action atomically."""
     with pool.connection() as connection, connection.transaction():
-        try:
-            if emergency_id is None and emergency_ref is not None and action != "send":
-                row = connection.execute(
-                    "SELECT id FROM app.emergencies WHERE home_id = %s AND short_ref = %s",
-                    (home_id, emergency_ref),
-                ).fetchone()
-                if row is not None and isinstance(row[0], UUID):
-                    emergency_id = row[0]
-            selected_id = apply_emergency_action(
-                connection,
-                action=action,
-                home_id=home_id,
-                emergency_id=emergency_id,
-                member_id=claims.member_id,
-                user_id=claims.user_id,
-                member_role=claims.role,
-                reason=reason,
-                now=now,
-            )
-            return {
-                "status": "SENT" if action == "send" else action.upper(),
-                "emergency_id": str(selected_id),
-            }
-        except EmergencyError as error:
-            return ToolResult(content=f"{error.code}: {error}", is_error=True)
+        if emergency_id is None and emergency_ref is not None and action != "send":
+            row = connection.execute(
+                "SELECT id FROM app.emergencies WHERE home_id = %s AND short_ref = %s",
+                (home_id, emergency_ref),
+            ).fetchone()
+            if row is not None and isinstance(row[0], UUID):
+                emergency_id = row[0]
+        selected_id = apply_emergency_action(
+            connection,
+            action=action,
+            home_id=home_id,
+            emergency_id=emergency_id,
+            member_id=claims.member_id,
+            user_id=claims.user_id,
+            member_role=claims.role,
+            reason=reason,
+            now=now,
+        )
+        return {
+            "status": "SENT" if action == "send" else action.upper(),
+            "emergency_id": str(selected_id),
+        }

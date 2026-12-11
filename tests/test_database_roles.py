@@ -34,6 +34,7 @@ def test_bootstrap_roles_and_default_privileges() -> None:
     suffix = uuid4().hex
     table_name = f"role_probe_{suffix}"
     sequence_name = f"role_probe_{suffix}_id_seq"
+    graph_table_name = f"checkpoint_role_probe_{suffix}"
 
     try:
         with connect(dsn, autocommit=True) as connection:
@@ -49,11 +50,12 @@ def test_bootstrap_roles_and_default_privileges() -> None:
                         "suresight_rw",
                         "suresight_ro",
                         "langgraph_rw",
+                        "langgraph_ro",
                         "suresight_account_purge",
                     ]
                 ],
             ).fetchall()
-            assert len(role_rows) == 5
+            assert len(role_rows) == 6
             assert all(not row[1] for row in role_rows)
             assert (
                 connection.execute(
@@ -68,6 +70,7 @@ def test_bootstrap_roles_and_default_privileges() -> None:
                 "suresight_ro": "search_path=app, pg_catalog",
                 "suresight_account_purge": "search_path=app, pg_catalog",
                 "langgraph_rw": "search_path=langgraph, pg_catalog",
+                "langgraph_ro": "search_path=langgraph, pg_catalog",
             }
             role_configs = {row[0]: row[2] for row in role_rows}
             for role_name, expected_path in expected_paths.items():
@@ -81,6 +84,13 @@ def test_bootstrap_roles_and_default_privileges() -> None:
             connection.execute(
                 sql.SQL("CREATE TABLE app.{} (id BIGINT DEFAULT nextval({}))").format(
                     sql.Identifier(table_name), sql.Literal(f"app.{sequence_name}")
+                )
+            )
+            connection.execute("RESET ROLE")
+            connection.execute("SET ROLE langgraph_rw")
+            connection.execute(
+                sql.SQL("CREATE TABLE langgraph.{} (id BIGINT PRIMARY KEY, value TEXT)").format(
+                    sql.Identifier(graph_table_name)
                 )
             )
             connection.execute("RESET ROLE")
@@ -109,6 +119,19 @@ def test_bootstrap_roles_and_default_privileges() -> None:
             with pytest.raises(InsufficientPrivilege):
                 connection.execute(sql.SQL("SELECT id FROM {}").format(probe_table))
 
+        graph_table = sql.Identifier("langgraph", graph_table_name)
+        with connect(dsn, autocommit=True) as connection:
+            connection.execute("SET ROLE langgraph_ro")
+            assert connection.execute(
+                sql.SQL("SELECT count(*) FROM {}").format(graph_table)
+            ).fetchone() == (0,)
+            with pytest.raises(InsufficientPrivilege):
+                connection.execute(
+                    sql.SQL("INSERT INTO {} (id, value) VALUES (1, 'blocked')").format(graph_table)
+                )
+            with pytest.raises(InsufficientPrivilege):
+                connection.execute(sql.SQL("SELECT id FROM {}").format(probe_table))
+
         with connect(dsn, autocommit=True) as connection:
             connection.execute("SET ROLE suresight_account_purge")
             with pytest.raises(InsufficientPrivilege):
@@ -120,6 +143,11 @@ def test_bootstrap_roles_and_default_privileges() -> None:
             )
             connection.execute(
                 sql.SQL("DROP SEQUENCE IF EXISTS app.{} ").format(sql.Identifier(sequence_name))
+            )
+            connection.execute(
+                sql.SQL("DROP TABLE IF EXISTS langgraph.{} ").format(
+                    sql.Identifier(graph_table_name)
+                )
             )
 
 

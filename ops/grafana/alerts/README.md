@@ -1,0 +1,41 @@
+# SureSight Grafana alerts
+
+These files are Grafana Unified Alerting `rules.alerting.grafana.app/v1beta1`
+`AlertRule` resources. Grafana Cloud does not support provisioning alerting
+resources from local provisioning files; apply each manifest through the
+Grafana Alert Rules API at
+`/apis/rules.alerting.grafana.app/v1beta1/namespaces/{namespace}/alertrules`.
+The namespace, folder UID, and Prometheus-compatible data source UID are
+specific to the Grafana stack. Set `metadata.annotations["grafana.app/folder"]`
+and every query's `datasourceUID` to the values for that stack before applying.
+
+Every rule directly routes to the Grafana contact point named
+`suresight-ops-email`. Configure that contact point as an email integration in
+Grafana; the destination address is intentionally managed in Grafana and is
+not stored in this repository. The receiver name is the stable routing
+contract used by these rules.
+
+## Metric and probe contract
+
+- Worker supervision exports
+  `suresight_worker_loop_heartbeat_timestamp_seconds{loop_name}` as the Unix
+  time of each loop's most recent heartbeat.
+- The confirmation expiry sweep exports
+  `suresight_confirmation_expiry_last_success_timestamp_seconds` as the Unix
+  time of its latest successful sweep.
+- Ring refresh failures increment
+  `suresight_ring_token_refresh_failures_total`.
+- API request duration counts use
+  `http_server_request_duration_seconds_count` with bounded `service_name`,
+  `http_request_method`, and `http_response_status_code` labels. Request paths
+  are excluded to keep metric cardinality bounded.
+- A blackbox HTTP synthetic probe exports `probe_success` with
+  `job="suresight-synthetic"` and `probe="api_readyz"` for `GET /readyz`.
+- A blackbox HTTP synthetic probe exports `probe_http_status_code` with
+  `job="suresight-synthetic"` and `probe="api_unauthenticated_link"` for an
+  unauthenticated `POST /link`. Its only accepted statuses are 401 and 302;
+  200, 500, and other statuses alert. The probe must omit session cookies and
+  authorization headers.
+
+All alert rules set `noDataState: Alerting`, so missing telemetry or synthetic
+probe data pages through the same configured email contact point.

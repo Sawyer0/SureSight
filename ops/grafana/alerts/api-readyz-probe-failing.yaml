@@ -1,0 +1,46 @@
+apiVersion: rules.alerting.grafana.app/v1beta1
+kind: AlertRule
+metadata:
+  name: suresight-api-readyz-probe-failing
+  annotations:
+    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.com/provenance: api
+spec:
+  title: SureSight API readiness synthetic probe failed
+  trigger:
+    interval: 1m
+  for: 2m
+  noDataState: Alerting
+  execErrState: Alerting
+  labels:
+    severity: critical
+    service_name: api
+    probe: api_readyz
+  annotations:
+    summary: The external GET /readyz synthetic probe failed or stopped reporting.
+    description: Verify API readiness and the suresight-synthetic blackbox probe target.
+  notificationSettings:
+    type: SimplifiedRouting
+    receiver: suresight-ops-email
+  expressions:
+    A:
+      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      relativeTimeRange:
+        from: 5m
+        to: 0s
+      model:
+        expr: probe_success{job="suresight-synthetic",probe="api_readyz"} == bool 0
+    B:
+      model:
+        type: reduce
+        expression: A
+        reducer: last
+    C:
+      source: true
+      model:
+        type: threshold
+        expression: B
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0]

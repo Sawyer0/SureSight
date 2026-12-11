@@ -8,8 +8,9 @@ from typing import Protocol
 from uuid import UUID
 
 from psycopg import Connection
-from psycopg.types.json import Jsonb
 
+from suresight_core.domain.errors import SureSightError
+from suresight_core.jobs.worker_jobs import enqueue_worker_job
 from suresight_core.ring.crypto import TokenKeyring, decrypt_token, encrypt_token
 from suresight_core.ring.oauth_client import (
     InvalidGrantError,
@@ -42,8 +43,11 @@ class SystemClock:
         return datetime.now(UTC)
 
 
-class RingLinkBrokenError(RuntimeError):
+class RingLinkBrokenError(SureSightError):
     """The Ring link is broken or has been revoked."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("RING_LINK_BROKEN", message)
 
 
 def get_ring_token(
@@ -197,18 +201,13 @@ def _record_invalid_grant(
         """,
         (now, link_id),
     )
-    connection.execute(
-        """
-        INSERT INTO app.worker_jobs (home_id, kind, payload, run_at, request_id, idempotency_key)
-        VALUES (%s, %s, %s, %s, %s, %s)
-        ON CONFLICT (idempotency_key) DO NOTHING
-        """,
-        (
-            link.home_id,
-            _LAPSED_JOB_KIND,
-            Jsonb({"link_id": str(link_id)}),
-            now,
-            request_id,
-            f"ring-link-lapsed:{link_id}",
-        ),
+    enqueue_worker_job(
+        connection,
+        home_id=link.home_id,
+        kind=_LAPSED_JOB_KIND,
+        payload={"link_id": str(link_id)},
+        run_at=now,
+        request_id=request_id,
+        idempotency_key=f"ring-link-lapsed:{link_id}",
+        ignore_duplicate_idempotency_key=True,
     )

@@ -8,6 +8,7 @@ from urllib.parse import parse_qs
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
+from psycopg import Error as PsycopgError
 from psycopg import connect
 from services.api.routes.ring_clients import ring_client_with_access_token
 from services.api.settings import Settings
@@ -24,7 +25,6 @@ from suresight_core.ring.oauth_client import (
     InvalidGrantError,
     RefreshedTokens,
     RingTokenClient,
-    RingTokenRefreshError,
 )
 from suresight_core.ring.settings import RingSettings
 
@@ -104,7 +104,7 @@ class RingTokenExchangeRoute:
                         now,
                     ),
                 )
-        except Exception as error:
+        except PsycopgError as error:
             logger.exception("ring_unclaimed_token_store_failed")
             raise HTTPException(
                 status_code=503, detail="Ring account could not be staged"
@@ -144,9 +144,6 @@ async def _exchange_and_verify(
         raise HTTPException(
             status_code=status_code, detail="Ring account could not be verified"
         ) from error
-    except RingTokenRefreshError as error:
-        logger.exception("ring_token_exchange_failed")
-        raise HTTPException(status_code=502, detail="Ring token exchange failed") from error
     except ValueError as error:
         logger.exception("ring_token_exchange_failed")
         raise HTTPException(status_code=502, detail="Ring token exchange failed") from error

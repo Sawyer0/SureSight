@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from psycopg import connect
 from pydantic import BaseModel, ConfigDict
 from services.api.authentication import trusted_user_id
@@ -63,8 +63,8 @@ def _extra_checkin_endpoint(
                         member_role=role,
                         now=now,
                     )
-            except CheckInError as error:
-                raise _http_error(error) from error
+            except CheckInError:
+                raise
         return {"check_in_id": str(check_in_id), "status": "scheduled"}
 
     return create_extra
@@ -95,20 +95,8 @@ def _answer_checkin_endpoint(
                         answer=body.answer,
                         now=now,
                     )
-            except CheckInError as error:
-                raise _http_error(error) from error
+            except CheckInError:
+                raise
         return {"status": result}
 
     return answer
-
-
-def _http_error(error: CheckInError) -> HTTPException:
-    status = {
-        "NOT_FOUND": 404,
-        "FORBIDDEN_ROLE": 403,
-        "NOT_ALLOWED": 409,
-        "CONSENT_PENDING": 409,
-        "LATER_USED": 409,
-        "CONFLICT": 409,
-    }.get(error.code, 400)
-    return HTTPException(status_code=status, detail=str(error))

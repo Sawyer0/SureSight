@@ -10,16 +10,24 @@ from urllib.request import OpenerDirector, Request
 
 from pydantic import BaseModel, ConfigDict, PositiveInt, SecretStr, ValidationError
 
+from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.http_transport import build_ring_http_opener
 from suresight_core.ring.settings import RingSettings
+from suresight_core.telemetry import client_span
 
 
-class InvalidGrantError(Exception):
+class InvalidGrantError(SureSightError):
     """Ring rejected a refresh token that is no longer valid."""
 
+    def __init__(self, message: str) -> None:
+        super().__init__("RING_LINK_BROKEN", message)
 
-class RingTokenRefreshError(Exception):
+
+class RingTokenRefreshError(SureSightError):
     """Ring token exchange failed for a reason other than invalid_grant."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("RING_TOKEN_REFRESH_FAILED", message)
 
 
 class RefreshedTokens(BaseModel):
@@ -79,9 +87,12 @@ class RingTokenClient:
             method="POST",
         )
         try:
-            with self._opener.open(
-                request, timeout=self._settings.refresh_timeout_seconds
-            ) as response:
+            with (
+                client_span("ring.oauth.token_request"),
+                self._opener.open(
+                    request, timeout=self._settings.refresh_timeout_seconds
+                ) as response,
+            ):
                 payload = json.loads(response.read())
         except HTTPError as error:
             if _is_invalid_grant(error):

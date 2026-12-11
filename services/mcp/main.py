@@ -18,19 +18,25 @@ from services.mcp.change_tool import create_change_tool
 from services.mcp.check_in_tool import create_check_in_tool
 from services.mcp.database import ToolDatabasePools
 from services.mcp.emergency_tool import create_emergency_tool
+from services.mcp.error_boundaries import ToolErrorBoundary
 from services.mcp.home_read_tool import create_home_read_tool
 from services.mcp.media_get_tool import create_media_get_tool
 from services.mcp.settings import Settings
 from services.mcp.status import register_status_routes
 from starlette.middleware.base import RequestResponseEndpoint
-from starlette.responses import JSONResponse, Response
+from starlette.responses import Response
 
 from suresight_core.authz.session_tokens import SessionTokenError
 from suresight_core.channels.delivery_metrics import DeliveryMetrics
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
 from suresight_core.channels.provider_factory import configured_providers
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
+from suresight_core.http.error_boundaries import (
+    coded_error_response,
+    register_fastapi_error_boundaries,
+)
 from suresight_core.ring.settings import RingSettings
+from suresight_core.telemetry import configure_service_telemetry
 from suresight_core.vision.settings import VisionSettings
 
 
@@ -96,7 +102,7 @@ def create_app(
     )
     mcp_server = FastMCP(
         "SureSight",
-        middleware=[session_middleware],
+        middleware=[ToolErrorBoundary(), session_middleware],
     )
     mcp_server.tool(name="change")(
         create_change_tool(configured.app_origin, configured.invitation_keyring)
@@ -125,6 +131,7 @@ def create_app(
             database_pools.close()
 
     app = FastAPI(title="SureSight MCP", lifespan=lifespan)
+    register_fastapi_error_boundaries(app)
     register_status_routes(app, configured)
     app.mount("/mcp", mcp_http_app)
 
@@ -142,13 +149,16 @@ def create_app(
                     configured.token_issuer,
                     configured.token_audience,
                 )
-            except SessionTokenError:
-                return JSONResponse(
-                    status_code=401,
-                    content={"detail": "A valid MCP session token is required"},
-                )
+            except SessionTokenError as error:
+                return coded_error_response(request, error)
         return await call_next(request)
 
+    configure_service_telemetry(
+        app,
+        "mcp",
+        configured.otlp_endpoint,
+        configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
+    )
     app.state.mcp_server = mcp_server
     app.state.database_pools = database_pools
     app.state.camera_tool_runtime = configured_camera_runtime

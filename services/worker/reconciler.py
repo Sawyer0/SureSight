@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from decimal import Decimal
 
-from psycopg import Connection, connect
+from psycopg import Connection
 from services.worker.camera_schedules import reconcile_camera_schedules
 from services.worker.camera_sweep_maintenance import (
     enqueue_sweep_deadlines,
@@ -21,6 +21,7 @@ from services.worker.worker_time import require_utc
 
 from suresight_core.channels.delivery_records import recover_stuck_deliveries
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
+from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.jobs.worker_jobs import prune_worker_jobs
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,7 @@ def run_reconciler_once(
 ) -> tuple[int, int]:
     """Run the 60-second schedule, delivery recovery, and retention sweeps."""
     require_utc(now)
-    with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
+    with connect_worker_database(settings.database_url) as connection:
         schedules = reconcile_daily_check_ins(connection, now)
         camera_schedules = reconcile_camera_schedules(connection, now)
         expired_sweeps = enqueue_sweep_deadlines(connection, now)

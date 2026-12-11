@@ -29,6 +29,7 @@ from suresight_core.channels.delivery_types import (
     ProviderReceipt,
 )
 from suresight_core.jobs.ids import require_ulid
+from suresight_core.telemetry import client_span
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +168,8 @@ def _send_channel(
     start_delivery(connection, notification, channel, dedupe_key, now)
     started = monotonic()
     try:
-        receipt = provider.send(notification, connection)
+        with client_span(f"delivery.{channel}.send"):
+            receipt = provider.send(notification, connection)
     except Exception as error:
         receipt = ProviderReceipt("failed", error_code=type(error).__name__)
     elapsed = monotonic() - started

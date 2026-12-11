@@ -1,0 +1,45 @@
+apiVersion: rules.alerting.grafana.app/v1beta1
+kind: AlertRule
+metadata:
+  name: suresight-api-5xx-rate
+  annotations:
+    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.com/provenance: api
+spec:
+  title: SureSight API 5xx rate is elevated
+  trigger:
+    interval: 1m
+  for: 5m
+  noDataState: Alerting
+  execErrState: Alerting
+  labels:
+    severity: critical
+    service_name: api
+  annotations:
+    summary: SureSight API is returning 5xx responses at an elevated rate.
+    description: Check API error boundaries, database health, and recent deployments.
+  notificationSettings:
+    type: SimplifiedRouting
+    receiver: suresight-ops-email
+  expressions:
+    A:
+      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      relativeTimeRange:
+        from: 10m
+        to: 0s
+      model:
+        expr: ((sum(rate(http_server_request_duration_seconds_count{service_name="api",http_response_status_code=~"5.."}[5m])) or vector(0)) / clamp_min(sum(rate(http_server_request_duration_seconds_count{service_name="api"}[5m])), 0.000001)) > bool 0.05
+    B:
+      model:
+        type: reduce
+        expression: A
+        reducer: last
+    C:
+      source: true
+      model:
+        type: threshold
+        expression: B
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0]

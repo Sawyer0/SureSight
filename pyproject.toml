@@ -15,6 +15,8 @@ dependencies = [
   "httpx==0.29.0",
   "aiortc==1.17.2",
   "mcp>=2.0,<3",
+  "opentelemetry-sdk>=1.46.1,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.46.1,<2",
   "psycopg[binary,pool]>=3.2,<4",
   "pydantic>=2.10,<3",
   "pydantic-settings>=2.7,<3",

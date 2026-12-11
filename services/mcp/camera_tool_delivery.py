@@ -16,7 +16,7 @@ async def deliver_camera_frame(
     """Store a frame for delivery and return its short-lived URL."""
     try:
         delivered = runtime.media_store().store_for_delivery(camera.home_id, frame)
-    except (ValueError, RuntimeError) as error:
+    except ValueError as error:
         return camera_metadata_result(camera, "MEDIA_DELIVERY_UNAVAILABLE", str(error))
     return {
         "device": camera.short_ref,

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -16,14 +15,12 @@ from services.api.routes.ring_clients import (
 from services.api.routes.ring_oauth_contract import (
     LinkRequest,
     link_response,
-    ring_link_http_error,
     validate_link_request,
 )
 from services.api.routes.ring_token_exchange import register_ring_token_exchange_route
 from services.api.settings import Settings
 from starlette.concurrency import run_in_threadpool
 
-from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.crypto import decrypt_token, encrypt_token
 from suresight_core.ring.device_discovery import discover_cameras
@@ -39,8 +36,6 @@ from suresight_core.ring.link_claims import (
 from suresight_core.ring.linking import SyncedCamera
 from suresight_core.ring.oauth import find_unclaimed_ring_token
 from suresight_core.ring.settings import RingSettings
-
-logger = logging.getLogger(__name__)
 
 
 def register_ring_oauth_routes(
@@ -123,9 +118,6 @@ class RingOAuthRoutes:
                 raise RuntimeError("Ring integration completion job was not claimable")
         except HTTPException:
             raise
-        except SureSightError as error:
-            logger.exception("ring_link_claim_rejected")
-            raise ring_link_http_error(error) from error
         except ValueError as error:
             raise HTTPException(status_code=422, detail="Ring link selection is invalid") from error
         except UniqueViolation as error:
@@ -133,9 +125,6 @@ class RingOAuthRoutes:
                 status_code=409,
                 detail="This Ring location is already linked to another home",
             ) from error
-        except Exception as error:
-            logger.exception("ring_link_claim_failed")
-            raise HTTPException(status_code=502, detail="Ring account linking failed") from error
         return link_response(context.link_id, synced, integration_status)
 
 

@@ -63,12 +63,14 @@ async def _propose_change(
     claims_value = await context.get_state("suresight_session_claims")
     pool_value = await context.get_state("suresight_database_pool")
     if not isinstance(claims_value, SessionClaims) or not isinstance(pool_value, ConnectionPool):
-        return ToolResult(content="Verified MCP session state is unavailable", is_error=True)
+        return ToolResult(
+            content="UNAUTHORIZED: verified MCP session state is unavailable", is_error=True
+        )
     claims = claims_value
     home_scope = _verified_home_scope(claims, _parse_home_id(home_id))
     if home_scope is None:
         return ToolResult(
-            content="The requested home does not match the verified session",
+            content="FORBIDDEN_ROLE: the requested home does not match the verified session",
             is_error=True,
         )
     claimed_home_id, claimed_member_id = home_scope

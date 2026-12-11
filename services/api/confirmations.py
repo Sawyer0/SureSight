@@ -25,15 +25,21 @@ from suresight_core.changes.confirmations import (
     lock_pending_confirmation,
     record_confirmation_response,
 )
+from suresight_core.domain.errors import SureSightError
+from suresight_core.http.error_boundaries import request_id_for_request
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
+from suresight_core.telemetry import internal_trace_headers
 
 logger = logging.getLogger(__name__)
 ConfirmationAction = Literal["accept", "decline"]
 
 
-class AgentResumeError(Exception):
+class AgentResumeError(SureSightError):
     """An authenticated internal agent resume request failed."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("AGENT_RESUME_FAILED", message)
 
 
 class ConfirmationResponse(BaseModel):
@@ -78,6 +84,7 @@ class HttpConfirmationResumeClient:
             headers={
                 "Content-Type": "application/json",
                 "X-SureSight-Agent-Token": self._token,
+                **internal_trace_headers(),
             },
             method="POST",
         )
@@ -104,7 +111,7 @@ def register_confirmation_routes(
         request: Request,
     ) -> dict[str, str]:
         user_id = trusted_user_id(request)
-        request_id = new_ulid()
+        request_id = request_id_for_request(request)
         active_resume_client = resume_client
         with connect(
             settings.database_url,
@@ -132,8 +139,8 @@ def register_confirmation_routes(
                             connection, confirmation, datetime.now(UTC), request_id=request_id
                         )
                         confirmation = replace(confirmation, status="applied")
-            except ConfirmationError as error:
-                raise _http_error(error) from error
+            except ConfirmationError:
+                raise
 
         resume_action: ConfirmationAction | None = None
         if transition.changed and confirmation.status == "approved" and body.action == "accept":
@@ -242,8 +249,3 @@ def _resume_payload(
         "channel": confirmation.channel,
         "request_id": request_id if request_id is not None else new_ulid(),
     }
-
-
-def _http_error(error: ConfirmationError) -> HTTPException:
-    status_code = 404 if error.code == "NOT_FOUND" else 403
-    return HTTPException(status_code=status_code, detail=error.code)

@@ -21,7 +21,10 @@ from services.api.alexa_persistence import (
 from services.api.settings import Settings
 from starlette.concurrency import run_in_threadpool
 
-from suresight_core.alexa.progressive import AlexaProgressiveClient
+from suresight_core.alexa.progressive import (
+    AlexaProgressiveClient,
+    AlexaProgressiveResponseError,
+)
 from suresight_core.alexa.reminders import AlexaApiError, AlexaRemindersClient
 from suresight_core.alexa.request_models import AlexaEnvelope
 from suresight_core.jobs.ids import new_ulid
@@ -212,7 +215,7 @@ async def _camera_check(
                 ),
                 timeout=_PROGRESSIVE_TIMEOUT_SECONDS,
             )
-        except (TimeoutError, ValueError, RuntimeError):
+        except (TimeoutError, ValueError, AlexaProgressiveResponseError):
             logger.info(
                 "alexa_progressive_response_skipped",
                 extra={"event": "alexa_progressive_response_skipped"},

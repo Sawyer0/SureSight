@@ -1,0 +1,45 @@
+apiVersion: rules.alerting.grafana.app/v1beta1
+kind: AlertRule
+metadata:
+  name: suresight-ring-refresh-failure-cascade
+  annotations:
+    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.com/provenance: api
+spec:
+  title: SureSight Ring token refresh failures are cascading
+  trigger:
+    interval: 1m
+  for: 5m
+  noDataState: Alerting
+  execErrState: Alerting
+  labels:
+    severity: critical
+    service_name: worker
+  annotations:
+    summary: Ring token refresh failures reached the cascade threshold.
+    description: Check Ring OAuth availability and token refresh error logs.
+  notificationSettings:
+    type: SimplifiedRouting
+    receiver: suresight-ops-email
+  expressions:
+    A:
+      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      relativeTimeRange:
+        from: 15m
+        to: 0s
+      model:
+        expr: increase(suresight_ring_token_refresh_failures_total[10m]) >= bool 5
+    B:
+      model:
+        type: reduce
+        expression: A
+        reducer: last
+    C:
+      source: true
+      model:
+        type: threshold
+        expression: B
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0]

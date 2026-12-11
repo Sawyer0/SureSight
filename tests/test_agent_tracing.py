@@ -24,3 +24,21 @@ def test_agent_anonymizer_removes_tokens_images_and_contact_details() -> None:
     assert personal_details not in str(result)
     assert "Dawan Sawyer" not in str(result)
     assert "123 main street" not in str(result)
+
+
+def test_agent_anonymizer_uses_shared_ring_and_signed_url_redaction() -> None:
+    anonymize = create_agent_anonymizer()
+    payload: dict[str, object] = {
+        "message": (
+            "client_secret=ring-secret sig=hook-signature "
+            "https://bucket.example/object?X-Amz-Signature=presigned-secret "
+            'raw_webhook_body={"refresh_token":"private-token"}'
+        )
+    }
+
+    result = anonymize(payload)
+
+    assert "ring-secret" not in str(result)
+    assert "hook-signature" not in str(result)
+    assert "presigned-secret" not in str(result)
+    assert "private-token" not in str(result)

@@ -21,7 +21,7 @@ from services.api.alexa_verification import (
 from services.api.routes.alexa import register_alexa_routes
 from services.api.settings import Settings
 
-from suresight_core.alexa.progressive import AlexaProgressiveClient
+from suresight_core.alexa.progressive import AlexaProgressiveClient, AlexaProgressiveResponseError
 from suresight_core.alexa.reminders import AlexaRemindersClient
 from suresight_core.alexa.request_models import AlexaEnvelope
 
@@ -386,7 +386,7 @@ async def test_camera_check_queues_async_fallback_when_progressive_response_fail
         return 1
 
     def reject_progressive(_endpoint: str, _token: str, _body: bytes) -> int:
-        raise RuntimeError("synthetic unavailable endpoint")
+        raise AlexaProgressiveResponseError("synthetic unavailable endpoint")
 
     monkeypatch.setattr(alexa_intents, "_database_action", fake_database_action)
     result = await alexa_intents.dispatch_alexa_request(

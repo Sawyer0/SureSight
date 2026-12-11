@@ -17,6 +17,14 @@ class Settings(BaseSettings):
     app_alembic_head: str = Field()
     health_host: str = "0.0.0.0"
     health_port: int = 8080
+    otlp_endpoint: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SURESIGHT_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"),
+    )
+    otlp_headers: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SURESIGHT_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_HEADERS"),
+    )
     confirmation_expiry_interval_seconds: float = Field(default=60.0, gt=0)
     confirmation_expiry_batch_size: int = Field(default=100, gt=0)
     job_poll_interval_seconds: float = Field(default=1.0, gt=0)

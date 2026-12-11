@@ -8,9 +8,14 @@ from uuid import UUID
 
 from psycopg import Connection
 
+from suresight_core.domain.errors import SureSightError
 
-class RingLinkNotFoundError(LookupError):
+
+class RingLinkNotFoundError(SureSightError):
     """No Ring link exists for the requested id."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("RING_LINK_NOT_FOUND", message)
 
 
 @dataclass(frozen=True, slots=True)

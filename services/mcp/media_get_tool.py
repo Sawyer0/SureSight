@@ -112,12 +112,7 @@ def _authorized_camera(
     access_error = media_get_access_error(claims)
     if access_error is not None:
         return ToolResult(content=access_error, is_error=True)
-    try:
-        photos_enabled, clips_enabled, emergency_active = media_sharing_state(
-            read_pool, claims.home_id
-        )
-    except RuntimeError as error:
-        return ToolResult(content=f"HOME_REQUIRED: {error}", is_error=True)
+    photos_enabled, clips_enabled, emergency_active = media_sharing_state(read_pool, claims.home_id)
     sharing_enabled = photos_enabled if kind == "snapshot" else clips_enabled
     if not sharing_enabled and not emergency_active:
         return ToolResult(
@@ -174,7 +169,7 @@ async def _fetch_and_deliver(
             if kind == "snapshot"
             else store.store_clip_for_delivery(camera.home_id, media)
         )
-    except (ValueError, RuntimeError) as error:
+    except ValueError as error:
         return ToolResult(content=f"MEDIA_DELIVERY_UNAVAILABLE: {error}", is_error=True)
     return {
         "device": camera.short_ref,

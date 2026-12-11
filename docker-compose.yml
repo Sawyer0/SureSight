@@ -16,6 +16,17 @@ services:
       timeout: 3s
       retries: 12
 
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uv", "run", "alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL_DIRECT: postgresql://suresight_migrator@postgres:5432/suresight
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: .
@@ -23,8 +34,10 @@ services:
     command: ["uv", "run", "python", "-m", "services.api"]
     environment:
       SURESIGHT_ENVIRONMENT: local
+      SURESIGHT_OTLP_ENDPOINT: ${SURESIGHT_OTLP_ENDPOINT:-}
+      SURESIGHT_OTLP_HEADERS: ${SURESIGHT_OTLP_HEADERS:-}
       SURESIGHT_API_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_API_APP_ALEMBIC_HEAD: 023_live_camera_close_retries
+      SURESIGHT_API_APP_ALEMBIC_HEAD: 024_worker_job_traceparent
       SURESIGHT_LIVE_VIEW_SIGNING_KEY: ${SURESIGHT_LIVE_VIEW_SIGNING_KEY:?Set SURESIGHT_LIVE_VIEW_SIGNING_KEY}
       SURESIGHT_API_APP_ORIGIN: ${SURESIGHT_API_APP_ORIGIN:?Set SURESIGHT_API_APP_ORIGIN}
       SURESIGHT_API_AGENT_INTERNAL_URL: http://agent:8002
@@ -44,6 +57,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "8000:8000"
 
@@ -53,9 +68,11 @@ services:
       dockerfile: Dockerfile
     command: ["uv", "run", "python", "-m", "services.mcp"]
     environment:
+      SURESIGHT_OTLP_ENDPOINT: ${SURESIGHT_OTLP_ENDPOINT:-}
+      SURESIGHT_OTLP_HEADERS: ${SURESIGHT_OTLP_HEADERS:-}
       SURESIGHT_MCP_DATABASE_URL: postgresql://suresight_ro@postgres:5432/suresight
       SURESIGHT_MCP_WRITE_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_MCP_APP_ALEMBIC_HEAD: 023_live_camera_close_retries
+      SURESIGHT_MCP_APP_ALEMBIC_HEAD: 024_worker_job_traceparent
       SURESIGHT_LIVE_VIEW_SIGNING_KEY: ${SURESIGHT_LIVE_VIEW_SIGNING_KEY:?Set SURESIGHT_LIVE_VIEW_SIGNING_KEY}
       SURESIGHT_MCP_APP_ORIGIN: ${SURESIGHT_API_APP_ORIGIN:?Set SURESIGHT_API_APP_ORIGIN}
       SURESIGHT_MCP_SESSION_SIGNING_KEY: ${SURESIGHT_MCP_SESSION_SIGNING_KEY:?Set SURESIGHT_MCP_SESSION_SIGNING_KEY}
@@ -70,6 +87,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     expose:
       - "8001"
 
@@ -79,6 +98,8 @@ services:
       dockerfile: Dockerfile
     command: ["uv", "run", "python", "-m", "services.agent"]
     environment:
+      SURESIGHT_OTLP_ENDPOINT: ${SURESIGHT_OTLP_ENDPOINT:-}
+      SURESIGHT_OTLP_HEADERS: ${SURESIGHT_OTLP_HEADERS:-}
       SURESIGHT_AGENT_DATABASE_URL: postgresql://langgraph_rw@postgres:5432/suresight
       SURESIGHT_AGENT_DATABASE_URL_DIRECT: postgresql://langgraph_rw@postgres:5432/suresight
       SURESIGHT_AGENT_INTERNAL_TOKEN: ${SURESIGHT_AGENT_INTERNAL_TOKEN:?Set SURESIGHT_AGENT_INTERNAL_TOKEN}
@@ -89,6 +110,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     expose:
       - "8002"
 
@@ -97,9 +120,12 @@ services:
       context: .
       dockerfile: Dockerfile
     command: ["uv", "run", "python", "-m", "services.worker"]
+    restart: unless-stopped
     environment:
+      SURESIGHT_OTLP_ENDPOINT: ${SURESIGHT_OTLP_ENDPOINT:-}
+      SURESIGHT_OTLP_HEADERS: ${SURESIGHT_OTLP_HEADERS:-}
       SURESIGHT_WORKER_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_WORKER_APP_ALEMBIC_HEAD: 023_live_camera_close_retries
+      SURESIGHT_WORKER_APP_ALEMBIC_HEAD: 024_worker_job_traceparent
       SURESIGHT_ENVIRONMENT: local
       SURESIGHT_TEXT_ENABLED: ${SURESIGHT_TEXT_ENABLED:-false}
       SURESIGHT_WEATHER_USER_AGENT: ${SURESIGHT_WEATHER_USER_AGENT:?Set SURESIGHT_WEATHER_USER_AGENT}
@@ -124,6 +150,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     expose:
       - "8003"
 

@@ -10,13 +10,13 @@ from typing import Protocol
 from uuid import UUID
 
 import httpx
-from psycopg import connect
 from services.worker.camera_contracts import (
     CameraLookRequest,
     CameraLookResult,
 )
 from services.worker.worker_metrics import WorkerMetrics
 
+from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.settings import RingSettings
@@ -118,7 +118,7 @@ class RingCameraLookExecutor:
         return self._analyze(captured, request)
 
     def _ring_source(self, request: CameraLookRequest) -> FrameSource:
-        with connect(self._database_url, autocommit=True, prepare_threshold=None) as connection:
+        with connect_worker_database(self._database_url) as connection:
             row = connection.execute(
                 """SELECT id FROM app.ring_links
                    WHERE home_id = %s AND status = 'active'""",
@@ -142,7 +142,7 @@ class RingCameraLookExecutor:
         )
 
     def _ring_token(self, link_id: UUID, request_id: str) -> str:
-        with connect(self._database_url, autocommit=True, prepare_threshold=None) as connection:
+        with connect_worker_database(self._database_url) as connection:
             return get_ring_token(
                 connection,
                 link_id,

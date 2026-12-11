@@ -1,0 +1,45 @@
+apiVersion: rules.alerting.grafana.app/v1beta1
+kind: AlertRule
+metadata:
+  name: suresight-worker-loop-death
+  annotations:
+    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.com/provenance: api
+spec:
+  title: SureSight worker loop heartbeat missing
+  trigger:
+    interval: 1m
+  for: 2m
+  noDataState: Alerting
+  execErrState: Alerting
+  labels:
+    severity: critical
+    service_name: worker
+  annotations:
+    summary: A required SureSight worker loop stopped reporting heartbeats.
+    description: Check worker loop supervision and container restart state.
+  notificationSettings:
+    type: SimplifiedRouting
+    receiver: suresight-ops-email
+  expressions:
+    A:
+      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      relativeTimeRange:
+        from: 5m
+        to: 0s
+      model:
+        expr: time() - max by (loop_name) (suresight_worker_loop_heartbeat_timestamp_seconds) > bool 120
+    B:
+      model:
+        type: reduce
+        expression: A
+        reducer: last
+    C:
+      source: true
+      model:
+        type: threshold
+        expression: B
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0]

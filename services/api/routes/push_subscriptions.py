@@ -5,13 +5,12 @@ from __future__ import annotations
 import base64
 import binascii
 import ipaddress
-import logging
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from psycopg import connect
 from pydantic import BaseModel, ConfigDict, field_validator
 from services.api.authentication import trusted_user_id
@@ -21,9 +20,6 @@ from suresight_core.channels.push_subscriptions import (
     create_push_subscription,
     remove_push_subscription,
 )
-from suresight_core.domain.errors import SureSightError
-
-logger = logging.getLogger(__name__)
 
 
 class PushSubscriptionInput(BaseModel):
@@ -84,32 +80,23 @@ def register_push_subscription_routes(app: FastAPI, settings: Settings) -> None:
         request: Request,
     ) -> dict[str, str]:
         user_id = trusted_user_id(request)
-        with connect(
-            settings.database_url,
-            autocommit=True,
-            prepare_threshold=None,
-        ) as connection:
-            try:
-                with connection.transaction():
-                    subscription_id = create_push_subscription(
-                        connection,
-                        user_id=user_id,
-                        home_id=body.home_id,
-                        endpoint=body.endpoint,
-                        p256dh_key=body.p256dh,
-                        auth_secret=body.auth,
-                        now=datetime.now(UTC),
-                    )
-            except SureSightError as error:
-                raise _http_error(error) from error
-            except Exception as error:
-                logger.exception(
-                    "push_subscription_registration_failed",
-                    extra={"event": "push_subscription_registration_failed"},
-                )
-                raise HTTPException(
-                    status_code=500, detail="Push subscription could not be saved"
-                ) from error
+        with (
+            connect(
+                settings.database_url,
+                autocommit=True,
+                prepare_threshold=None,
+            ) as connection,
+            connection.transaction(),
+        ):
+            subscription_id = create_push_subscription(
+                connection,
+                user_id=user_id,
+                home_id=body.home_id,
+                endpoint=body.endpoint,
+                p256dh_key=body.p256dh,
+                auth_secret=body.auth,
+                now=datetime.now(UTC),
+            )
         return {"subscription_id": str(subscription_id)}
 
     @app.delete("/push/subscriptions")
@@ -118,29 +105,20 @@ def register_push_subscription_routes(app: FastAPI, settings: Settings) -> None:
         request: Request,
     ) -> dict[str, bool]:
         user_id = trusted_user_id(request)
-        with connect(
-            settings.database_url,
-            autocommit=True,
-            prepare_threshold=None,
-        ) as connection:
-            try:
-                with connection.transaction():
-                    removed = remove_push_subscription(
-                        connection,
-                        user_id=user_id,
-                        home_id=body.home_id,
-                        endpoint=body.endpoint,
-                    )
-            except SureSightError as error:
-                raise _http_error(error) from error
-            except Exception as error:
-                logger.exception(
-                    "push_subscription_removal_failed",
-                    extra={"event": "push_subscription_removal_failed"},
-                )
-                raise HTTPException(
-                    status_code=500, detail="Push subscription could not be removed"
-                ) from error
+        with (
+            connect(
+                settings.database_url,
+                autocommit=True,
+                prepare_threshold=None,
+            ) as connection,
+            connection.transaction(),
+        ):
+            removed = remove_push_subscription(
+                connection,
+                user_id=user_id,
+                home_id=body.home_id,
+                endpoint=body.endpoint,
+            )
         return {"removed": removed}
 
 
@@ -177,8 +155,3 @@ def _decode_key(value: str) -> bytes:
         )
     except (ValueError, binascii.Error) as error:
         raise ValueError("Push key must be unpadded base64url") from error
-
-
-def _http_error(error: SureSightError) -> HTTPException:
-    status_code = 403 if error.code == "FORBIDDEN_ROLE" else 409
-    return HTTPException(status_code=status_code, detail=error.code)

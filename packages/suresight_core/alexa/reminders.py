@@ -12,12 +12,17 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from suresight_core.alexa.endpoints import validated_alexa_endpoint
+from suresight_core.domain.errors import SureSightError
+from suresight_core.telemetry import client_span
 
 REMINDER_TEXT = "It's time for your SureSight check-in."
 
 
-class AlexaApiError(RuntimeError):
+class AlexaApiError(SureSightError):
     """An Alexa API call failed or returned an invalid response."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("ALEXA_API_ERROR", message)
 
 
 HttpRequest = Callable[[str, str, str, bytes | None], tuple[int, bytes]]
@@ -131,7 +136,7 @@ def _http_request(method: str, url: str, token: str, body: bytes | None) -> tupl
         headers["Content-Type"] = "application/json"
     request = Request(url, data=body, headers=headers, method=method)
     try:
-        with urlopen(request, timeout=2.0) as response:
+        with client_span("alexa.reminders.request"), urlopen(request, timeout=2.0) as response:
             return response.status, response.read(65536)
     except HTTPError as error:
         return error.code, error.read(4096)
