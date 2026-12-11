@@ -279,6 +279,8 @@ def _finalize_previous_solar_day(
     ).fetchall()
     daytime: list[int] = []
     overnight: list[int] = []
+    overnight_drain = 0
+    previous_overnight_battery: int | None = None
     daytime_below_freezing = False
     for battery_pct, is_daytime, outdoor_temperature in samples:
         if not isinstance(battery_pct, int):
@@ -289,10 +291,14 @@ def _finalize_previous_solar_day(
             raise RuntimeError("Postgres returned invalid hourly solar temperature data")
         if is_daytime:
             daytime.append(battery_pct)
+            previous_overnight_battery = None
             if float(outdoor_temperature) < 0:
                 daytime_below_freezing = True
         else:
             overnight.append(battery_pct)
+            if previous_overnight_battery is not None:
+                overnight_drain += previous_overnight_battery - battery_pct
+            previous_overnight_battery = battery_pct
     if len(daytime) < 2 or len(overnight) < 2:
         return False
     end_battery = connection.execute(
@@ -304,7 +310,6 @@ def _finalize_previous_solar_day(
     if end_battery is None or not isinstance(end_battery[0], int):
         raise RuntimeError("Postgres returned no end-of-day battery sample")
     daytime_gain = daytime[-1] - daytime[0]
-    overnight_drain = overnight[0] - overnight[-1]
     net_pct = daytime_gain - overnight_drain
     connection.execute(
         """INSERT INTO app.device_solar_daily_nets

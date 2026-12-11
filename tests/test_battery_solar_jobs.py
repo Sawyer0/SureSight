@@ -127,6 +127,55 @@ def test_solar_daily_net_uses_directional_daytime_change() -> None:
     assert connection.insert_params[3:6] == (-10, 5, -15)
 
 
+def test_solar_daily_net_sums_separate_overnight_periods() -> None:
+    """OpenSpec alexa-virtual-sensors task 3.4: keep night periods separate."""
+
+    class SolarSamples:
+        def __init__(self) -> None:
+            self.insert_params: tuple[object, ...] | None = None
+
+        def execute(self, query: str, params: object = None) -> SolarSamples:
+            if "ORDER BY sampled_at DESC LIMIT 1" in query:
+                return SolarSampleResult((75,))  # type: ignore[return-value]
+            if "SELECT battery_pct, is_daytime" in query:
+                return SolarSampleResult(
+                    [
+                        (80, False, 5.0),
+                        (77, False, 5.0),
+                        (75, False, 5.0),
+                        (75, True, 5.0),
+                        (81, True, 5.0),
+                        (81, False, 5.0),
+                        (76, False, 5.0),
+                    ]
+                )  # type: ignore[return-value]
+            self.insert_params = cast(tuple[object, ...], params)
+            return self
+
+    class SolarSampleResult:
+        def __init__(self, rows: object) -> None:
+            self.rows = rows
+
+        def fetchall(self) -> list[tuple[object, ...]]:
+            return cast(list[tuple[object, ...]], self.rows)
+
+        def fetchone(self) -> tuple[object, ...] | None:
+            return cast(tuple[object, ...], self.rows)
+
+    connection = SolarSamples()
+    camera = SampleCamera(uuid4(), uuid4(), "ring-id", True, uuid4(), "UTC", 40.0, -70.0)
+    assert (
+        _finalize_previous_solar_day(
+            cast(Connection[tuple[object, ...]], connection),
+            camera,
+            datetime(2026, 12, 2, tzinfo=UTC),
+        )
+        is True
+    )
+    assert connection.insert_params is not None
+    assert connection.insert_params[3:6] == (6, 10, -4)
+
+
 def test_hourly_weather_uses_current_period_daytime_and_celsius(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
