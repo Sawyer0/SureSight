@@ -63,6 +63,8 @@ def create_app(
             or (VisionSettings.load() if settings is None else VisionSettings()),
             ring_settings=ring_settings or (RingSettings.load() if settings is None else None),
             app_origin=configured.app_origin,
+            app_env=configured.app_env,
+            billing_staging_override=configured.billing_staging_override,
             live_view_signing_key=(
                 configured.live_view_signing_key.get_secret_value().encode("utf-8")
                 if configured.live_view_signing_key is not None
@@ -105,7 +107,12 @@ def create_app(
         middleware=[ToolErrorBoundary(), session_middleware],
     )
     mcp_server.tool(name="change")(
-        create_change_tool(configured.app_origin, configured.invitation_keyring)
+        create_change_tool(
+            configured.app_origin,
+            configured.invitation_keyring,
+            app_env=configured.app_env,
+            staging_override=configured.billing_staging_override,
+        )
     )
     mcp_server.tool(name="check_in_act")(create_check_in_tool())
     mcp_server.tool(name="emergency_act")(create_emergency_tool())

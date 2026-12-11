@@ -32,7 +32,13 @@ from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.crypto import TokenKeyring
 
 
-def create_change_tool(app_origin: str, invitation_keyring: TokenKeyring):
+def create_change_tool(
+    app_origin: str,
+    invitation_keyring: TokenKeyring,
+    *,
+    app_env: str = "production",
+    staging_override: bool = False,
+):
     """Bind deployment configuration to the registered public tool."""
 
     async def change(
@@ -46,6 +52,8 @@ def create_change_tool(app_origin: str, invitation_keyring: TokenKeyring):
             context,
             app_origin=app_origin,
             invitation_keyring=invitation_keyring,
+            app_env=app_env,
+            staging_override=staging_override,
         )
 
     return change
@@ -58,6 +66,8 @@ async def _propose_change(
     *,
     app_origin: str,
     invitation_keyring: TokenKeyring,
+    app_env: str,
+    staging_override: bool,
 ) -> object:
     """Validate, persist, and route a batch through its explicit approval policy."""
     claims_value = await context.get_state("suresight_session_claims")
@@ -116,6 +126,8 @@ async def _propose_change(
         now,
         app_origin,
         invitation_keyring,
+        app_env,
+        staging_override,
     )
 
 
@@ -131,6 +143,8 @@ def _persist_change(
     now: datetime,
     app_origin: str,
     invitation_keyring: TokenKeyring,
+    app_env: str,
+    staging_override: bool,
 ) -> object:
     """Perform the complete lock and persistence flow off the async event loop."""
     with database_pool.connection() as connection:
@@ -144,6 +158,8 @@ def _persist_change(
                     batch_hash,
                     now,
                     invitation_keyring,
+                    app_env,
+                    staging_override,
                 )
             prior = find_pending_confirmation(connection, claims, batch_hash, now)
             if prior is not None:
@@ -183,6 +199,8 @@ def _resume_confirmation(
     batch_hash: str,
     now: datetime,
     invitation_keyring: TokenKeyring,
+    app_env: str,
+    staging_override: bool,
 ) -> object:
     """Route a signed resume only to its exact persisted confirmation."""
     row = connection.execute(
@@ -216,6 +234,8 @@ def _resume_confirmation(
             changes,
             now,
             invitation_keyring=invitation_keyring,
+            app_env=app_env,
+            staging_override=staging_override,
         )
     except SureSightError as error:
         return error_result(error)

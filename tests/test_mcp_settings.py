@@ -34,3 +34,11 @@ def test_invitation_keyring_rejects_invalid_base64_without_exposing_value() -> N
     with pytest.raises(ValueError, match="not valid base64") as error:
         _ = settings.invitation_keyring
     assert "not-base64-secret" not in str(error.value)
+
+
+def test_billing_staging_override_requires_explicit_non_production_environment() -> None:
+    with pytest.raises(ValueError, match="APP_ENV must be configured"):
+        _settings(billing_staging_override=True)
+    with pytest.raises(ValueError, match="forbidden in production"):
+        _settings(app_env="production", billing_staging_override=True)
+    assert _settings(app_env="staging", billing_staging_override=True).billing_staging_override

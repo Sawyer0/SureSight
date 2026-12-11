@@ -129,6 +129,8 @@ def _send_emergency_rank(
             metrics.delivery,
             now,
             text_enabled=text_delivery_enabled(settings),
+            app_env=settings.app_env,
+            staging_override=settings.billing_staging_override,
         )
 
 

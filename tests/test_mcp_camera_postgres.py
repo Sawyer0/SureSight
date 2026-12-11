@@ -278,7 +278,19 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     assert isinstance(recorded, dict) and recorded["status"] == "DELIVERED"
     assert len(s3.objects) == 2
     assert all(item["ContentType"] == "image/jpeg" for item in s3.objects)
+    with connect(database_url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE app.devices SET encryption_mode = 'e2ee' WHERE home_id = %s", (home_id,)
+        )
+    encrypted_check = await camera_check(device=camera_ref, context=context)
+    encrypted_media = await media_get(kind="snapshot", device=camera_ref, context=context)
+    assert isinstance(encrypted_check, dict) and encrypted_check["status"] == "E2EE_METADATA_ONLY"
+    assert isinstance(encrypted_media, dict) and encrypted_media["status"] == "E2EE_METADATA_ONLY"
+    assert len(s3.objects) == 2
     with connect(database_url) as connection:
+        connection.execute(
+            "UPDATE app.devices SET encryption_mode = 'none' WHERE home_id = %s", (home_id,)
+        )
         connection.execute(
             "UPDATE app.homes SET media_photos_enabled = FALSE WHERE id = %s", (home_id,)
         )

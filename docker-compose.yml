@@ -121,6 +121,8 @@ services:
       dockerfile: Dockerfile
     command: ["uv", "run", "python", "-m", "services.worker"]
     restart: unless-stopped
+    deploy:
+      replicas: 2
     environment:
       SURESIGHT_OTLP_ENDPOINT: ${SURESIGHT_OTLP_ENDPOINT:-}
       SURESIGHT_OTLP_HEADERS: ${SURESIGHT_OTLP_HEADERS:-}

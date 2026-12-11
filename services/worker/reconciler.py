@@ -16,6 +16,7 @@ from services.worker.camera_sweep_maintenance import (
 from services.worker.checkin_schedules import reconcile_daily_check_ins
 from services.worker.emergency_jobs import sweep_exhausted_emergencies
 from services.worker.settings import Settings
+from services.worker.slo_evaluation_jobs import reconcile_slo_evaluations
 from services.worker.worker_metrics import WorkerMetrics
 from services.worker.worker_time import require_utc
 
@@ -37,6 +38,7 @@ def run_reconciler_once(
     require_utc(now)
     with connect_worker_database(settings.database_url) as connection:
         schedules = reconcile_daily_check_ins(connection, now)
+        slo_evaluations = reconcile_slo_evaluations(connection, now)
         camera_schedules = reconcile_camera_schedules(connection, now)
         expired_sweeps = enqueue_sweep_deadlines(connection, now)
         reaped_camera_children = reconcile_dead_camera_children(connection, now)
@@ -44,7 +46,14 @@ def run_reconciler_once(
         exhausted = sweep_exhausted_emergencies(connection, now)
         pruned = prune_worker_jobs(connection, now)
         metrics.oldest_queued = _queued_age_metrics(connection, now)
-    if recovered or pruned or camera_schedules or expired_sweeps or reaped_camera_children:
+    if (
+        recovered
+        or pruned
+        or camera_schedules
+        or expired_sweeps
+        or reaped_camera_children
+        or slo_evaluations
+    ):
         logger.info(
             "worker_reconciler_sweeps_completed",
             extra={
@@ -55,6 +64,7 @@ def run_reconciler_once(
                 "camera_schedules": camera_schedules,
                 "sweep_deadlines": expired_sweeps,
                 "reaped_camera_children": reaped_camera_children,
+                "slo_evaluations": slo_evaluations,
             },
         )
     return schedules, recovered

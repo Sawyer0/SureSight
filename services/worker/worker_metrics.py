@@ -21,6 +21,10 @@ class WorkerMetrics:
         self._otel_prompt_latency = create_histogram(
             "suresight_worker_prompt_latency_seconds", unit="s"
         )
+        self._otel_slo_evaluations = create_counter("suresight_slo_evaluations_total")
+        self._otel_emergency_first_contact_latency = create_histogram(
+            "suresight_emergency_first_contact_latency_seconds", unit="s"
+        )
 
     def observe_ring_webhook_age(self, age_seconds: float) -> None:
         if age_seconds < 0:
@@ -40,6 +44,22 @@ class WorkerMetrics:
         if len(self.prompt_latencies) > 1000:
             del self.prompt_latencies[:-1000]
         self._otel_prompt_latency.record(latency_seconds, {"service_name": "worker"})
+
+    def observe_slo_outcome(
+        self, sli_name: str, outcome: str, latency_seconds: float | None
+    ) -> None:
+        """Record a daily SLI outcome without home, member, or event identifiers."""
+        if sli_name not in {"check_in_prompt", "emergency_first_contact"}:
+            raise ValueError("SLO metric name is not supported")
+        if outcome not in {"good", "missing"}:
+            raise ValueError("SLO metric outcome is not supported")
+        if latency_seconds is not None and latency_seconds < 0:
+            raise ValueError("SLO latency cannot be negative")
+        self._otel_slo_evaluations.add(1, {"sli_name": sli_name, "outcome": outcome})
+        if sli_name == "emergency_first_contact" and latency_seconds is not None:
+            self._otel_emergency_first_contact_latency.record(
+                latency_seconds, {"sli_name": sli_name}
+            )
 
     def snapshot(self) -> dict[str, object]:
         return {

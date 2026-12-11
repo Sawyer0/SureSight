@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 _JOB_KINDS = (
     "check_in_due",
     "check_in_missed",
+    "slo_evaluation",
     "emergency_wave",
     "ring_link_lapsed",
     "nightly_sweep",
@@ -49,7 +50,14 @@ _JOB_KINDS = (
     "camera_look",
 )
 _SCHEDULED_JOB_KINDS = frozenset(
-    {"check_in_due", "check_in_missed", "nightly_sweep", "storm_check", "watch"}
+    {
+        "check_in_due",
+        "check_in_missed",
+        "slo_evaluation",
+        "nightly_sweep",
+        "storm_check",
+        "watch",
+    }
 )
 
 

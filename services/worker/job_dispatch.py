@@ -14,10 +14,12 @@ from services.worker.checkin_jobs import dispatch_check_in_due, dispatch_missed_
 from services.worker.emergency_jobs import dispatch_emergency_wave
 from services.worker.ring_link_jobs import dispatch_ring_link_lapsed
 from services.worker.settings import Settings
+from services.worker.slo_evaluation_jobs import dispatch_slo_evaluation
 from services.worker.storm_jobs import dispatch_storm_check
 from services.worker.watch_jobs import dispatch_camera_look, dispatch_watch
 from services.worker.worker_metrics import WorkerMetrics
 
+from suresight_core.billing.subscriptions import entitlement_allows_paid_features
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
 from suresight_core.jobs.job_records import WorkerJob
 
@@ -34,6 +36,12 @@ def process_job(
     """Dispatch one claimed job to the camera, check-in, or emergency domain."""
     if job.home_id is None:
         raise ValueError("Home-scoped worker job has no home")
+    if job.kind == "slo_evaluation":
+        return dispatch_slo_evaluation(connection, job, now, metrics)
+    if job.kind in _PAID_WORKER_JOB_KINDS and not _home_allows_paid_features(
+        connection, job.home_id, settings
+    ):
+        return {"status": "skipped_subscription_inactive"}
     if job.kind in {"watch", "camera_look"}:
         return _process_camera_job(
             connection, job, now, settings, providers, metrics, camera_executor
@@ -47,6 +55,26 @@ def process_job(
             connection, job, now, settings.weather_user_agent, providers, settings, metrics
         )
     return _process_checkin_job(connection, job, now, settings, providers, metrics)
+
+
+_PAID_WORKER_JOB_KINDS = frozenset(
+    {"nightly_sweep", "sweep_aggregate", "storm_check", "watch", "camera_look"}
+)
+
+
+def _home_allows_paid_features(
+    connection: Connection[tuple[object, ...]], home_id: UUID, settings: Settings
+) -> bool:
+    row = connection.execute(
+        "SELECT subscription_status FROM app.homes WHERE id = %s", (home_id,)
+    ).fetchone()
+    if row is None or not isinstance(row[0], str):
+        raise RuntimeError("Postgres returned an invalid home subscription status")
+    return entitlement_allows_paid_features(
+        row[0],
+        app_env=settings.app_env,
+        staging_override=settings.billing_staging_override,
+    )
 
 
 def _process_camera_job(

@@ -46,6 +46,8 @@ def issue_live_view_links(
             runtime.notification_providers,
             runtime.delivery_metrics,
             now,
+            app_env=runtime.app_env,
+            staging_override=runtime.billing_staging_override,
         )
     if owner_status not in {"sent", "not_required"}:
         logger.warning("live_view_link_unavailable", extra={"reason": owner_status})
@@ -138,6 +140,9 @@ def notify_live_view_owner(
     providers: Mapping[Channel, NotificationProvider],
     metrics: DeliveryMetrics,
     now: datetime,
+    *,
+    app_env: str = "production",
+    staging_override: bool = False,
 ) -> str:
     """Send a generic live-look-in notice to the accepted holder member."""
     if claims.home_id is None or claims.user_id is None:
@@ -171,6 +176,8 @@ def notify_live_view_owner(
         metrics,
         now,
         text_enabled="text" in providers,
+        app_env=app_env,
+        staging_override=staging_override,
     )
     return result.status
 

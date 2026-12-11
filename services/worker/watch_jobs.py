@@ -33,6 +33,7 @@ from suresight_core.channels.delivery_types import (
 )
 from suresight_core.jobs.ids import derive_ulid
 from suresight_core.jobs.job_records import WorkerJob
+from suresight_core.vision.encryption_modes import metadata_only_media_status
 
 
 def dispatch_watch(
@@ -91,8 +92,11 @@ def dispatch_watch(
             raise RuntimeError("Postgres returned invalid watch device or creator")
         if type(one_time) is not bool:
             raise RuntimeError("Postgres returned an invalid one-time watch flag")
-        if encryption_mode == "take":
-            return {"status": "skipped_take_metadata_only"}
+        if not isinstance(encryption_mode, str):
+            raise RuntimeError("Postgres returned an invalid camera encryption mode")
+        metadata_status = metadata_only_media_status(encryption_mode)
+        if metadata_status is not None:
+            return {"status": f"skipped_{metadata_status.lower()}"}
         if not isinstance(power_source, str) or power_source not in {"battery", "wired", "unknown"}:
             raise RuntimeError("Postgres returned an invalid camera power source")
         crop_box = parse_bbox(rawbbox)
@@ -224,8 +228,11 @@ def dispatch_camera_look(
     ) = device
     if not enabled:
         return {"status": "skipped_disabled"}
-    if encryption_mode == "take":
-        return {"status": "skipped_take_metadata_only"}
+    if not isinstance(encryption_mode, str):
+        raise RuntimeError("Postgres returned an invalid camera encryption mode")
+    metadata_status = metadata_only_media_status(encryption_mode)
+    if metadata_status is not None:
+        return {"status": f"skipped_{metadata_status.lower()}"}
     if is_online is False:
         grace_active = isinstance(last_seen_at, datetime) and last_seen_at > now - timedelta(
             minutes=15

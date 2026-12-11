@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Literal
 from uuid import uuid4
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +16,12 @@ class Settings(BaseSettings):
 
     database_url: str = Field()
     app_alembic_head: str = Field()
+    app_env: Literal["local", "development", "test", "staging", "production"] = Field(
+        default="development", validation_alias="APP_ENV"
+    )
+    billing_staging_override: bool = Field(
+        default=False, validation_alias="SURESIGHT_BILLING_STAGING_OVERRIDE"
+    )
     health_host: str = "0.0.0.0"
     health_port: int = 8080
     otlp_endpoint: str | None = Field(
@@ -49,6 +56,16 @@ class Settings(BaseSettings):
             "SURESIGHT_WORKER_AGENT_INTERNAL_TOKEN",
         )
     )
+
+    @model_validator(mode="after")
+    def validate_billing_staging_override(self) -> Settings:
+        """Require an explicit non-production environment for staging billing bypass."""
+        if self.billing_staging_override:
+            if "app_env" not in self.model_fields_set:
+                raise ValueError("APP_ENV must be configured when the billing override is enabled")
+            if self.app_env == "production":
+                raise ValueError("SURESIGHT_BILLING_STAGING_OVERRIDE is forbidden in production")
+        return self
 
     @classmethod
     def load(cls) -> Settings:

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
+from suresight_core.billing.subscriptions import entitlement_allows_paid_features
 from suresight_core.changes.application_errors import AppliedChange, ChangeApplicationError
 from suresight_core.changes.change_audit import audit_change_rows
 from suresight_core.changes.change_dispatch import apply_change
@@ -36,6 +37,8 @@ def apply_confirmed_changes(
     *,
     invitation_keyring: TokenKeyring | None = None,
     request_id: str | None = None,
+    app_env: str = "production",
+    staging_override: bool = False,
 ) -> tuple[AppliedChange, ...]:
     """Apply an approved confirmation once, with its audit rows in one transaction."""
     require_utc(now)
@@ -46,6 +49,9 @@ def apply_confirmed_changes(
         existing = _existing_applied_batch(connection, confirmation, pending_status, now)
         if existing is not None:
             return existing
+        _require_paid_entitlement_for_enabled_features(
+            connection, confirmation, app_env=app_env, staging_override=staging_override
+        )
         applied = _apply_batch_targets(
             connection,
             confirmation,
@@ -89,6 +95,81 @@ def _lock_and_validate_approved_batch(
     ):
         raise ChangeApplicationError("CONFLICT", "The confirmation batch does not match its hash")
     return pending_status
+
+
+def _require_paid_entitlement_for_enabled_features(
+    connection: Connection[tuple[object, ...]],
+    confirmation: PendingConfirmation,
+    *,
+    app_env: str,
+    staging_override: bool,
+) -> None:
+    """Prevent enabling paid camera automation after a home loses its entitlement."""
+    needs_entitlement = False
+    for change in confirmation.changes:
+        kind = change_type(change)
+        params = change_params(change)
+        if kind == "set_watch":
+            needs_entitlement = True
+            break
+        if kind == "undo" and _undo_reenables_paid_automation(
+            connection, confirmation.home_id, string_param(params, "change_id")
+        ):
+            needs_entitlement = True
+            break
+        if (
+            kind in {"set_camera_checks", "set_nightly_sweep", "set_storm_check"}
+            and params.get("enabled") is True
+        ):
+            needs_entitlement = True
+            break
+    if not needs_entitlement:
+        return
+    row = connection.execute(
+        "SELECT subscription_status FROM app.homes WHERE id = %s FOR SHARE",
+        (confirmation.home_id,),
+    ).fetchone()
+    if row is None or not isinstance(row[0], str):
+        raise ChangeApplicationError("NOT_FOUND", "The home subscription state was not found")
+    if not entitlement_allows_paid_features(
+        row[0], app_env=app_env, staging_override=staging_override
+    ):
+        raise ChangeApplicationError(
+            "SUBSCRIPTION_INACTIVE", "Paid camera features require an active subscription"
+        )
+
+
+def _undo_reenables_paid_automation(
+    connection: Connection[tuple[object, ...]], home_id: UUID, change_ref: str
+) -> bool:
+    """Identify reversals whose before-snapshot turns camera automation back on."""
+    row = connection.execute(
+        "SELECT change_type, detail FROM app.change_log "
+        "WHERE home_id = %s AND short_ref = %s FOR SHARE",
+        (home_id, change_ref),
+    ).fetchone()
+    if row is None or not isinstance(row[0], str):
+        raise ChangeApplicationError("NOT_FOUND", "The change selected for undo was not found")
+    enabled_field = {
+        "set_camera_checks": "checks_enabled",
+        "set_nightly_sweep": "nightly_sweep_enabled",
+        "set_storm_check": "storm_check_enabled",
+    }.get(row[0])
+    if enabled_field is None:
+        return False
+    detail = mapping_value(row[1])
+    targets = detail.get("targets")
+    if not isinstance(targets, list):
+        raise ChangeApplicationError("CONFLICT", "The selected change snapshot is invalid")
+    for target_value in cast(list[object], targets):
+        target = mapping_value(target_value)
+        before_value = target.get("before")
+        if before_value is None:
+            continue
+        before = mapping_value(before_value)
+        if before.get(enabled_field) is True:
+            return True
+    return False
 
 
 def _existing_applied_batch(

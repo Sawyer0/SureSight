@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from typing import Literal
+
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from suresight_core.ring.crypto import TokenKeyring
@@ -20,6 +22,12 @@ class Settings(BaseSettings):
     database_url: str = Field()
     write_database_url: str = Field()
     app_alembic_head: str = Field()
+    app_env: Literal["local", "development", "test", "staging", "production"] = Field(
+        default="development", validation_alias="APP_ENV"
+    )
+    billing_staging_override: bool = Field(
+        default=False, validation_alias="SURESIGHT_BILLING_STAGING_OVERRIDE"
+    )
     app_origin: str = Field()
     session_signing_key: SecretStr
     live_view_signing_key: SecretStr | None = Field(
@@ -60,6 +68,16 @@ class Settings(BaseSettings):
         if len(value.get_secret_value().encode("utf-8")) < 32:
             raise ValueError("SURESIGHT_MCP_SESSION_SIGNING_KEY must contain 32 bytes")
         return value
+
+    @model_validator(mode="after")
+    def validate_billing_staging_override(self) -> Settings:
+        """Require an explicit non-production environment for staging billing bypass."""
+        if self.billing_staging_override:
+            if "app_env" not in self.model_fields_set:
+                raise ValueError("APP_ENV must be configured when the billing override is enabled")
+            if self.app_env == "production":
+                raise ValueError("SURESIGHT_BILLING_STAGING_OVERRIDE is forbidden in production")
+        return self
 
     @property
     def invitation_keyring(self) -> TokenKeyring:

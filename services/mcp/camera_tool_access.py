@@ -16,6 +16,7 @@ from services.mcp.camera_tool_runtime import connection_pool, read_write_pools
 from services.mcp.database import ToolDatabasePools
 
 from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.billing.subscriptions import entitlement_allows_paid_features
 from suresight_core.channels.delivery_metrics import DeliveryMetrics
 from suresight_core.channels.delivery_router import deliver_notification
 from suresight_core.channels.delivery_types import Channel, Notification, NotificationProvider
@@ -48,7 +49,11 @@ async def camera_tool_state(context: Context) -> CameraToolState | ToolResult:
 
 
 def camera_access_error(
-    connection: Connection[tuple[object, ...]], claims: SessionClaims
+    connection: Connection[tuple[object, ...]],
+    claims: SessionClaims,
+    *,
+    app_env: str = "production",
+    staging_override: bool = False,
 ) -> str | None:
     """Check role, pause, and resident look-in consent before any camera call."""
     if claims.role not in {"holder", "person_at_home"} and not (
@@ -56,7 +61,7 @@ def camera_access_error(
     ):
         return "NOT_ALLOWED: this member cannot look in"
     row = connection.execute(
-        """SELECT home.look_in_paused,
+        """SELECT home.look_in_paused, home.subscription_status,
                   EXISTS (
                       SELECT 1 FROM app.home_consents AS consent
                       JOIN app.members AS resident ON resident.id = consent.member_id
@@ -71,7 +76,13 @@ def camera_access_error(
         return "HOME_REQUIRED: the verified home was not found"
     if row[0] is True:
         return "LOOK_IN_PAUSED: the person at home paused camera access"
-    if row[1] is not True:
+    if not isinstance(row[1], str):
+        raise RuntimeError("Postgres returned an invalid home subscription status")
+    if not entitlement_allows_paid_features(
+        row[1], app_env=app_env, staging_override=staging_override
+    ):
+        return "SUBSCRIPTION_INACTIVE: paid camera features require an active subscription"
+    if row[2] is not True:
         return "CONSENT_REQUIRED: the person at home must enable look-in"
     return None
 
@@ -109,6 +120,9 @@ def notify_person_at_home(
     providers: Mapping[Channel, NotificationProvider],
     metrics: DeliveryMetrics,
     now: datetime,
+    *,
+    app_env: str = "production",
+    staging_override: bool = False,
 ) -> str:
     """Deliver a generic camera-use notice without naming the requesting member."""
     if claims.role == "person_at_home":
@@ -139,5 +153,7 @@ def notify_person_at_home(
         metrics,
         now,
         text_enabled="text" in providers,
+        app_env=app_env,
+        staging_override=staging_override,
     )
     return result.status
