@@ -433,7 +433,7 @@ def test_operator_requeue_requires_dead_status_and_audits(
     client = TestClient(app)
     route = f"/admin/jobs/{job_id}/requeue"
     assert client.post(route).status_code == 401
-    auth = {"Authorization": "Bearer synthetic-operator-token"}
+    auth = {"Authorization": f"Bearer {suresight_test_keys.text('worker-runner-admin')}"}
     assert client.post(route, headers=auth).status_code == 409
     with connect(_dsn(), autocommit=True) as connection:
         assert connection.execute(
