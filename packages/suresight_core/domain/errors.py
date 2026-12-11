@@ -38,6 +38,7 @@ ERROR_DISPOSITIONS: Mapping[str, ErrorDisposition] = MappingProxyType(
         "LATER_USED": ErrorDisposition(409, False, "LATER_USED"),
         "NOT_REVERSIBLE": ErrorDisposition(409, False, "NOT_REVERSIBLE"),
         "INVALID_FLOW": ErrorDisposition(400, False, "INVALID_FLOW"),
+        "SUBSCRIPTION_INACTIVE": ErrorDisposition(402, False, "SUBSCRIPTION_INACTIVE"),
         "CONSENT_REQUIRED": ErrorDisposition(403, False, "CONSENT_REQUIRED"),
         "LOOK_IN_PAUSED": ErrorDisposition(403, False, "LOOK_IN_PAUSED"),
         "TIME_RANGE_NOT_AUTHORIZED": ErrorDisposition(403, False, "TIME_RANGE_NOT_AUTHORIZED"),

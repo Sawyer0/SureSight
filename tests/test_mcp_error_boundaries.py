@@ -6,6 +6,7 @@ from fastmcp.tools.base import ToolResult
 from mcp.types import CallToolRequestParams, TextContent
 from services.mcp.error_boundaries import ToolErrorBoundary
 
+from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import require_ulid
 
@@ -131,6 +132,7 @@ async def test_tool_boundary_preserves_registered_domain_tool_errors() -> None:
         "DECLINED",
         "EXPIRED",
         "SUPERSEDED",
+        "SUBSCRIPTION_INACTIVE",
     ):
 
         async def tool(
@@ -145,3 +147,26 @@ async def test_tool_boundary_preserves_registered_domain_tool_errors() -> None:
         assert result.structured_content is not None
         assert result.structured_content["error_code"] == code
         assert result.structured_content["message"] == "actionable detail"
+
+
+@pytest.mark.asyncio
+async def test_tool_boundary_preserves_subscription_application_error() -> None:
+    """Stage 4 entitlement exceptions remain coded through the MCP boundary."""
+
+    async def failing_tool(
+        context: MiddlewareContext[CallToolRequestParams],
+    ) -> ToolResult:
+        del context
+        raise ChangeApplicationError(
+            "SUBSCRIPTION_INACTIVE", "Paid camera features require an active subscription"
+        )
+
+    result = await ToolErrorBoundary().on_call_tool(_context(), failing_tool)
+
+    assert result.is_error
+    assert result.structured_content is not None
+    assert result.structured_content["error_code"] == "SUBSCRIPTION_INACTIVE"
+    assert result.structured_content["message"] == (
+        "Paid camera features require an active subscription"
+    )
+    assert result.structured_content["retryable"] is False

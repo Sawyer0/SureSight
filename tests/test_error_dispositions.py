@@ -25,6 +25,7 @@ def test_canonical_dispositions_separate_client_and_upstream_failures() -> None:
         "DECLINED": (409, False),
         "EXPIRED": (409, False),
         "SUPERSEDED": (409, False),
+        "SUBSCRIPTION_INACTIVE": (402, False),
         "RATE_LIMITED": (429, True),
         "NOTIFICATION_UNAVAILABLE": (503, True),
         "RING_INVALID_RESPONSE": (502, False),
@@ -35,6 +36,17 @@ def test_canonical_dispositions_separate_client_and_upstream_failures() -> None:
         assert (error.http_status, error.retryable) == expected
         assert error.public_code == code
         assert error.safe_message == "safe detail"
+
+
+def test_subscription_inactive_retains_safe_entitlement_message() -> None:
+    """Stage 4 entitlement errors retain their client-facing code and message."""
+    error = SureSightError(
+        "SUBSCRIPTION_INACTIVE", "Paid camera features require an active subscription"
+    )
+
+    assert disposition_for_code("SUBSCRIPTION_INACTIVE").http_status == 402
+    assert error.public_code == "SUBSCRIPTION_INACTIVE"
+    assert error.safe_message == "Paid camera features require an active subscription"
 
 
 def test_unmapped_code_fails_closed_to_internal_error() -> None:
