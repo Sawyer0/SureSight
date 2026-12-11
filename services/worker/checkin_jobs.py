@@ -133,11 +133,17 @@ def dispatch_check_in_due(
             staging_override=settings.billing_staging_override,
         )
         if result.status == "deferred":
+            retry_payload: dict[str, object] = {
+                "check_in_id": str(check_in_id),
+                "delivery_retry": True,
+            }
+            if later_snooze:
+                retry_payload["check_in_later_snooze"] = True
             enqueue_delivery_retry(
                 connection,
                 kind="check_in_due",
                 home_id=home_id,
-                payload={"check_in_id": str(check_in_id), "delivery_retry": True},
+                payload=retry_payload,
                 request_id=job.request_id,
                 retry_at=result.retry_at,
                 idempotency_key_prefix=f"check-in-delivery-retry:{check_in_id}",
@@ -241,19 +247,19 @@ def _prepare_check_in_delivery(
     now: datetime,
 ) -> tuple[datetime | None, str | None]:
     with connection.transaction():
-        if delivery_retry:
+        if later_snooze:
             row = connection.execute(
                 """SELECT scheduled_for FROM app.check_ins
-                   WHERE id = %s AND home_id = %s AND status = 'prompted'""",
+                   WHERE id = %s AND home_id = %s AND status = 'later_used' FOR UPDATE""",
                 (check_in_id, home_id),
             ).fetchone()
             if row is None:
                 return None, "skipped_answered_or_canceled"
             scheduled_for = row[0]
-        elif later_snooze:
+        elif delivery_retry:
             row = connection.execute(
                 """SELECT scheduled_for FROM app.check_ins
-                   WHERE id = %s AND home_id = %s AND status = 'later_used' FOR UPDATE""",
+                   WHERE id = %s AND home_id = %s AND status = 'prompted'""",
                 (check_in_id, home_id),
             ).fetchone()
             if row is None:

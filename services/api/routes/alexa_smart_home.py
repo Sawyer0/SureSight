@@ -93,19 +93,23 @@ def dispatch_smart_home_directive(
 ) -> dict[str, object]:
     """Route one authenticated directive to AcceptGrant, Discover, or ReportState."""
     configured_client = client or _client_from_settings(settings)
-    body = _object(directive.get("directive"), "directive")
-    header = _object(body.get("header"), "directive.header")
-    namespace = _required_text(header.get("namespace"), "directive.header.namespace")
-    name = _required_text(header.get("name"), "directive.header.name")
-    request_id = _optional_text(header.get("messageId")) or str(uuid4())
-    _verify_skill_id(settings, directive)
-    if namespace == "Alexa.Authorization" and name == "AcceptGrant":
-        return _process_accept_grant(settings, body, request_id, configured_client)
-    if namespace == "Alexa.Discovery" and name == "Discover":
-        return _process_discovery(settings, body, request_id, configured_client)
-    if namespace == "Alexa" and name == "ReportState":
-        return _process_report_state(settings, body, request_id, configured_client)
-    return _error_response(request_id, "INVALID_DIRECTIVE", "The directive is not supported")
+    request_id = str(uuid4())
+    try:
+        body = _object(directive.get("directive"), "directive")
+        header = _object(body.get("header"), "directive.header")
+        namespace = _required_text(header.get("namespace"), "directive.header.namespace")
+        name = _required_text(header.get("name"), "directive.header.name")
+        request_id = _optional_text(header.get("messageId")) or request_id
+        _verify_skill_id(settings, directive)
+        if namespace == "Alexa.Authorization" and name == "AcceptGrant":
+            return _process_accept_grant(settings, body, request_id, configured_client)
+        if namespace == "Alexa.Discovery" and name == "Discover":
+            return _process_discovery(settings, body, request_id, configured_client)
+        if namespace == "Alexa" and name == "ReportState":
+            return _process_report_state(settings, body, request_id, configured_client)
+        return _error_response(request_id, "INVALID_DIRECTIVE", "The directive is not supported")
+    except ValueError:
+        return _error_response(request_id, "INVALID_DIRECTIVE", "The directive is invalid")
 
 
 def _process_accept_grant(
@@ -127,7 +131,7 @@ def _process_accept_grant(
         tokens = client.exchange_authorization_code(code)
         lwa_user_id = client.user_profile(grantee_token)
         now = datetime.now(UTC)
-        with connect(settings.database_url) as connection:
+        with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
             home_id = link_home_for_lwa_user(connection, lwa_user_id)
             if home_id is None:
                 return _error_response(
@@ -175,7 +179,14 @@ def _process_discovery(
     request_id: str,
     client: AlexaSmartHomeClient,
 ) -> dict[str, object]:
-    token = _scope_token(directive)
+    try:
+        token = _scope_token(directive)
+    except ValueError:
+        return _error_response(
+            request_id,
+            "INVALID_AUTHORIZATION_CREDENTIAL",
+            "Account linking is required",
+        )
     try:
         lwa_user_id = client.user_profile(token)
     except (AlexaSmartHomeError, ValueError):
@@ -184,7 +195,7 @@ def _process_discovery(
             "INVALID_AUTHORIZATION_CREDENTIAL",
             "Account linking is required",
         )
-    with connect(settings.database_url) as connection:
+    with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
         home_id = link_home_for_lwa_user(connection, lwa_user_id)
         if home_id is None or not _active_link_exists(connection, home_id, lwa_user_id):
             return _discovery_response(request_id, [])
@@ -204,7 +215,14 @@ def _process_report_state(
 ) -> dict[str, object]:
     endpoint = _object(directive.get("endpoint"), "directive.endpoint")
     endpoint_id = _required_text(endpoint.get("endpointId"), "directive.endpoint.endpointId")
-    token = _scope_token(directive)
+    try:
+        token = _scope_token(directive)
+    except ValueError:
+        return _error_response(
+            request_id,
+            "INVALID_AUTHORIZATION_CREDENTIAL",
+            "Account linking is required",
+        )
     try:
         lwa_user_id = client.user_profile(token)
     except (AlexaSmartHomeError, ValueError):
@@ -213,7 +231,7 @@ def _process_report_state(
             "INVALID_AUTHORIZATION_CREDENTIAL",
             "Account linking is required",
         )
-    with connect(settings.database_url) as connection:
+    with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
         home_id = link_home_for_lwa_user(connection, lwa_user_id)
         if (
             home_id is None
@@ -273,7 +291,10 @@ def _verify_skill_id(settings: Settings, envelope: Mapping[str, object]) -> None
         return
     application_fields = cast(Mapping[str, object], application)
     application_id = application_fields.get("applicationId")
-    if application_id is not None and application_id != settings.alexa_smart_home_skill_id:
+    if application_id is not None and (
+        not isinstance(application_id, str)
+        or not hmac.compare_digest(application_id, settings.alexa_smart_home_skill_id)
+    ):
         raise HTTPException(status_code=401, detail="Invalid Alexa skill identity")
 
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 from collections.abc import Mapping
 from contextlib import nullcontext
 from datetime import UTC, datetime
@@ -133,7 +135,7 @@ def test_accept_grant_exchanges_tokens_and_stores_encrypted_link(
         property(lambda _settings: TokenKeyring(current_version=1, keys={1: b"n" * 32})),
     )
 
-    def fake_connect(*_args: object) -> object:
+    def fake_connect(*_args: object, **_kwargs: object) -> object:
         return nullcontext(object())
 
     def fake_link_home(_connection: object, _user: str) -> UUID:
@@ -173,8 +175,10 @@ def test_discovery_caps_endpoints_and_uses_contact_sensor_health(
 ) -> None:
     home_id = uuid4()
     sensors = tuple(_sensor(home_id, index) for index in range(301))
+    connect_options: list[dict[str, object]] = []
 
-    def fake_connect(*_args: object) -> object:
+    def fake_connect(*_args: object, **kwargs: object) -> object:
+        connect_options.append(kwargs)
         return nullcontext(object())
 
     def fake_link_home(_connection: object, _user: str) -> UUID:
@@ -219,6 +223,89 @@ def test_discovery_caps_endpoints_and_uses_contact_sensor_health(
         {"name": "connectivity"}
     ]
     assert "batteryLevel" not in str(first)
+    assert connect_options == [{"autocommit": True, "prepare_threshold": None}]
+
+
+def test_discovery_without_scope_token_returns_alexa_error_response() -> None:
+    body = _directive("Alexa.Discovery", "Discover", {"scope": {"type": "BearerToken"}})
+
+    response = route_module.dispatch_smart_home_directive(_settings(), body, _Client())
+
+    event = _mapping(response["event"])
+    header = _mapping(event["header"])
+    payload = _mapping(event["payload"])
+    assert header["name"] == "ErrorResponse"
+    assert payload["type"] == "INVALID_AUTHORIZATION_CREDENTIAL"
+
+
+def test_malformed_directive_returns_alexa_error_response() -> None:
+    response = route_module.dispatch_smart_home_directive(_settings(), {"directive": []}, _Client())
+
+    event = _mapping(response["event"])
+    header = _mapping(event["header"])
+    payload = _mapping(event["payload"])
+    assert header["name"] == "ErrorResponse"
+    assert payload["type"] == "INVALID_DIRECTIVE"
+
+
+def test_skill_identity_comparison_uses_constant_time_function(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def compare_digest(actual: str, expected: str) -> bool:
+        calls.append((actual, expected))
+        return actual == expected
+
+    monkeypatch.setattr(route_module.hmac, "compare_digest", compare_digest)
+    route_module._verify_skill_id(  # pyright: ignore[reportPrivateUsage]
+        _settings(),
+        {"context": {"System": {"application": {"applicationId": "skill-id"}}}},
+    )
+
+    assert calls == [("skill-id", "skill-id")]
+
+
+def test_malformed_json_body_returns_http_400() -> None:
+    settings = _settings()
+    app = FastAPI()
+    route_module.register_alexa_smart_home_routes(app, settings, _Client())
+    route = next(
+        item
+        for item in app.routes
+        if isinstance(item, APIRoute) and item.path == "/alexa/smart-home"
+    )
+    raw_body = b"{invalid"
+    bridge_secret = settings.alexa_smart_home_bridge_secret
+    assert bridge_secret is not None
+    signature = hmac.new(
+        bridge_secret.get_secret_value().encode("utf-8"),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": raw_body, "more_body": False}
+
+    scope = cast(
+        Scope,
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/alexa/smart-home",
+            "headers": [(b"x-suresight-bridge-signature", signature.encode("ascii"))],
+            "query_string": b"",
+            "server": ("test", 443),
+            "scheme": "https",
+            "http_version": "1.1",
+            "client": ("127.0.0.1", 1234),
+        },
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(route.endpoint(Request(scope, receive)))
+
+    assert error.value.status_code == 400
 
 
 def test_discovery_returns_empty_when_virtual_sensor_consent_is_missing(
@@ -226,7 +313,7 @@ def test_discovery_returns_empty_when_virtual_sensor_consent_is_missing(
 ) -> None:
     home_id = uuid4()
 
-    def fake_connect(*_args: object) -> object:
+    def fake_connect(*_args: object, **_kwargs: object) -> object:
         return nullcontext(object())
 
     def fake_link_home(_connection: object, _user: str) -> UUID:
@@ -273,7 +360,7 @@ def test_report_state_returns_detection_and_endpoint_health_ok(
         original.last_reported_at,
     )
 
-    def fake_connect(*_args: object) -> object:
+    def fake_connect(*_args: object, **_kwargs: object) -> object:
         return nullcontext(object())
 
     def fake_link_home(_connection: object, _user: str) -> UUID:
