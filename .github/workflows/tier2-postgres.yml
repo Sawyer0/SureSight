@@ -93,9 +93,6 @@ jobs:
           SURESIGHT_TEST_PGBOUNCER_RW_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
           SURESIGHT_TEST_PGBOUNCER_LANGGRAPH_DATABASE_URL: postgresql://langgraph_rw@127.0.0.1:6432/test_gw0
         run: uv run python -m scripts.check_pgbouncer
-      - name: Stop PgBouncer transaction-mode service
-        if: always()
-        run: docker ps --all --quiet --filter name=^/suresight-pgbouncer-ci$ | xargs --no-run-if-empty docker rm --force
       - name: Exercise Tier 2 runtime and integration scenarios
         env:
           SURESIGHT_TEST_SUPERUSER_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
@@ -140,3 +137,6 @@ jobs:
             done
             test "$ready" -eq 1
           done
+      - name: Stop PgBouncer transaction-mode service
+        if: always()
+        run: docker ps --all --quiet --filter name=^/suresight-pgbouncer-ci$ | xargs --no-run-if-empty docker rm --force
