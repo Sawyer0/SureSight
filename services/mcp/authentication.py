@@ -69,8 +69,6 @@ class SessionAuthMiddleware(Middleware):
         """Require an authenticated current member before listing available tools."""
         claims = self._authenticate_header()
         await asyncio.to_thread(self._verify_current_membership, claims)
-        if context.fastmcp_context is not None:
-            await context.fastmcp_context.set_state("suresight_session_claims", claims)
         return list_profile_tools(claims.role, claims.can_look_in)
 
     async def on_call_tool(
@@ -87,7 +85,10 @@ class SessionAuthMiddleware(Middleware):
             await asyncio.to_thread(self._verify_current_membership, claims)
             await asyncio.to_thread(self._register_session_thread, claims)
             if context.fastmcp_context is not None:
-                await context.fastmcp_context.set_state("suresight_session_claims", claims)
+                # Keep identity in the same request-local scope as the database pools.
+                await context.fastmcp_context.set_state(
+                    "suresight_session_claims", claims, serializable=False
+                )
                 await context.fastmcp_context.set_state(
                     "suresight_database_pool",
                     self._database_pools.for_tool(context.message.name),

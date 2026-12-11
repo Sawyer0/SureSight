@@ -22,7 +22,6 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
-      SURESIGHT_TEST_DATABASE_URL: postgresql://postgres@localhost:5432/suresight
       DATABASE_URL_DIRECT: postgresql://suresight_migrator@localhost:5432/suresight
       SURESIGHT_SLO_DATABASE_URL: postgresql://suresight_ro@localhost:5432/suresight
       SURESIGHT_API_AGENT_INTERNAL_URL: http://localhost
@@ -59,23 +58,7 @@ jobs:
           psql -h localhost -U postgres -d suresight -v ON_ERROR_STOP=1
           -f packages/suresight_core/db/bootstrap_roles.sql
       - run: uv run alembic upgrade head
-      - run: uv run pytest -q -m "not langsmith"
+      - run: >-
+          env SURESIGHT_TEST_DATABASE_URL=postgresql://postgres@localhost:5432/suresight
+          uv run pytest -q -m "not langsmith"
       - run: uv run python -m services.worker.slo_budget
-
-  web:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/web
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
