@@ -160,12 +160,17 @@ def test_metric_attributes_drop_unbounded_identifier_labels() -> None:
         {
             "service_name": "worker",
             "loop_name": "job_loop",
+            "tool_name": "message_send",
             "home_id": "high-cardinality-home-id",
             "request_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
         }
     )
 
-    assert selected == {"service_name": "worker", "loop_name": "job_loop"}
+    assert selected == {
+        "service_name": "worker",
+        "loop_name": "job_loop",
+        "tool_name": "message_send",
+    }
 
 
 def test_json_log_formatter_redacts_secrets_and_contact_fields() -> None:

@@ -118,7 +118,8 @@ def _evaluate_check_in_prompts(
                  AND delivery.sent_at >= check_in.scheduled_for AND delivery.sent_at <= %s
            ) AS first_prompt ON TRUE
            WHERE check_in.home_id = %s AND home.checkins_enabled = TRUE
-             AND check_in.kind = 'daily' AND check_in.status <> 'canceled'
+             AND check_in.kind = 'daily'
+             AND check_in.status NOT IN ('confirmed', 'canceled', 'away', 'later_used')
              AND check_in.scheduled_for >= %s AND check_in.scheduled_for < %s
            ORDER BY check_in.id""",
         (now, home_id, window_start, window_end),

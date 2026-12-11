@@ -36,7 +36,12 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
     dsn = DatabaseSettings.load().database_url
     evaluation_date = date(2026, 12, 8)
     start = datetime(2026, 12, 8, tzinfo=UTC)
-    first_prompt_id, missing_prompt_id, late_prompt_id = uuid4(), uuid4(), uuid4()
+    first_prompt_id, missing_prompt_id, late_prompt_id, away_check_in_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
     first_emergency_id, missing_emergency_id = uuid4(), uuid4()
     now = datetime(2026, 12, 9, 0, 5, tzinfo=UTC)
 
@@ -47,7 +52,8 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
                    (id, home_id, short_ref, kind, scheduled_for, status, prompted_at)
                VALUES (%s, %s, %s, 'daily', %s, 'prompted', %s),
                       (%s, %s, %s, 'daily', %s, 'prompted', %s),
-                      (%s, %s, %s, 'daily', %s, 'prompted', %s)""",
+                      (%s, %s, %s, 'daily', %s, 'prompted', %s),
+                      (%s, %s, %s, 'daily', %s, 'away', NULL)""",
             (
                 first_prompt_id,
                 home_id,
@@ -64,6 +70,10 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
                 f"prompt-{late_prompt_id}",
                 start + timedelta(hours=10, minutes=1),
                 start + timedelta(hours=10, minutes=1, seconds=301),
+                away_check_in_id,
+                home_id,
+                f"prompt-{away_check_in_id}",
+                start + timedelta(hours=10, minutes=2),
             ),
         )
         member_row = connection.execute(
@@ -174,6 +184,7 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
         missing_prompt_id: ("check_in_prompt", "missing", None),
         late_prompt_id: ("check_in_prompt", "missing", 301.0),
     }
+    assert away_check_in_id not in {row[0] for row in rows}
     assert sorted(
         (row[1], row[2], row[3]) for row in rows if row[1] == "emergency_first_contact"
     ) == [

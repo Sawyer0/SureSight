@@ -7,6 +7,8 @@ from typing import Literal
 from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from suresight_core.billing.settings import validate_billing_staging_override
+
 
 class Settings(BaseSettings):
     """Required database and health-listener settings for the API service."""
@@ -106,11 +108,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_billing_staging_override(self) -> Settings:
         """Require an explicit non-production environment for staging billing bypass."""
-        if self.billing_staging_override:
-            if "app_env" not in self.model_fields_set:
-                raise ValueError("APP_ENV must be configured when the billing override is enabled")
-            if self.app_env == "production":
-                raise ValueError("SURESIGHT_BILLING_STAGING_OVERRIDE is forbidden in production")
+        validate_billing_staging_override(
+            app_env=self.app_env,
+            enabled=self.billing_staging_override,
+            app_env_is_set="app_env" in self.model_fields_set,
+        )
         return self
 
     @classmethod
