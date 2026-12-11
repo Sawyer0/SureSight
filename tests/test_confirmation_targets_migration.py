@@ -40,8 +40,11 @@ _INTERMEDIATE_REVISIONS = {
     "023_live_camera_close_retries",
     "024_worker_job_traceparent",
     "025_slo_evaluations",
+    "026_alexa_smart_home_sensors",
+    "027_package_watch_and_solar",
 }
 _TARGET_REVISION = "005_confirmation_notice"
+_HEAD_REVISION = "027_package_watch_and_solar"
 
 
 def _alembic_config() -> Config:
@@ -651,7 +654,7 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
         ).fetchone() == (0,)
 
     command.upgrade(config, "head")
-    assert _current_revision(database_url) == "025_slo_evaluations"
+    assert _current_revision(database_url) == _HEAD_REVISION
     with connect(database_url, autocommit=True) as connection:
         assert connection.execute(
             """SELECT pg_get_userbyid(relowner) FROM pg_class
