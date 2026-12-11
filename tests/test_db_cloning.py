@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from sqlalchemy.engine import make_url
 
 from db_cloning import build_database_url, role_creation_sql
@@ -15,6 +17,13 @@ def test_test_admin_role_creation_is_guarded_and_minimally_privileged() -> None:
     assert "pg_roles" in statement
     assert "CREATE ROLE suresight_test_admin LOGIN CREATEDB" in statement
     assert "CREATEROLE" not in statement
+
+
+def test_test_admin_role_is_absent_from_production_bootstrap() -> None:
+    """OpenSpec: the disposable test-only role is not deployed to application databases."""
+    bootstrap_path = Path(__file__).parents[1] / "packages/suresight_core/db/bootstrap_roles.sql"
+
+    assert "suresight_test_admin" not in bootstrap_path.read_text(encoding="utf-8")
 
 
 def test_worker_url_changes_only_the_selected_database() -> None:

@@ -30,6 +30,7 @@ _APP_ROLES = (
     "suresight_rw",
     "suresight_ro",
     "langgraph_rw",
+    "langgraph_ro",
     "suresight_account_purge",
 )
 _ALL_TEST_ROLES = (*_APP_ROLES, "suresight_test_admin")
@@ -138,6 +139,7 @@ def _setup_empty_template(superuser_url: str, admin_url: str) -> None:
             "GRANT USAGE ON SCHEMA app TO suresight_rw, suresight_ro, suresight_account_purge"
         )
         connection.execute("GRANT USAGE, CREATE ON SCHEMA langgraph TO langgraph_rw")
+        connection.execute("GRANT USAGE ON SCHEMA langgraph TO langgraph_ro")
         connection.execute("REVOKE ALL ON SCHEMA app FROM PUBLIC")
         connection.execute("REVOKE ALL ON SCHEMA langgraph FROM PUBLIC")
         connection.execute(
@@ -152,11 +154,16 @@ def _setup_empty_template(superuser_url: str, admin_url: str) -> None:
             """ALTER DEFAULT PRIVILEGES FOR ROLE suresight_migrator IN SCHEMA app
                GRANT SELECT ON TABLES TO suresight_ro"""
         )
+        connection.execute(
+            """ALTER DEFAULT PRIVILEGES FOR ROLE langgraph_rw IN SCHEMA langgraph
+               GRANT SELECT ON TABLES TO langgraph_ro"""
+        )
         connection.execute("ALTER ROLE suresight_migrator SET search_path = app, pg_catalog")
         connection.execute("ALTER ROLE suresight_rw SET search_path = app, pg_catalog")
         connection.execute("ALTER ROLE suresight_ro SET search_path = app, pg_catalog")
         connection.execute("ALTER ROLE suresight_account_purge SET search_path = app, pg_catalog")
         connection.execute("ALTER ROLE langgraph_rw SET search_path = langgraph, pg_catalog")
+        connection.execute("ALTER ROLE langgraph_ro SET search_path = langgraph, pg_catalog")
 
 
 def _run_alembic(template_url: str) -> None:
@@ -309,11 +316,15 @@ def pytest_sessionstart(session: pytest.Session) -> None:
         if not config.pluginmanager.hasplugin("xdist"):
             admin_url = _required_url("SURESIGHT_TEST_ADMIN_DATABASE_URL")
             databases = prepare_worker_databases(admin_url, ["gw0"])
+            database_name = databases["gw0"]
             database_url = build_database_url(
+                _required_url("SURESIGHT_TEST_SUPERUSER_DATABASE_URL"), database_name
+            )
+            readwrite_url = build_database_url(
                 _required_url("SURESIGHT_TEST_RW_DATABASE_URL"), databases["gw0"]
             )
             os.environ["SURESIGHT_TEST_DATABASE_URL"] = database_url
-            os.environ["SURESIGHT_TEST_RW_DATABASE_URL"] = database_url
+            os.environ["SURESIGHT_TEST_RW_DATABASE_URL"] = readwrite_url
             config._suresight_worker_databases = databases  # type: ignore[attr-defined]
 
 
@@ -324,7 +335,9 @@ def pytest_configure(config: pytest.Config) -> None:
     database_url = workerinput.get("suresight_database_url")
     if database_url:
         os.environ["SURESIGHT_TEST_DATABASE_URL"] = str(database_url)
-        os.environ["SURESIGHT_TEST_RW_DATABASE_URL"] = str(database_url)
+        os.environ["SURESIGHT_TEST_RW_DATABASE_URL"] = str(
+            workerinput["suresight_readwrite_database_url"]
+        )
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -335,6 +348,9 @@ def pytest_configure_node(node: Any) -> None:
         database_name = databases[node.gateway.id]
         node.workerinput["suresight_database_name"] = database_name
         node.workerinput["suresight_database_url"] = build_database_url(
+            _required_url("SURESIGHT_TEST_SUPERUSER_DATABASE_URL"), database_name
+        )
+        node.workerinput["suresight_readwrite_database_url"] = build_database_url(
             _required_url("SURESIGHT_TEST_RW_DATABASE_URL"), database_name
         )
 
