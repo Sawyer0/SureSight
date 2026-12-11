@@ -1,0 +1,142 @@
+"""Tagged Ring behavior stubs and local camera frame sources for tests."""
+
+from __future__ import annotations
+
+import asyncio
+import socket
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+
+import httpx
+import respx
+import uvicorn
+from fastapi import FastAPI
+
+
+class RingVerificationTag(StrEnum):
+    """Evidence level attached to each behavior used by the Ring sandbox."""
+
+    DOC_VERIFIED = "doc-verified"
+    KIT_VERIFIED = "kit-verified"
+    ASSUMED = "assumed"
+
+
+@dataclass(frozen=True)
+class RingBehavior:
+    """A behavior declaration with its explicit verification evidence."""
+
+    tag: RingVerificationTag
+    description: str
+
+
+class FixtureFrameSource:
+    """Deterministic implementation of the camera frame source contract."""
+
+    def __init__(
+        self,
+        *,
+        latest: bytes | None = None,
+        event_frames: Mapping[int, bytes] | None = None,
+        recorded: bytes | None = None,
+        live: tuple[bytes, ...] = (),
+    ) -> None:
+        """Create a source containing only caller-provided in-memory frame data."""
+        self._latest = latest
+        self._event_frames = dict(event_frames or {})
+        self._recorded = recorded
+        self._live = live
+
+    async def latest_in_range(
+        self, device_id: str, start: datetime, end: datetime
+    ) -> bytes | None:
+        del device_id, start, end
+        return self._latest
+
+    async def event_history(self, device_id: str, start: datetime) -> tuple[int, ...]:
+        del device_id, start
+        return tuple(self._event_frames)
+
+    async def at_timestamp(self, device_id: str, timestamp_ms: int) -> bytes | None:
+        del device_id
+        return self._event_frames.get(timestamp_ms)
+
+    async def recorded_mp4(self, device_id: str, timestamp_ms: int) -> bytes | None:
+        del device_id, timestamp_ms
+        return self._recorded
+
+    async def live_frames(
+        self, device_id: str, *, protocol: str, timeout_seconds: int
+    ) -> tuple[bytes, ...]:
+        del device_id, protocol, timeout_seconds
+        return self._live
+
+
+@dataclass(frozen=True)
+class RingSandbox:
+    """Resources exposed while a tier-specific Ring sandbox is active."""
+
+    state: RingSandboxState
+    http: httpx.AsyncClient | None = None
+    router: respx.MockRouter | None = None
+    base_url: str | None = None
+
+
+class RingSandboxState:
+    """Track declared Ring behavior and provide resettable sandbox contexts."""
+
+    def __init__(self) -> None:
+        self._behaviors: dict[str, RingBehavior] = {}
+
+    @property
+    def behaviors(self) -> Mapping[str, RingBehavior]:
+        """Return an immutable snapshot of all behavior evidence tags."""
+        return dict(self._behaviors)
+
+    def tag_behavior(
+        self, name: str, tag: RingVerificationTag, description: str
+    ) -> None:
+        """Record an explicit evidence tag for a sandboxed Ring behavior."""
+        if not name.strip():
+            raise ValueError("A Ring behavior name is required")
+        if not description.strip():
+            raise ValueError("A Ring behavior description is required")
+        self._behaviors[name] = RingBehavior(tag, description)
+
+    def reset(self) -> None:
+        """Clear per-run evidence declarations before starting another test."""
+        self._behaviors.clear()
+
+    @asynccontextmanager
+    async def tier1(self) -> AsyncGenerator[RingSandbox, None]:
+        """Provide an isolated respx router and pinned-httpx client for Tier 1."""
+        with respx.mock(assert_all_called=False) as router:
+            async with httpx.AsyncClient() as client:
+                yield RingSandbox(self, http=client, router=router)
+
+    @asynccontextmanager
+    async def tier2(self, app: FastAPI) -> AsyncGenerator[RingSandbox, None]:
+        """Serve a test ASGI app on an ephemeral loopback port for Tier 2."""
+        server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server_socket.bind(("127.0.0.1", 0))
+        server_socket.listen()
+        server_socket.setblocking(False)
+        host, port = server_socket.getsockname()
+        server = uvicorn.Server(
+            uvicorn.Config(app, host=host, port=port, log_level="critical", lifespan="off")
+        )
+        task = asyncio.create_task(server.serve(sockets=[server_socket]))
+        try:
+            while not server.started:
+                if task.done():
+                    await task
+                await asyncio.sleep(0.01)
+            base_url = f"http://{host}:{port}"
+            async with httpx.AsyncClient(base_url=base_url) as client:
+                yield RingSandbox(self, http=client, base_url=base_url)
+        finally:
+            server.should_exit = True
+            await task
