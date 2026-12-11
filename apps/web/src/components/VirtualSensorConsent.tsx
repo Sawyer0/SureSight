@@ -46,7 +46,7 @@ export function VirtualSensorConsent({ homeId }: { homeId: string }) {
     <h2 id="virtual-sensor-consent-title" className="text-xl font-bold">{strings.virtualSensorConsentTitle}</h2>
     <p className="mt-3 text-sm text-slate-700">{strings.virtualSensorConsentDescription}</p>
     {resident === null && failed
-      ? <p className="mt-4 text-sm text-slate-600" role="status">{strings.virtualSensorConsentUnavailable}</p>
+      ? <p className="mt-4 text-sm text-slate-600" role="alert">{strings.virtualSensorConsentError}</p>
       : <>
         <p className="mt-4 rounded-lg bg-accentSoft px-4 py-3 font-semibold" role="status" aria-live="polite">
           {accepted === null ? strings.loading : accepted ? strings.virtualSensorConsentEnabled : strings.virtualSensorConsentDisabled}

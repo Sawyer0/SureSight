@@ -76,6 +76,9 @@ def _camera_virtual_sensor_updates(
                 "VALIDATION", "Disable package watch before removing its crop"
             )
         updates["package_crop_bbox"] = crop_bbox
+        if crop_bbox != before.get("package_crop_bbox"):
+            updates["package_last_crop_digest"] = None
+            updates["package_consecutive_clear"] = 0
     return updates
 
 

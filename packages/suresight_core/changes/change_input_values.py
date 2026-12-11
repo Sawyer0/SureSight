@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from datetime import datetime, time
@@ -125,7 +126,11 @@ def validate_normalized_box(field_name: str, value: object) -> list[float] | Non
         raise ChangeValidationError(f"{field_name} coordinates must be numbers")
     box = [float(cast(int | float, item)) for item in raw]
     left, top, right, bottom = box
-    if any(item < 0.0 or item > 1.0 for item in box) or left >= right or top >= bottom:
+    if (
+        any(not math.isfinite(item) or item < 0.0 or item > 1.0 for item in box)
+        or left >= right
+        or top >= bottom
+    ):
         raise ChangeValidationError(f"{field_name} must be a positive normalized rectangle")
     return box
 

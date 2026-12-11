@@ -15,6 +15,9 @@ from services.api.checkin_access import active_member
 from services.api.settings import Settings
 
 from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.changes.camera_settings_approvers import (
+    active_camera_settings_approver_ids as _distinct_camera_approvers,
+)
 from suresight_core.changes.confirmations import create_pending_confirmation
 from suresight_core.changes.contracts import validate_change_batch
 from suresight_core.checkins.consent import virtual_sensor_consent_active
@@ -151,32 +154,6 @@ def _validate_camera_settings(
         raise HTTPException(
             status_code=409, detail="Disable package watch before clearing its crop"
         )
-
-
-def _distinct_camera_approvers(
-    connection: Connection[tuple[object, ...]], home_id: UUID, requester_id: UUID
-) -> tuple[UUID, ...]:
-    rows = connection.execute(
-        """SELECT id, role FROM app.members
-           WHERE home_id = %s AND invite_status = 'accepted'
-             AND role IN ('holder', 'manager') AND id <> %s
-           ORDER BY CASE role WHEN 'holder' THEN 0 ELSE 1 END, id
-           LIMIT 1 FOR SHARE""",
-        (home_id, requester_id),
-    ).fetchall()
-    if not rows:
-        return ()
-    if (
-        len(rows) != 1
-        or not isinstance(rows[0][0], UUID)
-        or rows[0][1]
-        not in {
-            "holder",
-            "manager",
-        }
-    ):
-        raise RuntimeError("Postgres returned invalid camera settings approver data")
-    return (rows[0][0],)
 
 
 def _api_member_claims(

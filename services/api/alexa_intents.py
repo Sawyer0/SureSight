@@ -11,6 +11,7 @@ from uuid import UUID
 
 from services.api.alexa_persistence import (
     answer_action,
+    anything_counts_enabled_action,
     enqueue_camera_check,
     help_action,
     response,
@@ -49,9 +50,7 @@ async def dispatch_alexa_request(
 ) -> dict[str, object]:
     """Apply one supported Alexa request without announcing home or circle data."""
     if envelope.request_type == "LaunchRequest":
-        return response(
-            "Welcome to SureSight. You can say, I'm okay, or tell SureSight you need help."
-        )
+        return _checkin_prompt("Are you okay? You can say you are okay, you need help, or later.")
     if envelope.request_type in {"SessionEndedRequest", "System.ExceptionEncounteredRequest"}:
         return response("Goodbye.")
     if envelope.request_type != "IntentRequest":
@@ -59,6 +58,19 @@ async def dispatch_alexa_request(
     intent = envelope.intent_name
     if intent is None:
         raise ValueError("Alexa intent name is missing")
+    return await _dispatch_intent(settings, envelope, intent, reminders, progressive)
+
+
+async def _dispatch_intent(
+    settings: Settings,
+    envelope: AlexaEnvelope,
+    intent: str,
+    reminders: AlexaRemindersClient,
+    progressive: AlexaProgressiveClient,
+) -> dict[str, object]:
+    """Route one validated intent to its deterministic action handler."""
+    if intent == "AMAZON.FallbackIntent":
+        return await _dispatch_anything_counts(settings, envelope)
     slots = envelope.intent_slots
     simple_response = _SIMPLE_INTENT_RESPONSES.get(intent)
     if simple_response is not None:
@@ -74,6 +86,29 @@ async def dispatch_alexa_request(
     if intent in {"SetLookInAccessIntent", "SetMediaSharingIntent", "ManageCircleIntent"}:
         return response("For that change, please use the companion app.")
     return response("I can help with check-ins, pause, away mode, and camera questions.")
+
+
+def _checkin_prompt(text: str) -> dict[str, object]:
+    """Keep Alexa listening after presenting the routine-launched check-in."""
+    result = response(text)
+    payload = cast(dict[str, object], result["response"])
+    payload["shouldEndSession"] = False
+    payload["reprompt"] = {"outputSpeech": {"type": "PlainText", "text": text}}
+    return result
+
+
+async def _dispatch_anything_counts(
+    settings: Settings, envelope: AlexaEnvelope
+) -> dict[str, object]:
+    """Apply the saved default for any unrecognized check-in response."""
+    enabled = await _database_action(
+        settings, anything_counts_enabled_action, envelope.alexa_account_id
+    )
+    if enabled is True:
+        return await _answer_intent(settings, envelope, "okay")
+    if enabled is False:
+        return _checkin_prompt("Please say you are okay, you need help, or later.")
+    raise RuntimeError("The Alexa anything-counts preference is not a boolean")
 
 
 async def _dispatch_checkin_intent(

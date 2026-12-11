@@ -95,23 +95,6 @@ def active_person_at_home_ids(
     return tuple(cast(UUID, row[0]) for row in rows)
 
 
-def active_camera_settings_approver_ids(
-    connection: Connection[tuple[object, ...]], home_id: UUID, requester_member_id: UUID
-) -> tuple[UUID, ...]:
-    """Choose one accepted holder/manager distinct from a camera-settings requester."""
-    rows = connection.execute(
-        """SELECT id FROM app.members
-           WHERE home_id = %s AND invite_status = 'accepted'
-             AND role IN ('holder', 'manager') AND id <> %s
-           ORDER BY CASE role WHEN 'holder' THEN 0 ELSE 1 END, id
-           LIMIT 1""",
-        (home_id, requester_member_id),
-    ).fetchall()
-    if not all(isinstance(row[0], UUID) for row in rows):
-        raise RuntimeError("Postgres returned invalid camera settings approver membership")
-    return tuple(cast(UUID, row[0]) for row in rows)
-
-
 def find_pending_confirmation(
     connection: Connection[tuple[object, ...]],
     claims: SessionClaims,

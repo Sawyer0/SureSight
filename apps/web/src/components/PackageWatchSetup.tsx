@@ -104,13 +104,17 @@ export function PackageWatchSetup({ homeId }: { homeId: string }) {
 
   const camera = cameras.find((candidate) => candidate.deviceId === cameraId) ?? null;
   const validCrop = crop;
+  const draftIsEmpty = draft.every((value) => value.trim() === "");
+  const draftIsComplete = draft.every((value) => value.trim() !== "");
+  const draftCrop = cropFromDraft(draft);
+  const draftIsValid = draftIsEmpty ? crop === null : draftIsComplete && draftCrop !== null;
   const changed = camera !== null && (
     packageEnabled !== camera.packageWatchEnabled
     || isSolar !== camera.isSolar
     || !sameCrop(validCrop, camera.packageCropBbox)
   );
   const canSubmit = camera !== null && changed && !saving
-    && (!packageEnabled || validCrop !== null);
+    && draftIsValid && (!packageEnabled || validCrop !== null);
 
   async function openPreview() {
     if (camera === null || !camera.online) return;
@@ -130,7 +134,8 @@ export function PackageWatchSetup({ homeId }: { homeId: string }) {
     const nextDraft = [...draft] as [string, string, string, string];
     nextDraft[index] = value;
     setDraft(nextDraft);
-    setCrop(cropFromDraft(nextDraft));
+    const parsed = cropFromDraft(nextDraft);
+    if (parsed !== null) setCrop(parsed);
   }
 
   async function submit() {
@@ -189,21 +194,21 @@ export function PackageWatchSetup({ homeId }: { homeId: string }) {
             cropSelection={{ bbox: validCrop, onChange: onCropChange }}
             onStateChange={onViewStateChange}
           />}
-          {ticket !== null && <fieldset className="mt-5 grid gap-3 sm:grid-cols-2">
+          <fieldset className="mt-5 grid gap-3 sm:grid-cols-2">
             <legend className="mb-2 font-semibold">{strings.packageCropCoordinates}</legend>
             {([strings.packageCropLeft, strings.packageCropTop, strings.packageCropRight, strings.packageCropBottom] as const).map((label, index) => (
               <label className="block text-sm" key={label}>
                 {label}
                 <input className="mt-1 block w-full rounded-lg border border-slate-300 p-2" type="number"
-                  min={0} max={100} step={1} inputMode="numeric" disabled={viewState !== "live"} value={draft[index]}
+                  min={0} max={100} step={1} inputMode="numeric" value={draft[index]}
                   onChange={(event) => updateCoordinate(index, event.target.value)} />
               </label>
             ))}
             <p className="text-sm text-slate-600 sm:col-span-2">{strings.packageCropHelp}</p>
             {packageEnabled && validCrop === null && <p className="text-sm text-danger sm:col-span-2" role="alert">{strings.packageCropRequired}</p>}
-          </fieldset>}
-          {ticket !== null && <button className="mt-3 text-sm font-semibold underline" type="button"
-            onClick={() => { setCrop(null); setDraft(["", "", "", ""]); }}>{strings.packageClearCrop}</button>}
+          </fieldset>
+          <button className="mt-3 text-sm font-semibold underline" type="button"
+            onClick={() => { setCrop(null); setDraft(["", "", "", ""]); }}>{strings.packageClearCrop}</button>
           <button className="button button-primary mt-5" type="button" disabled={!canSubmit} onClick={() => { void submit(); }}>
             {saving ? strings.loading : strings.packageRequestApproval}
           </button>

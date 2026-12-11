@@ -27,6 +27,7 @@ from suresight_core.alexa.smart_home_store import (
     VirtualSensor,
     decrypt_lwa_token,
     encrypt_lwa_token,
+    list_virtual_sensors,
     load_locked_smart_home_link,
     update_virtual_sensor,
 )
@@ -45,6 +46,24 @@ def test_lwa_token_encryption_binds_link_kind_and_key_version() -> None:
         decrypt_lwa_token(keyring, uuid4(), "access", version, encrypted)
     with pytest.raises(ValueError, match="failed authentication"):
         decrypt_lwa_token(keyring, link_id, "refresh", version, encrypted)
+
+
+def test_virtual_sensor_listing_orders_home_wide_endpoints_first() -> None:
+    class EmptyRows:
+        def fetchall(self) -> list[tuple[object, ...]]:
+            return []
+
+    class QueryCapture:
+        query = ""
+
+        def execute(self, query: str, params: object) -> EmptyRows:
+            del params
+            self.query = query
+            return EmptyRows()
+
+    connection = QueryCapture()
+    assert list_virtual_sensors(cast(Connection[tuple[object, ...]], connection), uuid4()) == ()
+    assert "ORDER BY device_id NULLS FIRST, sensor_kind, endpoint_id" in connection.query
 
 
 def test_lwa_authorization_exchange_and_profile_lookup_are_validated() -> None:

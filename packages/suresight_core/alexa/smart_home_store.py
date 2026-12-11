@@ -303,7 +303,8 @@ def list_virtual_sensors(
     rows = connection.execute(
         """SELECT id, home_id, device_id, sensor_kind, endpoint_id, friendly_name,
                   current_state, last_changed_at, last_reported_at
-           FROM app.alexa_virtual_sensors WHERE home_id = %s ORDER BY endpoint_id""",
+           FROM app.alexa_virtual_sensors WHERE home_id = %s
+           ORDER BY device_id NULLS FIRST, sensor_kind, endpoint_id""",
         (home_id,),
     ).fetchall()
     return tuple(_sensor_from_row(row) for row in rows)

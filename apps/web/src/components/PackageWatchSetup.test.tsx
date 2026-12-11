@@ -78,6 +78,36 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
     expect(screen.getByRole("button", { name: "Request camera setting approval" })).toBeDisabled();
   });
 
+  it("keeps crop controls available without preview and requires an explicit clear", async () => {
+    apiMocks.me.mockResolvedValue(holderIdentity);
+    apiMocks.packageCameras.mockResolvedValue({ cameras: [{
+      deviceId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Front Door", online: true,
+      powerSource: "wired", isSolar: false, packageWatchEnabled: false,
+      packageCropBbox: [0.1, 0.2, 0.8, 0.9],
+    }] });
+    apiMocks.packagePreviewTicket.mockRejectedValue(new Error("preview unavailable"));
+    apiMocks.requestCameraVirtualSensorChange.mockResolvedValue({
+      confirmation_id: "0f73cbd4-8cc4-46f2-85a9-c6a8dfd695ea", status: "pending",
+    });
+    render(<PackageWatchSetup homeId="8c125c02-c78b-4531-b379-f799cafe2d05" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open live preview" }));
+    const left = await screen.findByRole("spinbutton", { name: "Left edge (%)" });
+    expect(left).toHaveValue(10);
+    fireEvent.change(left, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "This camera is solar powered" }));
+    expect(screen.getByRole("button", { name: "Request camera setting approval" })).toBeDisabled();
+    expect(apiMocks.requestCameraVirtualSensorChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear crop rectangle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request camera setting approval" }));
+    await waitFor(() => expect(apiMocks.requestCameraVirtualSensorChange).toHaveBeenCalledWith(
+      "8c125c02-c78b-4531-b379-f799cafe2d05",
+      "4c0e73c9-d714-4cca-8179-d4df8c039338",
+      { package_watch_enabled: false, is_solar: true, package_crop_bbox: null },
+    ));
+  });
+
   it("does not load camera settings for a resident", async () => {
     apiMocks.me.mockResolvedValue({
       ...holderIdentity,

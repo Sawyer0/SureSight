@@ -39,4 +39,11 @@ describe("VirtualSensorConsent", () => {
     await waitFor(() => expect(apiMocks.me).toHaveBeenCalledOnce());
     expect(screen.queryByRole("button", { name: "Allow Alexa sensors" })).not.toBeInTheDocument();
   });
+
+  it("shows a generic load error when session lookup fails", async () => {
+    apiMocks.me.mockRejectedValue(new Error("session unavailable"));
+    render(<VirtualSensorConsent homeId="4c0e73c9-d714-4cca-8179-d4df8c039338" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn’t update/i);
+    expect(screen.queryByText("Only the person at home can manage this consent.")).not.toBeInTheDocument();
+  });
 });

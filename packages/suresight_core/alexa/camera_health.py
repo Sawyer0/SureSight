@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from decimal import Decimal
 from uuid import UUID
 
 from psycopg import Connection
@@ -42,25 +41,16 @@ def refresh_camera_watching(
         reasons.append("battery_low")
     if solar_fault:
         reason_row = connection.execute(
-            """SELECT outdoor_temperature_c FROM app.device_battery_samples
+            """SELECT below_freezing FROM app.device_solar_daily_nets
                WHERE home_id = %s AND device_id = %s
-               ORDER BY sampled_at DESC LIMIT 1""",
+               ORDER BY local_date DESC LIMIT 1""",
             (home_id, device_id),
         ).fetchone()
-        if (
-            reason_row is not None
-            and reason_row[0] is not None
-            and not isinstance(reason_row[0], (int, float, Decimal))
-        ):
-            raise RuntimeError("Postgres returned an invalid solar temperature classification")
-        temperature = (
-            reason_row[0]
-            if reason_row is not None and isinstance(reason_row[0], (int, float, Decimal))
-            else None
-        )
+        if reason_row is not None and type(reason_row[0]) is not bool:
+            raise RuntimeError("Postgres returned an invalid below-freezing solar status")
         reasons.append(
             "too_cold_to_charge"
-            if temperature is not None and temperature < 0
+            if reason_row is not None and reason_row[0] is True
             else "solar_not_keeping_up"
         )
     connection.execute(

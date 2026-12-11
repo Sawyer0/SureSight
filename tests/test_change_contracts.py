@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -13,6 +14,7 @@ from suresight_core.changes.contracts import (
     validate_alexa_voice_change,
     validate_change_batch,
 )
+from suresight_core.changes.device_changes import _camera_virtual_sensor_updates  # pyright: ignore[reportPrivateUsage]
 
 _SAMPLES: dict[str, dict[str, object]] = {
     "invite_person_at_home": {"name": "Alex", "email": "alex@example.com"},
@@ -210,7 +212,13 @@ def test_camera_virtual_sensor_settings_require_one_valid_crop_and_are_singular(
         ],
     )
     assert normalized[0].params["package_crop_bbox"] == [0.0, 0.1, 0.9, 1.0]
-    for invalid_box in ([0.2, 0.1, 0.1, 0.9], [0.0, 0.0, 1.1, 0.8], [0, 0, True, 1]):
+    for invalid_box in (
+        [0.2, 0.1, 0.1, 0.9],
+        [0.0, 0.0, 1.1, 0.8],
+        [0, 0, True, 1],
+        [0.0, 0.0, float("inf"), 1.0],
+        [0.0, 0.0, 1.0, float("nan")],
+    ):
         with pytest.raises(ChangeValidationError):
             validate_change_batch(
                 "holder",
@@ -232,6 +240,27 @@ def test_camera_virtual_sensor_settings_require_one_valid_crop_and_are_singular(
                 {"type": "export_data", "params": {}},
             ],
         )
+
+
+def test_changing_package_crop_clears_diff_and_hysteresis_state() -> None:
+    """OpenSpec task 3.5 restarts classification after a saved crop changes."""
+    updates = _camera_virtual_sensor_updates(
+        None,  # type: ignore[arg-type]
+        uuid4(),
+        {
+            "package_watch_enabled": False,
+            "package_crop_bbox": [0.1, 0.1, 0.9, 0.9],
+            "package_last_crop_digest": "old-digest",
+            "package_consecutive_clear": 2,
+        },
+        {"package_crop_bbox": [0.2, 0.2, 0.8, 0.8]},
+        datetime.now(UTC),
+    )
+    assert updates == {
+        "package_crop_bbox": [0.2, 0.2, 0.8, 0.8],
+        "package_last_crop_digest": None,
+        "package_consecutive_clear": 0,
+    }
 
 
 def test_storm_check_location_selection_validates_census_source_and_state() -> None:

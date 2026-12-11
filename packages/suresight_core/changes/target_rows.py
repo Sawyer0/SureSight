@@ -74,6 +74,8 @@ def update_target_row(
             "package_watch_enabled",
             "package_watch_enabled_at",
             "package_crop_bbox",
+            "package_last_crop_digest",
+            "package_consecutive_clear",
             "is_solar",
         },
     }[table]

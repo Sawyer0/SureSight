@@ -13,7 +13,6 @@ from psycopg import Connection
 from psycopg_pool import ConnectionPool
 from services.mcp.change_application import apply_approved_change_batch
 from services.mcp.change_confirmation_flow import (
-    active_camera_settings_approver_ids,
     active_person_at_home_ids,
     create_confirmation,
     error_result,
@@ -23,6 +22,7 @@ from services.mcp.change_confirmation_flow import (
 from services.mcp.weather_location_proposal import prepare_weather_location
 
 from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.changes.camera_settings_approvers import active_camera_settings_approver_ids
 from suresight_core.changes.confirmation_types import ApprovalMode
 from suresight_core.changes.contracts import (
     ValidatedChange,
