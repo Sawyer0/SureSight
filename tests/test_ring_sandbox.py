@@ -15,6 +15,9 @@ from ring_sandbox import (
     references_ring_behavior,
     ring_behavior_suite,
 )
+from test_alexa_smart_home_client import (
+    test_lwa_token_encryption_binds_link_kind_and_key_version as alexa_token_encryption_test,
+)
 from test_api_live_camera import (
     test_start_rejects_ticket_bound_to_another_signed_in_user as live_camera_auth_test,
 )
@@ -69,6 +72,7 @@ def test_ring_behavior_detection_follows_live_camera_dependencies() -> None:
     assert references_ring_behavior(live_camera_expiry_test)
     assert references_ring_behavior(live_camera_stop_test)
     assert references_ring_behavior(whep_smoke_inventory_test)
+    assert not references_ring_behavior(alexa_token_encryption_test)
 
 
 @pytest.mark.asyncio

@@ -13,6 +13,7 @@ from services.worker.settings import Settings as WorkerSettings
 
 from camera_postgres_support import add_camera, add_watch
 from database_settings import DatabaseSettings
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
@@ -45,10 +46,12 @@ def _worker_settings(suresight_test_keys: SureSightTestKeys, database_url: str) 
     )
 
 
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
 def test_motion_event_enqueues_one_immediate_watch_job_with_source_request_id(
     suresight_test_keys: SureSightTestKeys,
     camera_consented_home: tuple[UUID, UUID, UUID],
 ) -> None:
+    """Assumed: Ring motion webhooks enqueue one idempotent watch job."""
     home_id, *_ = camera_consented_home
     database_url = DatabaseSettings.load().database_url
     now = datetime(2026, 12, 9, 15, tzinfo=UTC)

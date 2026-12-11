@@ -173,6 +173,7 @@ _RING_BEHAVIOR_MODULE_PREFIXES = (
     "suresight_core.ring",
     "suresight_core.vision.whep",
 )
+_RING_SUPPORT_MODULE_PREFIXES = ("suresight_core.ring.crypto",)
 _TESTS_DIRECTORY = Path(__file__).resolve().parent
 
 
@@ -194,6 +195,8 @@ def _function_references_ring_behavior(
         module_name = (
             value.__name__ if isinstance(value, ModuleType) else getattr(value, "__module__", "")
         )
+        if isinstance(module_name, str) and module_name.startswith(_RING_SUPPORT_MODULE_PREFIXES):
+            continue
         if isinstance(module_name, str) and module_name.startswith(_RING_BEHAVIOR_MODULE_PREFIXES):
             return True
         if (

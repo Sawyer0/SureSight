@@ -2,6 +2,7 @@
 
 from services.api.confirmations import AgentResumeError
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.alexa.progressive import AlexaProgressiveResponseError
 from suresight_core.alexa.reminders import AlexaApiError
 from suresight_core.domain.errors import SureSightError, disposition_for_code
@@ -60,6 +61,7 @@ def test_unmapped_code_fails_closed_to_internal_error() -> None:
     assert error.safe_message == "An internal error occurred"
 
 
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
 def test_integration_errors_are_coded_suresight_errors() -> None:
     """Error taxonomy requirement: external integration errors share one base type."""
     errors = (

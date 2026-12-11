@@ -10,13 +10,16 @@ from pydantic import SecretStr
 from services.api import main as api_main
 from services.api.settings import Settings
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.ring.settings import RingSettings
 
 
 @pytest.mark.asyncio
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
 async def test_lifespan_routes_ring_http_client_through_static_egress_proxy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Assumed: Ring API traffic uses its configured static egress proxy."""
     proxy_urls: list[str | None] = []
     original_client = httpx.AsyncClient
 

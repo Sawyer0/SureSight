@@ -22,6 +22,7 @@ from services.worker.package_watch_jobs import (
     _prepare_package_camera,
 )
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.ring.webhook_followups import _package_motion_trigger
 from suresight_core.vision.package_detection import PackageClassification
 
@@ -289,7 +290,9 @@ def test_cannot_confirm_is_written_after_24_hours_without_confirmation() -> None
     ("sub_type", "expected"),
     [("package_delivery", "package_delivery"), ("motion", "motion"), (None, "motion")],
 )
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
 def test_ring_subtype_selects_package_delivery_cooldown_bypass(
     sub_type: str | None, expected: str
 ) -> None:
+    """Assumed: Ring subtypes map package deliveries to the watch trigger class."""
     assert _package_motion_trigger({"data": {"attributes": {"sub_type": sub_type}}}) == expected
