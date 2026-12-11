@@ -42,6 +42,7 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
         uuid4(),
         uuid4(),
     )
+    confirmed_check_in_id, later_used_check_in_id = uuid4(), uuid4()
     first_emergency_id, missing_emergency_id = uuid4(), uuid4()
     now = datetime(2026, 12, 9, 0, 5, tzinfo=UTC)
 
@@ -53,7 +54,9 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
                VALUES (%s, %s, %s, 'daily', %s, 'prompted', %s),
                       (%s, %s, %s, 'daily', %s, 'prompted', %s),
                       (%s, %s, %s, 'daily', %s, 'prompted', %s),
-                      (%s, %s, %s, 'daily', %s, 'away', NULL)""",
+                      (%s, %s, %s, 'daily', %s, 'away', NULL),
+                      (%s, %s, %s, 'daily', %s, 'confirmed', %s),
+                      (%s, %s, %s, 'daily', %s, 'later_used', %s)""",
             (
                 first_prompt_id,
                 home_id,
@@ -74,6 +77,16 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
                 home_id,
                 f"prompt-{away_check_in_id}",
                 start + timedelta(hours=10, minutes=2),
+                confirmed_check_in_id,
+                home_id,
+                f"prompt-{confirmed_check_in_id}",
+                start + timedelta(hours=10, minutes=3),
+                start + timedelta(hours=10, minutes=3, seconds=30),
+                later_used_check_in_id,
+                home_id,
+                f"prompt-{later_used_check_in_id}",
+                start + timedelta(hours=10, minutes=4),
+                start + timedelta(hours=10, minutes=4, seconds=45),
             ),
         )
         member_row = connection.execute(
@@ -115,6 +128,12 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
         record_check_in_delivery(first_prompt_id, start + timedelta(hours=9, seconds=300))
         record_check_in_delivery(
             late_prompt_id, start + timedelta(hours=10, minutes=1, seconds=301)
+        )
+        record_check_in_delivery(
+            confirmed_check_in_id, start + timedelta(hours=10, minutes=3, seconds=30)
+        )
+        record_check_in_delivery(
+            later_used_check_in_id, start + timedelta(hours=10, minutes=4, seconds=45)
         )
         connection.execute(
             """INSERT INTO app.emergencies
@@ -173,7 +192,7 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
     assert result == {
         "status": "evaluated",
         "window_date": evaluation_date.isoformat(),
-        "check_in_prompts": 3,
+        "check_in_prompts": 5,
         "emergency_first_contacts": 2,
         "missing": 3,
     }
@@ -183,6 +202,8 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
         first_prompt_id: ("check_in_prompt", "good", 300.0),
         missing_prompt_id: ("check_in_prompt", "missing", None),
         late_prompt_id: ("check_in_prompt", "missing", 301.0),
+        confirmed_check_in_id: ("check_in_prompt", "good", 30.0),
+        later_used_check_in_id: ("check_in_prompt", "good", 45.0),
     }
     assert away_check_in_id not in {row[0] for row in rows}
     assert sorted(

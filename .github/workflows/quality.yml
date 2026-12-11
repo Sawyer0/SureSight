@@ -52,6 +52,7 @@ jobs:
           printf 'SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS={"1":"%s"}\n' "$ring_key" >> "$GITHUB_ENV"
           printf 'SURESIGHT_RING_OAUTH_CLIENT_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - run: uv run ruff check .
+      - run: uv run ruff format --check .
       - run: uv run pyright
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: >-
