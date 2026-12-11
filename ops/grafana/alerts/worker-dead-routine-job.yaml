@@ -3,7 +3,7 @@ kind: AlertRule
 metadata:
   name: suresight-worker-dead-routine-job
   annotations:
-    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.app/folder: ftb46p
     grafana.com/provenance: api
 spec:
   title: SureSight routine worker job is dead
@@ -21,7 +21,7 @@ spec:
     description: Review the dead-letter record and create a maintenance ticket if user impact requires follow-up.
   expressions:
     A:
-      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      datasourceUID: grafanacloud-prom
       relativeTimeRange:
         from: 5m
         to: 0s

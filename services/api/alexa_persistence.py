@@ -37,6 +37,22 @@ def answer_action(
         return result
 
 
+def anything_counts_enabled_action(
+    connection: Connection[tuple[object, ...]], account_id: str
+) -> bool:
+    """Read the linked resident home's explicit open-response preference."""
+    row = connection.execute(
+        """SELECT home.anything_counts_enabled FROM app.members AS member
+           JOIN app.homes AS home ON home.id = member.home_id
+           WHERE member.alexa_account_id = %s AND member.role = 'person_at_home'
+             AND member.invite_status = 'accepted'""",
+        (account_id,),
+    ).fetchone()
+    if row is None or type(row[0]) is not bool:
+        raise ValueError("Alexa account is not linked to an accepted resident preference")
+    return row[0]
+
+
 def help_action(connection: Connection[tuple[object, ...]], account_id: str) -> UUID:
     """Create a ranked circle emergency from an authenticated resident request."""
     with connection.transaction():

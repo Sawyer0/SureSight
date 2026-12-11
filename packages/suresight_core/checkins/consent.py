@@ -1,4 +1,4 @@
-"""Resident consent records for check-ins and camera look-in."""
+"""Resident consent records for check-ins, camera look-in, and virtual sensors."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from psycopg import Connection
 
 from suresight_core.checkins.errors import CheckInError
 
-ConsentPurpose = Literal["check_ins", "look_in"]
+ConsentPurpose = Literal["check_ins", "look_in", "virtual_sensors"]
 VerifiedResidentChannel = Literal["app", "sms", "alexa"]
 
 
@@ -136,3 +136,24 @@ def resident_check_in_consent_member(
     if len(rows) != 1 or not isinstance(rows[0][0], UUID):
         raise CheckInError("CONFLICT", "The home has more than one active resident consent")
     return rows[0][0]
+
+
+def virtual_sensor_consent_active(
+    connection: Connection[tuple[object, ...]], home_id: UUID
+) -> bool:
+    """Return whether an accepted person at home has active virtual-sensor consent."""
+    row = connection.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM app.home_consents AS consent
+            JOIN app.members AS resident ON resident.id = consent.member_id
+            WHERE consent.home_id = %s AND consent.purpose = 'virtual_sensors'
+              AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
+              AND resident.invite_status = 'accepted'
+        )
+        """,
+        (home_id,),
+    ).fetchone()
+    if row is None or type(row[0]) is not bool:
+        raise RuntimeError("Postgres returned an invalid virtual-sensor consent state")
+    return row[0]

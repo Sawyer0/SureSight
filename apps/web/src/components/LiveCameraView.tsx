@@ -5,9 +5,41 @@ import Image from "next/image";
 import { api } from "@/lib/api";
 import { strings } from "@/strings";
 
-type LiveCameraViewProps = { ticket: string };
+export type NormalizedCrop = [number, number, number, number];
+type LiveCameraViewProps = {
+  ticket: string;
+  cropSelection?: { bbox: NormalizedCrop | null; onChange: (bbox: NormalizedCrop) => void };
+  onStateChange?: (state: ViewState) => void;
+};
 type ViewState = "connecting" | "live" | "failed" | "ended";
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+
+function drawPoint(clientX: number, clientY: number, rect: DOMRect): [number, number] {
+  return [
+    Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)),
+    Math.min(1, Math.max(0, (clientY - rect.top) / rect.height)),
+  ];
+}
+
+function normalizedRectangle(
+  start: [number, number],
+  end: [number, number],
+): NormalizedCrop {
+  const minimum = 0.04;
+  let left = Math.min(start[0], end[0]);
+  let right = Math.max(start[0], end[0]);
+  let top = Math.min(start[1], end[1]);
+  let bottom = Math.max(start[1], end[1]);
+  if (right - left < minimum) {
+    if (left + minimum <= 1) right = left + minimum;
+    else left = 1 - minimum;
+  }
+  if (bottom - top < minimum) {
+    if (top + minimum <= 1) bottom = top + minimum;
+    else top = 1 - minimum;
+  }
+  return [left, top, right, bottom];
+}
 
 function trustedSnapshotUrl(ticket: string): string | null {
   try {
@@ -59,13 +91,16 @@ function waitForIceGathering(peer: RTCPeerConnection, signal: AbortSignal): Prom
   });
 }
 
-export function LiveCameraView({ ticket }: LiveCameraViewProps) {
+export function LiveCameraView({ ticket, cropSelection, onStateChange }: LiveCameraViewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const [state, setState] = useState<ViewState>("connecting");
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const snapshotUrl = trustedSnapshotUrl(ticket);
+  const drawStartRef = useRef<[number, number] | null>(null);
+
+  useEffect(() => { onStateChange?.(state); }, [onStateChange, state]);
 
   const closeSession = useCallback(async (expectedPeer?: RTCPeerConnection): Promise<void> => {
     if (expectedPeer !== undefined && peerRef.current !== expectedPeer) {
@@ -162,7 +197,49 @@ export function LiveCameraView({ ticket }: LiveCameraViewProps) {
   return <div className="mt-6">
     {state === "connecting" && <p className="text-slate-600" role="status" aria-live="polite">{strings.liveConnecting}</p>}
     {state === "live" && <p className="mb-3 text-sm font-semibold text-warning" role="status">{strings.liveTimeRemaining(secondsLeft ?? 0)}</p>}
-    <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-xl bg-slate-950" aria-label={strings.liveVideoLabel} />
+    <div className="relative">
+      <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-xl bg-slate-950" aria-label={strings.liveVideoLabel} />
+      {state === "live" && cropSelection !== undefined && <div
+        aria-hidden="true"
+        className="absolute inset-0 cursor-crosshair touch-none"
+        onPointerDown={(event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (bounds.width <= 0 || bounds.height <= 0) return;
+          drawStartRef.current = drawPoint(event.clientX, event.clientY, bounds);
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (drawStartRef.current === null) return;
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (bounds.width <= 0 || bounds.height <= 0) return;
+          cropSelection.onChange(normalizedRectangle(
+            drawStartRef.current,
+            drawPoint(event.clientX, event.clientY, bounds),
+          ));
+        }}
+        onPointerUp={(event) => {
+          const start = drawStartRef.current;
+          drawStartRef.current = null;
+          if (start === null) return;
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (bounds.width > 0 && bounds.height > 0) {
+            cropSelection.onChange(normalizedRectangle(
+              start,
+              drawPoint(event.clientX, event.clientY, bounds),
+            ));
+          }
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }
+        }}
+      >
+        {cropSelection.bbox !== null && <div className="absolute border-2 border-emerald-300 bg-emerald-300/20" style={{
+          left: `${cropSelection.bbox[0] * 100}%`, top: `${cropSelection.bbox[1] * 100}%`,
+          width: `${(cropSelection.bbox[2] - cropSelection.bbox[0]) * 100}%`,
+          height: `${(cropSelection.bbox[3] - cropSelection.bbox[1]) * 100}%`,
+        }} />}
+      </div>}
+    </div>
     {state === "live" && <button className="button button-secondary mt-4" onClick={() => { void stop(); }} type="button">{strings.liveStop}</button>}
     {(state === "failed" || state === "ended") && <div className="mt-5" role="status" aria-live="polite">
       <p>{state === "failed" ? strings.liveUnavailable : strings.liveEnded}</p>

@@ -9,7 +9,9 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from psycopg import Connection
+from services.worker.battery_solar_jobs import reconcile_battery_solar_jobs
 from services.worker.camera_job_queue import enqueue_once, require_utc
+from services.worker.package_watch_jobs import reconcile_package_watch_jobs
 
 WATCH_MAX_AGE = timedelta(days=7)
 
@@ -24,6 +26,8 @@ def reconcile_camera_schedules(connection: Connection[tuple[object, ...]], now: 
             _reconcile_nightly_sweeps(connection, now)
             + _reconcile_storm_checks(connection, now)
             + _reconcile_watches(connection, now)
+            + reconcile_battery_solar_jobs(connection, now)
+            + reconcile_package_watch_jobs(connection, now)
         )
 
 

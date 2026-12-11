@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from datetime import datetime
+from typing import cast
 from urllib.parse import quote
 from uuid import UUID
 
 from opentelemetry import trace
 from psycopg.types.json import Jsonb
 
+from suresight_core.alexa.camera_health import refresh_camera_watching
 from suresight_core.billing.subscriptions import fetch_ring_subscriptions
 from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.domain.errors import SureSightError
@@ -247,7 +249,53 @@ def _enqueue_motion_watch_looks(
                 ),
             )
             inserted += cursor.rowcount
-        return {"motion_watch_jobs": inserted}
+        package_cameras = connection.execute(
+            """SELECT id FROM app.devices
+               WHERE home_id = %s AND ring_device_id = %s
+                 AND package_watch_enabled IS TRUE ORDER BY id""",
+            (home_id, source),
+        ).fetchall()
+        package_inserted = 0
+        trigger = _package_motion_trigger(event.payload)
+        for (device_id,) in package_cameras:
+            if not isinstance(device_id, UUID):
+                raise RuntimeError("Postgres returned an invalid package camera ID")
+            cursor = connection.execute(
+                """INSERT INTO app.worker_jobs
+                   (kind, home_id, payload, run_at, idempotency_key, request_id, traceparent)
+                   VALUES ('package_watch', %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (idempotency_key) DO NOTHING""",
+                (
+                    home_id,
+                    Jsonb(
+                        {
+                            "device_id": str(device_id),
+                            "trigger": trigger,
+                            "event_id": str(event_id),
+                        }
+                    ),
+                    now,
+                    f"package-motion:{event_id}:{device_id}",
+                    job.request_id,
+                    current_traceparent(),
+                ),
+            )
+            package_inserted += cursor.rowcount
+        return {"motion_watch_jobs": inserted, "package_watch_jobs": package_inserted}
+
+
+def _package_motion_trigger(payload: Mapping[str, object]) -> str:
+    """Use only the verified Ring event subtype to select the delivery fast path."""
+    data = payload.get("data")
+    data_fields = cast(Mapping[str, object], data) if isinstance(data, Mapping) else None
+    attributes_value = data_fields.get("attributes") if data_fields is not None else None
+    attribute_fields = (
+        cast(Mapping[str, object], attributes_value)
+        if isinstance(attributes_value, Mapping)
+        else None
+    )
+    sub_type = attribute_fields.get("sub_type") if attribute_fields is not None else None
+    return "package_delivery" if sub_type == "package_delivery" else "motion"
 
 
 def _refresh_device_status(
@@ -304,7 +352,19 @@ def _refresh_device_status(
                 last_seen_at = CASE WHEN %s THEN %s ELSE last_seen_at END,
                 updated_at = %s
             WHERE home_id = %s AND ring_device_id = %s
+            RETURNING id
             """,
             (online, online, now, now, home_id, source),
         )
-    return {"device_updated": updated.rowcount == 1, "online": online}
+        updated_devices = updated.fetchall()
+        for (device_id,) in updated_devices:
+            if not isinstance(device_id, UUID):
+                raise RuntimeError("Postgres returned an invalid Ring device ID")
+            refresh_camera_watching(
+                connection,
+                home_id=home_id,
+                device_id=device_id,
+                now=now,
+                request_id=job.request_id,
+            )
+    return {"device_updated": len(updated_devices) == 1, "online": online}

@@ -12,15 +12,17 @@ from services.worker.worker_metrics import WorkerMetrics
 
 from camera_postgres_support import add_camera, camera_worker_settings
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.jobs.job_records import WorkerJob
 
 
 def test_storm_check_uses_saved_location_cache_cooldown_and_severity(
     camera_consented_home: tuple[UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id, *_ = camera_consented_home
     dsn = DatabaseSettings.load().database_url
-    settings = camera_worker_settings(dsn)
+    settings = camera_worker_settings(dsn, suresight_test_keys)
     with connect(dsn, autocommit=True, prepare_threshold=None) as connection:
         connection.execute(
             """UPDATE app.homes SET weather_latitude = 40.25, weather_longitude = -73.5,

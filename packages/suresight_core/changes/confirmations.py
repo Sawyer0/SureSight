@@ -67,7 +67,7 @@ def create_pending_confirmation(
     elicitation_id = new_ulid()
     expires_at = now + _CONFIRMATION_LIFETIME
     with connection.transaction():
-        verify_current_members(connection, claims, approvers)
+        verify_current_members(connection, claims, approvers, changes)
         inserted = connection.execute(
             """
             INSERT INTO app.pending_confirmations (

@@ -16,6 +16,7 @@ from services.api.settings import Settings
 from starlette.requests import Request
 from starlette.responses import Response
 
+from support_keys import SureSightTestKeys
 from test_account_media import stubbed_s3_client
 
 
@@ -35,6 +36,7 @@ class NoopConnection:
 
 def test_account_purge_logs_request_and_returns_success_only_after_s3(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     user_id = UUID("00000000-0000-4000-8000-000000000004")
     home_id = UUID("00000000-0000-4000-8000-000000000005")
@@ -87,7 +89,7 @@ def test_account_purge_logs_request_and_returns_success_only_after_s3(
         settings = Settings(
             database_url="postgresql://suresight_rw@localhost/suresight",
             app_alembic_head="test-head",
-            web_session_signing_key=SecretStr("test-only-web-session-key-32-bytes"),
+            web_session_signing_key=SecretStr(suresight_test_keys.text("web-session-signing")),
             account_purge_database_url="postgresql://suresight_account_purge@localhost/suresight",
             langgraph_database_url="postgresql://langgraph_rw@localhost/suresight",
             media_s3_bucket=bucket,

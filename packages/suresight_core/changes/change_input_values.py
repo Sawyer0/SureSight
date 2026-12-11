@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from datetime import datetime, time
@@ -110,6 +111,28 @@ def validate_boolean(field_name: str, value: object) -> bool:
     if type(value) is not bool:
         raise ChangeValidationError(f"{field_name} must be a boolean")
     return value
+
+
+def validate_normalized_box(field_name: str, value: object) -> list[float] | None:
+    """Validate an optional normalized crop as left, top, right, bottom."""
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise ChangeValidationError(f"{field_name} must contain four normalized coordinates")
+    raw = cast(list[object], value)
+    if len(raw) != 4:
+        raise ChangeValidationError(f"{field_name} must contain four normalized coordinates")
+    if any(type(item) not in {int, float} for item in raw):
+        raise ChangeValidationError(f"{field_name} coordinates must be numbers")
+    box = [float(cast(int | float, item)) for item in raw]
+    left, top, right, bottom = box
+    if (
+        any(not math.isfinite(item) or item < 0.0 or item > 1.0 for item in box)
+        or left >= right
+        or top >= bottom
+    ):
+        raise ChangeValidationError(f"{field_name} must be a positive normalized rectangle")
+    return box
 
 
 def validate_integer(field_name: str, value: object) -> int:

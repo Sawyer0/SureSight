@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from datetime import UTC, datetime
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
@@ -76,6 +76,7 @@ def _home_status_payload(
     ).fetchone()
     checkin_status, scheduled_for = _checkin_summary(check_in, now)
     return {
+        "homeId": str(home_id),
         "timezone": home[0],
         "checkin": {
             "status": checkin_status,
@@ -83,7 +84,68 @@ def _home_status_payload(
         },
         "emergency": {"active": emergency is not None and emergency[0] is True},
         "ring": {"status": _ring_status(ring)},
+        "packageWaiting": package_waiting_summary(conn, home_id, now),
     }
+
+
+def package_waiting_summary(
+    conn: Connection[tuple[object, ...]], home_id: UUID, now: datetime
+) -> dict[str, object]:
+    consent_row = conn.execute(
+        """SELECT EXISTS (
+               SELECT 1 FROM app.home_consents
+               WHERE home_id = %s AND purpose = 'virtual_sensors' AND revoked_at IS NULL
+           )""",
+        (home_id,),
+    ).fetchone()
+    if consent_row is None or type(consent_row[0]) is not bool:
+        raise RuntimeError("Postgres returned invalid virtual-sensor consent status")
+    rows = conn.execute(
+        """SELECT package_crop_bbox IS NOT NULL, package_last_confirmed_at,
+                  package_watch_enabled_at, package_last_look_outcome
+           FROM app.devices WHERE home_id = %s AND package_watch_enabled IS TRUE
+           ORDER BY id""",
+        (home_id,),
+    ).fetchall()
+    if not rows:
+        return {"enabled": False, "status": "disabled"}
+    if not consent_row[0]:
+        return {"enabled": True, "status": "consent_required"}
+    status = _configured_package_status(rows, now)
+    if status != "ready":
+        return {"enabled": True, "status": status}
+    sensor_row = conn.execute(
+        """SELECT current_state FROM app.alexa_virtual_sensors
+           WHERE home_id = %s AND device_id IS NULL AND sensor_kind = 'package_waiting'""",
+        (home_id,),
+    ).fetchone()
+    if sensor_row is None:
+        return {"enabled": True, "status": "checking"}
+    if sensor_row[0] == "NOT_DETECTED":
+        return {"enabled": True, "status": "waiting"}
+    if sensor_row[0] == "DETECTED":
+        return {"enabled": True, "status": "clear"}
+    raise RuntimeError("Postgres returned an invalid Package Waiting sensor state")
+
+
+def _configured_package_status(rows: Sequence[tuple[object, ...]], now: datetime) -> str:
+    stale = False
+    for has_crop, last_confirmed, enabled_at, last_outcome in rows:
+        if type(has_crop) is not bool:
+            raise RuntimeError("Postgres returned invalid package crop configuration")
+        if not has_crop:
+            return "setup_required"
+        if last_confirmed is not None and not isinstance(last_confirmed, datetime):
+            raise RuntimeError("Postgres returned an invalid package confirmation timestamp")
+        if enabled_at is not None and not isinstance(enabled_at, datetime):
+            raise RuntimeError("Postgres returned an invalid package enablement timestamp")
+        if last_outcome is not None and not isinstance(last_outcome, str):
+            raise RuntimeError("Postgres returned an invalid package look outcome")
+        anchor = last_confirmed or enabled_at
+        if anchor is None:
+            raise RuntimeError("Enabled package watch has no confirmation time anchor")
+        stale = stale or last_outcome == "CANT_CONFIRM" or now >= anchor + timedelta(hours=24)
+    return "cant_confirm" if stale else "ready"
 
 
 def _checkin_summary(row: tuple[object, ...] | None, now: datetime) -> tuple[str, datetime | None]:

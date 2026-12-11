@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import threading
@@ -27,6 +26,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.ring.crypto import TokenKeyring, encrypt_token
 from suresight_core.ring.integration_completion import (
     process_ring_integration_completion,
@@ -213,17 +213,19 @@ def ring_identity() -> Iterator[tuple[UUID, UUID, UUID]]:
         connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
 
 
-def _test_settings(token_endpoint: str, api_base_url: str) -> RingSettings:
+def _test_settings(
+    suresight_test_keys: SureSightTestKeys, token_endpoint: str, api_base_url: str
+) -> RingSettings:
     """Build Ring configuration with synthetic credentials and loopback URLs."""
     return RingSettings(
         oauth_client_id=SecretStr("synthetic-client-id"),
         oauth_client_secret=SecretStr("synthetic-client-secret"),
-        appstore_hmac_key=SecretStr("synthetic-ring-hmac-key-material-32-bytes"),
-        webhook_signing_key=SecretStr("synthetic-ring-webhook-signing-key-32-bytes"),
+        appstore_hmac_key=suresight_test_keys.secret("ring-appstore-hmac"),
+        webhook_signing_key=suresight_test_keys.secret("ring-webhook-signing"),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),
-        token_encryption_keys={1: SecretStr(base64.b64encode(b"k" * 32).decode("ascii"))},
+        token_encryption_keys={1: SecretStr(suresight_test_keys.base64("ring-token-encryption"))},
         current_key_version=1,
         token_endpoint_url=token_endpoint,
         api_base_url=api_base_url,
@@ -291,6 +293,7 @@ def _link_and_camera_are_persisted(database_url: str, home_id: UUID) -> bool:
 
 
 def test_ring_token_exchange_and_authenticated_link_complete_integration(
+    suresight_test_keys: SureSightTestKeys,
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
@@ -298,7 +301,7 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     api_base_url, token_endpoint, state = ring_server
     user_id, home_id, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
-    settings = _test_settings(token_endpoint, api_base_url)
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
     state.link_persisted = lambda: _link_and_camera_are_persisted(database_url, home_id)
     with _api_client(database_url, settings, user_id) as client:
         _exchange(client)
@@ -339,6 +342,7 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
 
 
 def test_ring_integration_completion_retries_after_post_link_patch_failure(
+    suresight_test_keys: SureSightTestKeys,
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
@@ -346,7 +350,7 @@ def test_ring_integration_completion_retries_after_post_link_patch_failure(
     api_base_url, token_endpoint, state = ring_server
     user_id, home_id, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
-    settings = _test_settings(token_endpoint, api_base_url)
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
     state.link_persisted = lambda: _link_and_camera_are_persisted(database_url, home_id)
     state.patch_failures_remaining = 3
 
@@ -392,6 +396,7 @@ def test_ring_integration_completion_retries_after_post_link_patch_failure(
 
 @pytest.mark.parametrize("existing_status", ["broken", "unlinked"])
 def test_ring_link_reactivates_existing_inactive_home_link(
+    suresight_test_keys: SureSightTestKeys,
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
     existing_status: str,
@@ -416,7 +421,7 @@ def test_ring_link_reactivates_existing_inactive_home_link(
                 existing_status,
             ),
         )
-    settings = _test_settings(token_endpoint, api_base_url)
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
     with _api_client(database_url, settings, user_id) as client:
         _exchange(client)
         response_status, response_text, response_body = _claim_link(client, settings, home_id)
@@ -432,6 +437,7 @@ def test_ring_link_reactivates_existing_inactive_home_link(
 
 
 def test_ring_location_owned_by_another_home_returns_conflict(
+    suresight_test_keys: SureSightTestKeys,
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
@@ -455,7 +461,7 @@ def test_ring_location_owned_by_another_home_returns_conflict(
             (other_link_id, other_home_id, f"other-{other_link_id}", _LOCATION_ID),
         )
     try:
-        settings = _test_settings(token_endpoint, api_base_url)
+        settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
         with _api_client(database_url, settings, user_id) as client:
             _exchange(client)
             response_status, _, _ = _claim_link(client, settings, home_id)
@@ -477,6 +483,7 @@ def test_ring_location_owned_by_another_home_returns_conflict(
 
 
 def test_ring_camera_sync_failure_rolls_back_and_same_nonce_can_retry(
+    suresight_test_keys: SureSightTestKeys,
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
@@ -484,7 +491,7 @@ def test_ring_camera_sync_failure_rolls_back_and_same_nonce_can_retry(
     api_base_url, token_endpoint, state = ring_server
     user_id, home_id, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
-    settings = _test_settings(token_endpoint, api_base_url)
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
     with _api_client(database_url, settings, user_id) as client:
         _exchange(client)
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
@@ -545,6 +552,7 @@ def test_ring_camera_sync_failure_rolls_back_and_same_nonce_can_retry(
 
 
 def test_ring_database_sync_failure_rolls_back_claim_and_link_then_retries(
+    suresight_test_keys: SureSightTestKeys,
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
@@ -552,7 +560,7 @@ def test_ring_database_sync_failure_rolls_back_claim_and_link_then_retries(
     api_base_url, token_endpoint, _ = ring_server
     user_id, home_id, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
-    settings = _test_settings(token_endpoint, api_base_url)
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
     with _api_client(database_url, settings, user_id, raise_server_exceptions=False) as client:
         _exchange(client)
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
@@ -594,6 +602,7 @@ def test_ring_database_sync_failure_rolls_back_claim_and_link_then_retries(
 
 
 def test_ring_account_verification_error_returns_gateway_status(
+    suresight_test_keys: SureSightTestKeys,
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
@@ -601,7 +610,7 @@ def test_ring_account_verification_error_returns_gateway_status(
     api_base_url, token_endpoint, state = ring_server
     user_id, _, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
-    settings = _test_settings(token_endpoint, api_base_url)
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
     state.user_error_status = 401
 
     with _api_client(database_url, settings, user_id) as client:
@@ -612,6 +621,7 @@ def test_ring_account_verification_error_returns_gateway_status(
 
 
 def test_ring_nonce_mismatch_does_not_claim_token_or_complete_integration(
+    suresight_test_keys: SureSightTestKeys,
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
@@ -619,7 +629,7 @@ def test_ring_nonce_mismatch_does_not_claim_token_or_complete_integration(
     api_base_url, token_endpoint, state = ring_server
     user_id, home_id, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
-    settings = _test_settings(token_endpoint, api_base_url)
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
     with _api_client(database_url, settings, user_id) as client:
         _exchange(client)
         time_ms = int(datetime.now(UTC).timestamp() * 1000)
@@ -644,12 +654,15 @@ def test_ring_nonce_mismatch_does_not_claim_token_or_complete_integration(
 
 
 def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
+    suresight_test_keys: SureSightTestKeys,
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
     """The worker's durable periodic sweep removes an expired unclaimed token."""
     database_url = DatabaseSettings.load().database_url
     _, _, token_id = ring_identity
-    keyring = TokenKeyring(current_version=1, keys={1: b"e" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
     _, access_envelope = encrypt_token(keyring, token_id, "access", "expired-access")
     _, refresh_envelope = encrypt_token(keyring, token_id, "refresh", "expired-refresh")
     now = datetime.now(UTC)
@@ -676,7 +689,7 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
         agent_internal_url="http://agent.invalid",
-        agent_internal_token=SecretStr("synthetic-agent-token-for-tests"),
+        agent_internal_token=suresight_test_keys.secret("agent-internal-token"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
 
@@ -695,6 +708,7 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
 
 
 def test_expired_authorization_code_is_rejected_without_staging_tokens(
+    suresight_test_keys: SureSightTestKeys,
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
@@ -702,7 +716,7 @@ def test_expired_authorization_code_is_rejected_without_staging_tokens(
     api_base_url, token_endpoint, _ = ring_server
     user_id, _, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
-    settings = _test_settings(token_endpoint, api_base_url)
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
     with _api_client(database_url, settings, user_id) as client:
         response = client.post("/ring/token-exchange", data={"code": "expired-code"})
 

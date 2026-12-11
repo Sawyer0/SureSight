@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -13,6 +14,7 @@ from suresight_core.changes.contracts import (
     validate_alexa_voice_change,
     validate_change_batch,
 )
+from suresight_core.changes.device_changes import _camera_virtual_sensor_updates  # pyright: ignore[reportPrivateUsage]
 
 _SAMPLES: dict[str, dict[str, object]] = {
     "invite_person_at_home": {"name": "Alex", "email": "alex@example.com"},
@@ -27,6 +29,12 @@ _SAMPLES: dict[str, dict[str, object]] = {
     "set_media_sharing": {"photos": True, "clips": False},
     "set_away": {"until": None},
     "set_camera_checks": {"device_id": "cam-1", "enabled": True},
+    "set_camera_virtual_sensors": {
+        "device_id": "cam-1",
+        "package_watch_enabled": True,
+        "is_solar": False,
+        "package_crop_bbox": [0.05, 0.2, 0.95, 0.8],
+    },
     "set_alert_preferences": {"member_id": "m-2", "channels": ["push"]},
     "undo": {"change_id": "ch-1"},
     "export_data": {},
@@ -45,8 +53,8 @@ _SAMPLES: dict[str, dict[str, object]] = {
 
 def test_every_v1_change_type_has_a_strict_validated_contract() -> None:
     """Each exposed type validates against its PDF parameter requirements."""
-    assert len(allowed_change_types("holder")) == 19
-    assert len(allowed_change_types("manager")) == 15
+    assert len(allowed_change_types("holder")) == 20
+    assert len(allowed_change_types("manager")) == 16
     assert len(allowed_change_types("person_at_home")) == 6
     assert len(allowed_change_types("circle_member")) == 3
     assert set(_SAMPLES) == set(allowed_change_types("holder"))
@@ -186,6 +194,73 @@ def test_singular_refs_require_the_documented_entity_prefix() -> None:
     for change in invalid_references:
         with pytest.raises(ChangeValidationError):
             validate_change_batch("holder", [change])
+
+
+def test_camera_virtual_sensor_settings_require_one_valid_crop_and_are_singular() -> None:
+    """OpenSpec task 4.2 validates normalized crop bounds for camera settings."""
+    normalized = validate_change_batch(
+        "manager",
+        [
+            {
+                "type": "set_camera_virtual_sensors",
+                "params": {
+                    "device_id": "cam-1",
+                    "package_watch_enabled": True,
+                    "package_crop_bbox": [0, 0.1, 0.9, 1],
+                },
+            }
+        ],
+    )
+    assert normalized[0].params["package_crop_bbox"] == [0.0, 0.1, 0.9, 1.0]
+    for invalid_box in (
+        [0.2, 0.1, 0.1, 0.9],
+        [0.0, 0.0, 1.1, 0.8],
+        [0, 0, True, 1],
+        [0.0, 0.0, float("inf"), 1.0],
+        [0.0, 0.0, 1.0, float("nan")],
+    ):
+        with pytest.raises(ChangeValidationError):
+            validate_change_batch(
+                "holder",
+                [
+                    {
+                        "type": "set_camera_virtual_sensors",
+                        "params": {"device_id": "cam-1", "package_crop_bbox": invalid_box},
+                    }
+                ],
+            )
+    with pytest.raises(ChangeValidationError):
+        validate_change_batch(
+            "holder",
+            [
+                {
+                    "type": "set_camera_virtual_sensors",
+                    "params": {"device_id": "cam-1", "is_solar": True},
+                },
+                {"type": "export_data", "params": {}},
+            ],
+        )
+
+
+def test_changing_package_crop_clears_diff_and_hysteresis_state() -> None:
+    """OpenSpec task 3.5 restarts classification after a saved crop changes."""
+    updates = _camera_virtual_sensor_updates(
+        None,  # type: ignore[arg-type]
+        uuid4(),
+        {
+            "package_watch_enabled": False,
+            "package_crop_bbox": [0.1, 0.1, 0.9, 0.9],
+            "package_last_crop_digest": "old-digest",
+            "package_consecutive_clear": 2,
+        },
+        {"package_crop_bbox": [0.2, 0.2, 0.8, 0.8]},
+        datetime.now(UTC),
+    )
+    assert updates == {
+        "package_crop_bbox": [0.2, 0.2, 0.8, 0.8],
+        "package_last_crop_digest": None,
+        "package_consecutive_clear": 0,
+    }
 
 
 def test_storm_check_location_selection_validates_census_source_and_state() -> None:

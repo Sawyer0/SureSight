@@ -23,6 +23,7 @@ from services.mcp.database import ToolDatabasePools
 from services.mcp.media_get_tool import create_media_get_tool
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.authz.live_camera_access import live_camera_access_error
 from suresight_core.authz.live_view_tokens import verify_live_view_ticket
 from suresight_core.authz.session_tokens import SessionClaims
@@ -128,6 +129,7 @@ class FakeNotificationProvider:
 @pytest.fixture
 def camera_tool_fixture(
     camera_consented_home: tuple[UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
 ) -> Iterator[CameraToolFixture]:
     home_id, _holder_user_id, resident_user_id = camera_consented_home
     database_url = DatabaseSettings.load().database_url
@@ -210,7 +212,7 @@ def camera_tool_fixture(
         vision_settings=VisionSettings(),
         ring_settings=None,
         app_origin="http://localhost:3000",
-        live_view_signing_key=b"live-view-signing-key-for-postgres-tests",
+        live_view_signing_key=suresight_test_keys.raw("mcp-camera-live-view"),
         notification_providers={"push": notification_provider},
         frame_source_factory=frame_source_factory,
         media_store_factory=media_store_factory,

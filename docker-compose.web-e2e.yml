@@ -34,7 +34,7 @@ services:
     command: ["uv", "run", "python", "-m", "services.api.web_e2e_server"]
     environment:
       SURESIGHT_API_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_API_APP_ALEMBIC_HEAD: 023_live_camera_close_retries
+      SURESIGHT_API_APP_ALEMBIC_HEAD: 027_package_watch_and_solar
       SURESIGHT_LIVE_VIEW_SIGNING_KEY: ${SURESIGHT_LIVE_VIEW_SIGNING_KEY:?Set SURESIGHT_LIVE_VIEW_SIGNING_KEY}
       SURESIGHT_RING_STATIC_EGRESS_PROXY_URL: ${SURESIGHT_RING_STATIC_EGRESS_PROXY_URL:-}
       SURESIGHT_API_APP_ORIGIN: http://localhost:3000

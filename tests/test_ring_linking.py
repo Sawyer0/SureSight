@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import threading
 from collections.abc import Iterator
@@ -16,6 +15,7 @@ from psycopg import connect
 from pydantic import SecretStr
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.linking import sync_devices
@@ -137,17 +137,19 @@ def active_ring_link() -> Iterator[RingLinkFixture]:
         connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
 
 
-def _ring_client(endpoint: str, link_id: UUID) -> RingClient:
+def _ring_client(
+    suresight_test_keys: SureSightTestKeys, endpoint: str, link_id: UUID
+) -> RingClient:
     """Create a local Ring client whose token provider verifies its link argument."""
     settings = RingSettings(
         oauth_client_id=SecretStr("test-client"),
         oauth_client_secret=SecretStr("test-secret"),
-        appstore_hmac_key=SecretStr("h" * 32),
-        webhook_signing_key=SecretStr("w" * 32),
+        appstore_hmac_key=suresight_test_keys.secret("ring-appstore-hmac"),
+        webhook_signing_key=suresight_test_keys.secret("ring-webhook-signing"),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),
-        token_encryption_keys={1: SecretStr(base64.b64encode(b"k" * 32).decode("ascii"))},
+        token_encryption_keys={1: SecretStr(suresight_test_keys.base64("ring-token-encryption"))},
         current_key_version=1,
         api_base_url=endpoint,
     )
@@ -161,6 +163,7 @@ def _ring_client(endpoint: str, link_id: UUID) -> RingClient:
 
 
 def test_sync_devices_persists_only_explicitly_mapped_cameras(
+    suresight_test_keys: SureSightTestKeys,
     active_ring_link: RingLinkFixture,
     ring_device_api: tuple[str, RingDeviceState],
 ) -> None:
@@ -174,7 +177,7 @@ def test_sync_devices_persists_only_explicitly_mapped_cameras(
         cameras = sync_devices(
             connection,
             link_id,
-            _ring_client(endpoint, link_id),
+            _ring_client(suresight_test_keys, endpoint, link_id),
             frozenset({_CAMERA_ID}),
             now,
         )
@@ -202,6 +205,7 @@ def test_sync_devices_persists_only_explicitly_mapped_cameras(
 
 
 def test_sync_devices_rejects_unavailable_mapping_before_database_write(
+    suresight_test_keys: SureSightTestKeys,
     active_ring_link: RingLinkFixture,
     ring_device_api: tuple[str, RingDeviceState],
 ) -> None:
@@ -215,7 +219,7 @@ def test_sync_devices_rejects_unavailable_mapping_before_database_write(
         sync_devices(
             connection,
             link_id,
-            _ring_client(endpoint, link_id),
+            _ring_client(suresight_test_keys, endpoint, link_id),
             frozenset({"removed-camera"}),
             datetime(2026, 12, 9, 12, 0, tzinfo=UTC),
         )
@@ -231,6 +235,7 @@ def test_sync_devices_rejects_unavailable_mapping_before_database_write(
 
 
 def test_sync_devices_defaults_missing_encryption_configuration_to_disabled(
+    suresight_test_keys: SureSightTestKeys,
     active_ring_link: RingLinkFixture,
     ring_device_api: tuple[str, RingDeviceState],
 ) -> None:
@@ -242,7 +247,7 @@ def test_sync_devices_defaults_missing_encryption_configuration_to_disabled(
         sync_devices(
             connection,
             active_ring_link.link_id,
-            _ring_client(endpoint, active_ring_link.link_id),
+            _ring_client(suresight_test_keys, endpoint, active_ring_link.link_id),
             frozenset({_CAMERA_ID}),
             datetime(2026, 12, 9, 12, 0, tzinfo=UTC),
         )

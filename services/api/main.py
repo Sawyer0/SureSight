@@ -14,6 +14,10 @@ from services.api.metrics import ApiMetrics
 from services.api.settings import Settings
 from services.api.status import register_status_routes
 
+from suresight_core.channels.delivery_metrics import DeliveryMetrics
+from suresight_core.channels.provider_factory import (
+    configured_providers as build_delivery_providers,
+)
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
 from suresight_core.http.error_boundaries import register_fastapi_error_boundaries
 from suresight_core.ring.settings import RingSettings
@@ -111,22 +115,47 @@ def create_app(
     register_status_routes(app, configured)
     register_confirmation_routes(app, configured, resume_client)
     from services.api.routes.alexa import register_alexa_routes
+    from services.api.routes.alexa_smart_home import register_alexa_smart_home_routes
     from services.api.routes.email_webhooks import register_email_webhook_routes
+    from services.api.routes.package_watch_settings import (
+        register_package_camera_settings_routes,
+    )
     from services.api.routes.push_subscriptions import register_push_subscription_routes
 
     register_email_webhook_routes(app, configured)
     register_push_subscription_routes(app, configured)
+    register_package_camera_settings_routes(app, configured)
     register_alexa_routes(app, configured)
+    if (
+        configured.alexa_smart_home_bridge_secret is not None
+        and configured.alexa_lwa_client_id is not None
+        and configured.alexa_lwa_client_secret is not None
+        and configured.alexa_event_gateway_url is not None
+        and configured.alexa_token_keys
+        and configured.alexa_smart_home_skill_id is not None
+    ):
+        register_alexa_smart_home_routes(app, configured)
     if ring_settings is not None:
+        package_preview_metrics = DeliveryMetrics()
+        package_preview_providers = build_delivery_providers(configured_providers)
         from services.api.routes.live_camera import (
             register_live_camera_start_route,
             register_live_camera_stop_route,
+        )
+        from services.api.routes.package_watch_preview import (
+            register_package_watch_preview_route,
         )
         from services.api.routes.ring_oauth import register_ring_oauth_routes
         from services.api.routes.ring_webhooks import register_ring_webhook_routes
 
         register_live_camera_start_route(app, configured, ring_settings)
         register_live_camera_stop_route(app, configured, ring_settings)
+        register_package_watch_preview_route(
+            app,
+            configured,
+            package_preview_providers,
+            package_preview_metrics,
+        )
         register_ring_oauth_routes(app, configured, ring_settings)
         register_ring_webhook_routes(app, configured, ring_settings)
     configure_service_telemetry(

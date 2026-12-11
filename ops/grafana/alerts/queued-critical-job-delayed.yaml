@@ -3,7 +3,7 @@ kind: AlertRule
 metadata:
   name: suresight-queued-critical-job-delayed
   annotations:
-    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.app/folder: ftb46p
     grafana.com/provenance: api
 spec:
   title: SureSight safety-critical worker job is queued over five minutes
@@ -21,7 +21,7 @@ spec:
     description: Inspect worker replicas and the durable job queue; a safety-critical job is over five minutes past run_at.
   expressions:
     A:
-      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      datasourceUID: grafanacloud-prom
       relativeTimeRange:
         from: 5m
         to: 0s

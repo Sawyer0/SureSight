@@ -20,6 +20,7 @@ from services.agent.metrics import AgentMetrics
 from services.agent.resume import ResumeRequest
 from services.agent.settings import Settings
 
+from support_keys import SureSightTestKeys
 from suresight_core.authz.session_tokens import verify_session_token
 from suresight_core.jobs.ids import new_ulid
 
@@ -27,8 +28,9 @@ from suresight_core.jobs.ids import new_ulid
 @pytest.mark.asyncio
 async def test_turn_streams_typed_card_and_isolates_fresh_mcp_token(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
-    key = "y" * 32
+    key = suresight_test_keys.text("agent-chat-session")
     settings = configured_settings(key)
     request = build_request(new_ulid())
     transports: list[FakeTransport] = []

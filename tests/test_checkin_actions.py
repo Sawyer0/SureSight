@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
-from psycopg import connect
+from psycopg import Connection, connect
 
 from database_settings import DatabaseSettings
+from suresight_core.checkins import actions as checkin_actions_module
 from suresight_core.checkins.actions import (
     answer_check_in,
     create_extra_check_in,
@@ -24,10 +26,137 @@ from suresight_core.db.pools import create_runtime_pool
 from suresight_core.db.usage_counters import UsageLimitError, consume_daily_usage
 from suresight_core.emergencies.actions import apply_emergency_action, escalate_missed_check_in
 from suresight_core.emergencies.errors import EmergencyError
+from suresight_core.jobs.worker_jobs import enqueue_worker_job
 
 
 def _dsn() -> str:
     return DatabaseSettings.load().database_url
+
+
+def test_later_schedules_one_30_minute_retry_and_never_confirms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec camera-state-routine-triggers: one later schedules exactly +30m, not okay."""
+    home_id, check_in_id, member_id, user_id = (uuid4() for _ in range(4))
+    now = datetime(2026, 12, 11, 15, tzinfo=UTC)
+    connection = _CheckInActionConnection(check_in_id, user_id)
+    queued_jobs: list[dict[str, object]] = []
+
+    def consent_active(
+        _connection: Connection[tuple[object, ...]], _home_id: UUID, _member_id: UUID
+    ) -> bool:
+        return True
+
+    def enqueue(
+        _connection: Connection[tuple[object, ...]],
+        *,
+        kind: str,
+        payload: Mapping[str, object],
+        run_at: datetime,
+        idempotency_key: str,
+        ignore_duplicate_idempotency_key: bool = False,
+        **_kwargs: object,
+    ) -> int:
+        queued_jobs.append(
+            {
+                "kind": kind,
+                "payload": dict(payload),
+                "run_at": run_at,
+                "idempotency_key": idempotency_key,
+                "ignore_duplicate_idempotency_key": ignore_duplicate_idempotency_key,
+            }
+        )
+        return len(queued_jobs)
+
+    monkeypatch.setattr(checkin_actions_module, "resident_check_in_consent_active", consent_active)
+    monkeypatch.setattr(checkin_actions_module, "enqueue_worker_job", enqueue)
+
+    status = answer_check_in(
+        cast(Connection[tuple[object, ...]], connection),
+        home_id=home_id,
+        check_in_id=check_in_id,
+        member_id=member_id,
+        user_id=user_id,
+        member_role="person_at_home",
+        channel="alexa",
+        answer="later",
+        now=now,
+    )
+
+    assert status == "LATER_USED"
+    assert connection.status == "later_used"
+    assert len(queued_jobs) == 1
+    assert queued_jobs[0] == {
+        "kind": "check_in_due",
+        "payload": {"check_in_id": str(check_in_id), "check_in_later_snooze": True},
+        "run_at": now + timedelta(minutes=30),
+        "idempotency_key": f"check-in-later:{check_in_id}",
+        "ignore_duplicate_idempotency_key": True,
+    }
+    assert connection.missed_timeout_at == now + timedelta(minutes=45)
+    assert connection.missed_timeout_status == "queued"
+    assert connection.missed_timeout_lock is None
+    assert "status IN ('queued', 'running')" in connection.missed_timeout_statement
+    assert "lease_until = NULL" in connection.missed_timeout_statement
+
+    with pytest.raises(CheckInError, match="one-time later"):
+        answer_check_in(
+            cast(Connection[tuple[object, ...]], connection),
+            home_id=home_id,
+            check_in_id=check_in_id,
+            member_id=member_id,
+            user_id=user_id,
+            member_role="person_at_home",
+            channel="alexa",
+            answer="later",
+            now=now + timedelta(minutes=30),
+        )
+    assert len(queued_jobs) == 1
+    assert connection.status == "later_used"
+
+
+class _CheckInCursor:
+    def __init__(self, row: tuple[object, ...] | None, rowcount: int = 1) -> None:
+        self._row = row
+        self.rowcount = rowcount
+
+    def fetchone(self) -> tuple[object, ...] | None:
+        return self._row
+
+
+class _CheckInActionConnection:
+    def __init__(self, check_in_id: UUID, user_id: UUID) -> None:
+        self.check_in_id = check_in_id
+        self.user_id = user_id
+        self.status = "prompted"
+        self.missed_timeout_at: datetime | None = None
+        self.missed_timeout_status: str | None = None
+        self.missed_timeout_lock: str | None = None
+        self.missed_timeout_statement = ""
+
+    def execute(self, statement: str, parameters: object = None) -> _CheckInCursor:
+        if "SELECT user_id, role FROM app.members" in statement:
+            return _CheckInCursor((self.user_id, "person_at_home"))
+        if "SELECT checkins_enabled FROM app.homes" in statement:
+            return _CheckInCursor((True,))
+        if "SELECT status FROM app.check_ins" in statement:
+            return _CheckInCursor((self.status,))
+        if "UPDATE app.check_ins SET status = %s" in statement:
+            if not isinstance(parameters, tuple):
+                raise AssertionError("Check-in update parameters were not a tuple")
+            self.status = cast(str, parameters[0])
+            return _CheckInCursor((self.check_in_id,))
+        if "SELECT checkin_wait_minutes FROM app.homes" in statement:
+            return _CheckInCursor((15,))
+        if "UPDATE app.worker_jobs" in statement:
+            if not isinstance(parameters, tuple):
+                raise AssertionError("Timeout update parameters were not a tuple")
+            self.missed_timeout_at = cast(datetime, parameters[0])
+            self.missed_timeout_status = "queued"
+            self.missed_timeout_lock = None
+            self.missed_timeout_statement = statement
+            return _CheckInCursor(None, 1)
+        raise AssertionError(f"Unexpected check-in SQL: {statement}")
 
 
 @pytest.fixture
@@ -130,6 +259,22 @@ def test_checkin_requires_opt_in_and_person_at_home_consent(
             user_id=holder_user_id,
             member_role="holder",
             now=now,
+        )
+        connection.execute(
+            "UPDATE app.check_ins SET status = 'prompted', prompted_at = %s WHERE id = %s",
+            (now, check_in_id),
+        )
+        wait = connection.execute(
+            "SELECT checkin_wait_minutes FROM app.homes WHERE id = %s", (home_id,)
+        ).fetchone()
+        assert wait is not None and isinstance(wait[0], int)
+        enqueue_worker_job(
+            connection,
+            kind="check_in_missed",
+            home_id=home_id,
+            payload={"check_in_id": str(check_in_id)},
+            run_at=now + timedelta(minutes=wait[0]),
+            idempotency_key=f"check-in-missed:{check_in_id}",
         )
         assert (
             answer_check_in(

@@ -12,6 +12,7 @@ import pytest
 from psycopg import connect
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.jobs.ids import require_ulid
 from suresight_core.ring.webhooks import ingest_ring_webhook, verify_ring_signature
 
@@ -25,18 +26,25 @@ from suresight_core.ring.webhooks import ingest_ring_webhook, verify_ring_signat
         ("sha256=" + "g" * 64, False),
     ],
 )
-def test_ring_signature_rejects_invalid_headers(signature: str | None, expected: bool) -> None:
+def test_ring_signature_rejects_invalid_headers(
+    signature: str | None,
+    expected: bool,
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Reject absent, malformed, or mismatched signature headers."""
     body = b'{"data":{"type":"device_online"}}'
     supplied = signature or ""
 
-    assert verify_ring_signature(body, supplied, "ring-webhook-signing-key") is expected
+    key = suresight_test_keys.text("ring-webhook-invalid-header")
+    assert verify_ring_signature(body, supplied, key) is expected
 
 
-def test_ring_signature_accepts_exact_raw_body_hmac() -> None:
+def test_ring_signature_accepts_exact_raw_body_hmac(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Accept only the HMAC computed over the exact raw JSON bytes."""
     body = b'{ "data": {"type":"device_online"} }'
-    key = "ring-webhook-signing-key"
+    key = suresight_test_keys.text("ring_webhook_signature")
     digest = hmac.new(key.encode(), body, hashlib.sha256).hexdigest()
 
     assert verify_ring_signature(body, f"sha256={digest}", key)

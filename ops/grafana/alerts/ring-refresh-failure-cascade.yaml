@@ -3,7 +3,7 @@ kind: AlertRule
 metadata:
   name: suresight-ring-refresh-failure-cascade
   annotations:
-    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.app/folder: ftb46p
     grafana.com/provenance: api
 spec:
   title: SureSight Ring token refresh failures are cascading
@@ -23,7 +23,7 @@ spec:
     receiver: suresight-ops-email
   expressions:
     A:
-      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      datasourceUID: grafanacloud-prom
       relativeTimeRange:
         from: 15m
         to: 0s

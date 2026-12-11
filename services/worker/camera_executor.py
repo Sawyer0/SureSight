@@ -9,11 +9,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
+import cv2
 import httpx
+import numpy as np
 from services.worker.camera_contracts import (
     CameraLookRequest,
     CameraLookResult,
 )
+from services.worker.package_watch_jobs import PackageCropResult
 from services.worker.worker_metrics import WorkerMetrics
 
 from suresight_core.db.worker_connections import connect_worker_database
@@ -117,6 +120,38 @@ class RingCameraLookExecutor:
             raise
         return self._analyze(captured, request)
 
+    def capture_package_crop(self, request: CameraLookRequest) -> PackageCropResult:
+        """Return one quality-gated JPEG crop for in-memory package classification."""
+        source = self._frame_source_factory(request)
+        now = datetime.now(UTC)
+        power = CapturePower.WIRED if request.power_source == "wired" else CapturePower.BATTERY
+        capture_request = CaptureRequest(
+            device_id=request.ring_device_id,
+            since=now - timedelta(hours=24),
+            power=power,
+            stream_protocol=self._vision_settings.stream_protocol,
+            live_transport_verified=self._vision_settings.live_transport_verified,
+        )
+        try:
+            if self._whep_http_client is None or self._whep_event_loop is None:
+                captured = asyncio.run(capture_frames(source, capture_request))
+            else:
+                future = asyncio.run_coroutine_threadsafe(
+                    capture_frames(source, capture_request), self._whep_event_loop
+                )
+                try:
+                    captured = future.result(timeout=WIRED_CAPTURE_TIMEOUT_SECONDS + 5)
+                except concurrent.futures.TimeoutError as error:
+                    future.cancel()
+                    raise SureSightError(
+                        "DEVICE_OFFLINE", "Camera capture exceeded its process time limit"
+                    ) from error
+        except SureSightError as error:
+            if error.code == "LIVE_TRANSPORT_UNVERIFIED":
+                return PackageCropResult("UNCLEAR", None, None)
+            raise
+        return _package_crop_result(captured, request)
+
     def _ring_source(self, request: CameraLookRequest) -> FrameSource:
         with connect_worker_database(self._database_url) as connection:
             row = connection.execute(
@@ -218,6 +253,49 @@ class FrameSourceFactory(Protocol):
     def __call__(self, request: CameraLookRequest) -> FrameSource: ...
 
 
+def _package_crop_result(captured: CapturedFrames, request: CameraLookRequest) -> PackageCropResult:
+    if request.crop_bbox is None:
+        raise ValueError("Package crop coordinates are required for classification")
+    last_result: LensResult | None = None
+    for frame in captured.frames:
+        checked = check_frame(
+            frame,
+            baseline_signature=request.baseline_signature,
+            previous_crop_digest=request.previous_crop_digest,
+            crop_bbox=request.crop_bbox,
+        )
+        last_result = checked
+        if checked.outcome != LensOutcome.CLEAR:
+            return PackageCropResult(checked.outcome.value, checked.crop_digest, None)
+        if checked.meaningful_change:
+            return _encode_package_crop(frame, request.crop_bbox, checked.crop_digest)
+    if last_result is None:
+        return PackageCropResult("CAMERA_CANT_SEE", None, None)
+    return PackageCropResult("clear_no_change", last_result.crop_digest, None)
+
+
+def _encode_package_crop(
+    frame: bytes,
+    crop_bbox: tuple[float, float, float, float],
+    digest: str | None,
+) -> PackageCropResult:
+    image = cv2.imdecode(np.frombuffer(frame, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        return PackageCropResult("UNCLEAR", digest, None)
+    height, width = image.shape[:2]
+    left, top, right, bottom = crop_bbox
+    crop = image[
+        int(top * height) : int(bottom * height),
+        int(left * width) : int(right * width),
+    ]
+    if crop.size == 0:
+        return PackageCropResult("UNCLEAR", digest, None)
+    success, encoded = cv2.imencode(".jpg", crop)
+    if not success:
+        return PackageCropResult("UNCLEAR", digest, None)
+    return PackageCropResult("clear", digest, encoded.tobytes())
+
+
 def build_camera_executor(
     database_url: str,
     ring_settings: RingSettings,
@@ -235,4 +313,5 @@ def _lens_result(result: LensResult) -> CameraLookResult:
         baseline_signature=result.baseline_signature,
         crop_digest=result.crop_digest,
         first_frame_bbox=None,
+        frame_too_dark=result.frame_too_dark,
     )

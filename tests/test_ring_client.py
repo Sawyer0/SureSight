@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import threading
 from collections.abc import Iterator
@@ -19,6 +18,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import SecretStr
 
+from support_keys import SureSightTestKeys
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring import oauth_client as ring_oauth_client
 from suresight_core.ring.client import RingClient
@@ -61,17 +61,19 @@ def ring_api() -> Iterator[tuple[str, RingApiState]]:
     server.server_close()
 
 
-def _settings(api_base_url: str, token_endpoint_url: str | None = None) -> RingSettings:
+def _settings(
+    suresight_test_keys: SureSightTestKeys, api_base_url: str, token_endpoint_url: str | None = None
+) -> RingSettings:
     """Create valid Ring settings for a loopback API endpoint."""
     return RingSettings(
         oauth_client_id=SecretStr("test-client"),
         oauth_client_secret=SecretStr("test-secret"),
-        appstore_hmac_key=SecretStr("h" * 32),
-        webhook_signing_key=SecretStr("w" * 32),
+        appstore_hmac_key=suresight_test_keys.secret("ring-appstore-hmac"),
+        webhook_signing_key=suresight_test_keys.secret("ring-webhook-signing"),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),
-        token_encryption_keys={1: SecretStr(base64.b64encode(b"k" * 32).decode("ascii"))},
+        token_encryption_keys={1: SecretStr(suresight_test_keys.base64("ring-token-encryption"))},
         current_key_version=1,
         api_base_url=api_base_url,
         token_endpoint_url=token_endpoint_url or "https://oauth.ring.invalid/token",
@@ -81,9 +83,11 @@ def _settings(api_base_url: str, token_endpoint_url: str | None = None) -> RingS
     )
 
 
-def _client(endpoint: str, link_id: UUID, waits: list[float]) -> RingClient:
+def _client(
+    suresight_test_keys: SureSightTestKeys, endpoint: str, link_id: UUID, waits: list[float]
+) -> RingClient:
     """Create a client with deterministic, nonblocking retry timing."""
-    settings = _settings(endpoint)
+    settings = _settings(suresight_test_keys, endpoint)
     return RingClient(
         settings,
         link_id,
@@ -94,6 +98,7 @@ def _client(endpoint: str, link_id: UUID, waits: list[float]) -> RingClient:
 
 
 def test_ring_client_sends_required_headers_and_retries_transient_status(
+    suresight_test_keys: SureSightTestKeys,
     ring_api: tuple[str, RingApiState],
 ) -> None:
     """Transient 5xx responses retry with bounded jitter and required headers."""
@@ -101,7 +106,7 @@ def test_ring_client_sends_required_headers_and_retries_transient_status(
     state.statuses = [503]
     waits: list[float] = []
     link_id = uuid4()
-    settings = _settings(endpoint)
+    settings = _settings(suresight_test_keys, endpoint)
 
     response = RingClient(
         settings,
@@ -119,7 +124,9 @@ def test_ring_client_sends_required_headers_and_retries_transient_status(
     assert waits == [0.01]
 
 
-def test_ring_client_refreshes_request_headers_for_each_retry() -> None:
+def test_ring_client_refreshes_request_headers_for_each_retry(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Each retry obtains fresh authorization headers from the token provider."""
     headers: list[str] = []
     tokens = iter(("first-token", "rotated-token"))
@@ -147,7 +154,7 @@ def test_ring_client_refreshes_request_headers_for_each_retry() -> None:
     opener = cast(OpenerDirector, Opener())
 
     client = RingClient(
-        _settings("https://api.ring.invalid"),
+        _settings(suresight_test_keys, "https://api.ring.invalid"),
         uuid4(),
         lambda _: next(tokens),
         sleep=lambda _: None,
@@ -163,7 +170,7 @@ def test_ring_client_refreshes_request_headers_for_each_retry() -> None:
     ]
 
 
-def test_ring_client_closes_http_error_before_retry() -> None:
+def test_ring_client_closes_http_error_before_retry(suresight_test_keys: SureSightTestKeys) -> None:
     """A transient HTTP error response is closed before the retry is sent."""
     error = HTTPError("https://ring.invalid/devices", 503, "unavailable", Message(), BytesIO(b""))
 
@@ -190,13 +197,17 @@ def test_ring_client_closes_http_error_before_retry() -> None:
     opener = cast(OpenerDirector, Opener())
 
     client = RingClient(
-        _settings("https://api.ring.invalid"), uuid4(), lambda _: "token", opener=opener
+        _settings(suresight_test_keys, "https://api.ring.invalid"),
+        uuid4(),
+        lambda _: "token",
+        opener=opener,
     )
 
     assert client.request_json("GET", "/v1/devices") == {"ok": True}
 
 
 def test_oauth_authorization_code_exchange_uses_oauth_client_module(
+    suresight_test_keys: SureSightTestKeys,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The Ring OAuth client owns code exchange and validates returned tokens."""
@@ -229,7 +240,7 @@ def test_oauth_authorization_code_exchange_uses_oauth_client_module(
         return opener
 
     monkeypatch.setattr(ring_oauth_client, "build_ring_http_opener", build_opener_for_test)
-    settings = _settings("https://api.ring.invalid")
+    settings = _settings(suresight_test_keys, "https://api.ring.invalid")
 
     tokens = ring_oauth_client.RingTokenClient(settings).exchange_authorization_code(
         "authorization-code"
@@ -248,7 +259,9 @@ def test_oauth_authorization_code_exchange_uses_oauth_client_module(
     assert tokens.refresh_token.get_secret_value() == "refresh-value"
 
 
-def test_media_redirect_strips_ring_credentials_outside_api_origin() -> None:
+def test_media_redirect_strips_ring_credentials_outside_api_origin(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """A Ring bearer token and hardware identity never reach a signed media host."""
     target_headers: list[dict[str, str]] = []
 
@@ -282,7 +295,7 @@ def test_media_redirect_strips_ring_credentials_outside_api_origin() -> None:
     ring_thread = threading.Thread(target=ring_server.serve_forever, daemon=True)
     ring_thread.start()
     endpoint = f"http://127.0.0.1:{ring_server.server_port}"
-    client = RingClient(_settings(endpoint), uuid4(), lambda _: "ring-access")
+    client = RingClient(_settings(suresight_test_keys, endpoint), uuid4(), lambda _: "ring-access")
 
     try:
         payload = client.request_media("POST", "/v1/media/image/download", payload={})
@@ -301,15 +314,21 @@ def test_media_redirect_strips_ring_credentials_outside_api_origin() -> None:
 
 
 @pytest.mark.parametrize("endpoint", ["http://ring.invalid/token", "ftp://ring.invalid/token"])
-def test_ring_settings_reject_insecure_token_endpoint(endpoint: str) -> None:
+def test_ring_settings_reject_insecure_token_endpoint(
+    suresight_test_keys: SureSightTestKeys, endpoint: str
+) -> None:
     """OAuth credentials cannot be sent to non-HTTPS remote endpoints."""
     with pytest.raises(ValueError):
-        _settings("https://api.ring.invalid", endpoint)
+        _settings(suresight_test_keys, "https://api.ring.invalid", endpoint)
 
 
-def test_ring_settings_allow_loopback_token_endpoint_for_tests() -> None:
+def test_ring_settings_allow_loopback_token_endpoint_for_tests(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Loopback HTTP remains available for local OAuth protocol fixtures."""
-    settings = _settings("https://api.ring.invalid", "http://127.0.0.1:43129/token")
+    settings = _settings(
+        suresight_test_keys, "https://api.ring.invalid", "http://127.0.0.1:43129/token"
+    )
 
     assert settings.token_endpoint_url == "http://127.0.0.1:43129/token"
 
@@ -323,6 +342,7 @@ def test_ring_settings_allow_loopback_token_endpoint_for_tests() -> None:
     ],
 )
 def test_ring_client_maps_permanent_status_without_retry(
+    suresight_test_keys: SureSightTestKeys,
     ring_api: tuple[str, RingApiState],
     status: int,
     expected_code: str,
@@ -333,17 +353,19 @@ def test_ring_client_maps_permanent_status_without_retry(
     waits: list[float] = []
 
     with pytest.raises(SureSightError) as raised:
-        _client(endpoint, uuid4(), waits).request_json("GET", "/v1/devices")
+        _client(suresight_test_keys, endpoint, uuid4(), waits).request_json("GET", "/v1/devices")
 
     assert raised.value.code == expected_code
     assert len(state.headers) == 1
     assert waits == []
 
 
-def test_ring_settings_reject_insecure_api_and_proxy_urls() -> None:
+def test_ring_settings_reject_insecure_api_and_proxy_urls(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Outbound Ring endpoints cannot silently use unencrypted HTTP."""
     with pytest.raises(ValueError):
-        _settings("http://ring.invalid")
+        _settings(suresight_test_keys, "http://ring.invalid")
 
 
 def test_ring_api_base_url_uses_documented_ring_host() -> None:

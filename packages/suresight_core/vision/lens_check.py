@@ -38,6 +38,7 @@ class LensResult(BaseModel):
     meaningful_change: bool
     baseline_signature: bytes = Field(repr=False)
     crop_digest: str | None = None
+    frame_too_dark: bool = False
 
 
 def check_frame(
@@ -62,7 +63,14 @@ def check_frame(
     glare_fraction = float(np.count_nonzero(grayscale >= 250)) / float(grayscale.size)
     signature = _signature(grayscale)
 
-    if mean_luma < MIN_FRAME_MEAN or blur_score < MIN_FRAME_LAPLACIAN_VARIANCE:
+    if mean_luma < MIN_FRAME_MEAN:
+        return LensResult(
+            outcome=LensOutcome.CAMERA_CANT_SEE,
+            meaningful_change=False,
+            baseline_signature=signature,
+            frame_too_dark=True,
+        )
+    if blur_score < MIN_FRAME_LAPLACIAN_VARIANCE:
         return LensResult(
             outcome=LensOutcome.CAMERA_CANT_SEE,
             meaningful_change=False,

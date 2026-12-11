@@ -37,27 +37,57 @@ def validate_creation_request(
     if not changes:
         raise ValueError("changes are required")
     approvers = _unique_ids(required_approver_ids, "required_approver_ids")
-    if not approvers or claims.member_id not in approvers:
+    _validate_approval_requirements(
+        claims,
+        changes,
+        approval_mode,
+        channel,
+        approvers,
+        langgraph_thread_id,
+    )
+    return claims.home_id, claims.member_id, claims.user_id, approvers
+
+
+def _validate_approval_requirements(
+    claims: SessionClaims,
+    changes: Sequence[ValidatedChange],
+    approval_mode: ApprovalMode,
+    channel: ApprovalChannel,
+    approvers: tuple[UUID, ...],
+    langgraph_thread_id: str | None,
+) -> None:
+    independent_camera_settings = any(
+        change.kind == "set_camera_virtual_sensors" for change in changes
+    )
+    if independent_camera_settings:
+        if approval_mode != "multi_party" or not approvers or claims.member_id in approvers:
+            raise ValueError(
+                "camera virtual-sensor settings require an approver other than the requester"
+            )
+    elif not approvers or claims.member_id not in approvers:
         raise ValueError("the caller must be one of the required approvers")
     if approval_mode == "caller_only" and approvers != (claims.member_id,):
         raise ValueError("caller_only confirmations require only the caller as approver")
-    if approval_mode == "multi_party" and len(approvers) < 2:
+    if approval_mode == "multi_party" and len(approvers) < 2 and not independent_camera_settings:
         raise ValueError("multi_party confirmations require at least two approvers")
     if approval_mode == "caller_only" and channel == "app" and not langgraph_thread_id:
         raise ValueError("caller-only app confirmations require a LangGraph thread")
-    return claims.home_id, claims.member_id, claims.user_id, approvers
 
 
 def verify_current_members(
     connection: Connection[tuple[object, ...]],
     claims: SessionClaims,
     approvers: tuple[UUID, ...],
+    changes: Sequence[ValidatedChange],
 ) -> None:
     if claims.home_id is None or claims.member_id is None or claims.user_id is None:
         raise ConfirmationError("FORBIDDEN_ROLE", "A verified member session is required")
+    independent_camera_settings = any(
+        change.kind == "set_camera_virtual_sensors" for change in changes
+    )
     rows = connection.execute(
         """
-        SELECT id FROM app.members
+        SELECT id, role FROM app.members
         WHERE home_id = %s AND invite_status = 'accepted'
           AND id = ANY(%s) FOR SHARE
         """,
@@ -66,6 +96,12 @@ def verify_current_members(
     if {row[0] for row in rows} != {*approvers, claims.member_id}:
         raise ConfirmationError(
             "FORBIDDEN_ROLE", "A required approver is not an accepted home member"
+        )
+    if independent_camera_settings and any(
+        row[1] not in {"holder", "manager"} for row in rows if row[0] in approvers
+    ):
+        raise ConfirmationError(
+            "FORBIDDEN_ROLE", "Camera settings require an accepted holder or manager approver"
         )
     actor = connection.execute(
         """
@@ -88,7 +124,7 @@ def verify_approver(
         raise ConfirmationError("FORBIDDEN_ROLE", "This member is not a required approver")
     row = connection.execute(
         """
-        SELECT 1 FROM app.members
+        SELECT role FROM app.members
         WHERE id = %s AND home_id = %s AND invite_status = 'accepted'
         FOR SHARE
         """,
@@ -96,6 +132,15 @@ def verify_approver(
     ).fetchone()
     if row is None:
         raise ConfirmationError("FORBIDDEN_ROLE", "Approver membership is no longer active")
+    is_camera_settings = any(
+        change.get("type") == "set_camera_virtual_sensors" for change in confirmation.changes
+    )
+    if is_camera_settings and (
+        member_id == confirmation.actor_member_id or row[0] not in {"holder", "manager"}
+    ):
+        raise ConfirmationError(
+            "FORBIDDEN_ROLE", "Camera settings require a different holder or manager"
+        )
 
 
 def _unique_ids(values: Sequence[UUID], field: str) -> tuple[UUID, ...]:

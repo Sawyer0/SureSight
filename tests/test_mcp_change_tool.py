@@ -23,6 +23,7 @@ from services.mcp.change_confirmation_flow import (
 from services.mcp.change_tool import create_change_tool
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.changes.confirmations import create_pending_confirmation
 from suresight_core.changes.contracts import validate_change_batch
@@ -79,12 +80,16 @@ def _claims(thread_id: str | None = None) -> SessionClaims:
     )
 
 
-def test_change_tool_registers_public_name_and_contract_arguments() -> None:
+def test_change_tool_registers_public_name_and_contract_arguments(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     server = FastMCP("SureSight test")
     server.tool(name="change")(
         create_change_tool(
             "https://app.example.test",
-            TokenKeyring(current_version=1, keys={1: b"k" * 32}),
+            TokenKeyring(
+                current_version=1, keys={1: suresight_test_keys.raw("mcp-change-tool-token")}
+            ),
         )
     )
     registered = asyncio.run(server.get_tool("change"))
@@ -184,6 +189,7 @@ def test_signed_claim_supplies_thread_id() -> None:
 @pytest.mark.parametrize("terminal_status", ("applied", "declined"))
 def test_terminal_batch_can_be_proposed_again(
     terminal_status: str,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """A terminal row with the same hash does not suppress a later proposal."""
     dsn = DatabaseSettings.load().database_url
@@ -247,7 +253,9 @@ def test_terminal_batch_can_be_proposed_again(
         result = asyncio.run(
             create_change_tool(
                 "https://app.example.test",
-                TokenKeyring(current_version=1, keys={1: b"k" * 32}),
+                TokenKeyring(
+                    current_version=1, keys={1: suresight_test_keys.raw("mcp-change-tool-token")}
+                ),
             )(
                 str(home_id),
                 changes,
@@ -280,7 +288,9 @@ def test_terminal_batch_can_be_proposed_again(
     (("approved", None), ("declined", "DECLINED")),
 )
 def test_caller_only_resume_routes_exact_confirmation(
-    resume_status: str, expected_error: str | None
+    resume_status: str,
+    expected_error: str | None,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """The real change tool applies approval or surfaces decline for the signed row."""
     dsn = DatabaseSettings.load().database_url
@@ -303,7 +313,9 @@ def test_caller_only_resume_routes_exact_confirmation(
     )
     changes: list[dict[str, object]] = [{"type": "set_look_in_pause", "params": {"paused": True}}]
     pool: ConnectionPool = create_write_pool(dsn)
-    keyring = TokenKeyring(current_version=1, keys={1: b"k" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("mcp-change-tool-token")}
+    )
     tool = create_change_tool("https://app.example.test", keyring)
     try:
         with connect(dsn) as connection:

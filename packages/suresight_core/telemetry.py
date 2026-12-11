@@ -91,6 +91,21 @@ _METRIC_VALUE_ALLOWLIST: dict[str, frozenset[str]] = {
             "ring_integration_completions",
         }
     ),
+    "job_kind": frozenset(
+        {
+            "check_in_due",
+            "check_in_missed",
+            "slo_evaluation",
+            "emergency_wave",
+            "ring_link_lapsed",
+            "nightly_sweep",
+            "sweep_aggregate",
+            "storm_check",
+            "watch",
+            "camera_look",
+            "alexa_change_report",
+        }
+    ),
     "result": frozenset({"success", "error", "failure", "degraded", "dead", "queued"}),
     "error_code": frozenset(ERROR_DISPOSITIONS),
 }

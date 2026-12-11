@@ -10,7 +10,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg import connect
-from pydantic import SecretStr
 from services.worker.admin_jobs import register_admin_job_routes
 from services.worker.camera_sweep_jobs import dispatch_nightly_sweep, terminal_camera_child
 from services.worker.checkin_schedules import reconcile_daily_check_ins
@@ -22,6 +21,7 @@ from services.worker.runner import (
 from services.worker.settings import Settings as WorkerSettings
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.checkins.consent import record_person_at_home_consent
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.worker_jobs import (
@@ -85,15 +85,15 @@ def opted_in_home() -> Iterator[tuple[UUID, UUID, UUID, UUID, UUID]]:
         )
 
 
-def _worker_settings(database_url: str) -> WorkerSettings:
+def _worker_settings(database_url: str, suresight_test_keys: SureSightTestKeys) -> WorkerSettings:
     return WorkerSettings(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
         agent_internal_url="http://agent.invalid",
-        agent_internal_token=SecretStr("synthetic-worker-agent-token"),
+        agent_internal_token=suresight_test_keys.secret("worker-runner-agent"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
         worker_id=f"worker-{uuid4()}",
-        admin_operator_token=SecretStr("synthetic-operator-token"),
+        admin_operator_token=suresight_test_keys.secret("worker-runner-admin"),
     )
 
 
@@ -229,11 +229,12 @@ def test_nightly_sweep_fanout_retry_and_terminal_fanin(
 
 def test_prompt_wait_and_missed_escalation_jobs(
     opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """A due job prompts once, schedules its wait, and then opens an emergency."""
     home_id, *_ = opted_in_home
     due_at = datetime(2026, 12, 9, 14, tzinfo=UTC)
-    settings = _worker_settings(_dsn())
+    settings = _worker_settings(_dsn(), suresight_test_keys)
     with connect(_dsn(), autocommit=True) as connection:
         reconcile_daily_check_ins(connection, due_at)
         daily = connection.execute(
@@ -266,11 +267,12 @@ def test_prompt_wait_and_missed_escalation_jobs(
 
 def test_quiet_hours_deferred_check_in_is_rescheduled(
     opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id, _, _, _, resident_id = opted_in_home
     now = datetime(2026, 12, 9, 4, tzinfo=UTC)
     check_in_id = uuid4()
-    settings = _worker_settings(_dsn())
+    settings = _worker_settings(_dsn(), suresight_test_keys)
     with connect(_dsn(), autocommit=True) as connection:
         connection.execute(
             """UPDATE app.members SET quiet_hours =
@@ -314,11 +316,12 @@ def test_quiet_hours_deferred_check_in_is_rescheduled(
 
 def test_quiet_hours_deferred_ring_link_alert_is_rescheduled(
     opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id, _, _, holder_id, _ = opted_in_home
     now = datetime(2026, 12, 9, 4, tzinfo=UTC)
     request_id = new_ulid()
-    settings = _worker_settings(_dsn())
+    settings = _worker_settings(_dsn(), suresight_test_keys)
     with connect(_dsn(), autocommit=True) as connection:
         connection.execute(
             """UPDATE app.members SET quiet_hours =
@@ -344,13 +347,14 @@ def test_quiet_hours_deferred_ring_link_alert_is_rescheduled(
 
 def test_emergency_waves_allow_each_rank_its_configured_response_window(
     opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """The wave runner queues recipients in rank order and marks exhausted circles."""
     home_id, _, _, holder_id, _ = opted_in_home
     emergency_id = uuid4()
     check_in_id = uuid4()
     now = datetime(2026, 12, 9, 15, tzinfo=UTC)
-    settings = _worker_settings(_dsn())
+    settings = _worker_settings(_dsn(), suresight_test_keys)
     with connect(_dsn(), autocommit=True) as connection:
         connection.execute(
             """INSERT INTO app.check_ins (id, home_id, short_ref, kind, scheduled_for, status)
@@ -409,10 +413,11 @@ def test_emergency_waves_allow_each_rank_its_configured_response_window(
 
 def test_operator_requeue_requires_dead_status_and_audits(
     opted_in_home: tuple[UUID, UUID, UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """Only an authenticated operator can replay a dead job, with an audit row."""
     home_id, *_ = opted_in_home
-    settings = _worker_settings(_dsn())
+    settings = _worker_settings(_dsn(), suresight_test_keys)
     with connect(_dsn(), autocommit=True) as connection:
         job_id = enqueue_worker_job(
             connection,
@@ -428,7 +433,7 @@ def test_operator_requeue_requires_dead_status_and_audits(
     client = TestClient(app)
     route = f"/admin/jobs/{job_id}/requeue"
     assert client.post(route).status_code == 401
-    auth = {"Authorization": "Bearer synthetic-operator-token"}
+    auth = {"Authorization": f"Bearer {suresight_test_keys.text('worker-runner-admin')}"}
     assert client.post(route, headers=auth).status_code == 409
     with connect(_dsn(), autocommit=True) as connection:
         assert connection.execute(

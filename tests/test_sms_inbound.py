@@ -20,11 +20,10 @@ from services.api.routes.sms import register_sms_routes
 from services.api.settings import Settings
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.changes.contracts import ValidatedChange, canonical_batch_hash
 from suresight_core.jobs.ids import require_ulid
-
-_SIGNING_KEY = "test-only-inbound-sms-signing-key-32-bytes"
 
 
 class ResumeRecorder:
@@ -109,6 +108,7 @@ def sms_confirmation() -> Iterator[tuple[UUID, UUID, str]]:
 
 def _client(
     *,
+    signing_key: SecretStr,
     enabled: bool,
     recorder: ResumeRecorder | None = None,
     reply_sender: ReplyRecorder | None = None,
@@ -118,28 +118,33 @@ def _client(
         app_alembic_head="020_camera_consent_read_access",
         app_origin="https://app.example.test" if reply_sender is not None else None,
         sms_inbound_enabled=enabled,
-        sms_inbound_signing_key=SecretStr(_SIGNING_KEY),
+        sms_inbound_signing_key=signing_key,
     )
     app = FastAPI()
     register_sms_routes(app, settings, recorder, reply_sender)
     return TestClient(app)
 
 
-def _signed_body(message_id: str, phone: str, text: str) -> tuple[bytes, str]:
+def _signed_body(
+    message_id: str, phone: str, text: str, signing_key: SecretStr
+) -> tuple[bytes, str]:
     body = json.dumps(
         {"message_id": message_id, "from_phone": phone, "text": text},
         separators=(",", ":"),
     ).encode("utf-8")
-    signature = hmac.new(_SIGNING_KEY.encode(), body, hashlib.sha256).hexdigest()
+    signature = hmac.new(signing_key.get_secret_value().encode(), body, hashlib.sha256).hexdigest()
     return body, f"sha256={signature}"
 
 
-def test_inbound_sms_feature_flag_and_signature_fail_closed() -> None:
-    disabled = _client(enabled=False)
+def test_inbound_sms_feature_flag_and_signature_fail_closed(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    signing_key = suresight_test_keys.secret("sms-inbound-signature")
+    disabled = _client(enabled=False, signing_key=signing_key)
     assert disabled.post("/sms/inbound", content=b"{}").status_code == 503
 
-    enabled = _client(enabled=True)
-    body, _ = _signed_body("message-signature-check", "+12025550139", "yes")
+    enabled = _client(enabled=True, signing_key=signing_key)
+    body, _ = _signed_body("message-signature-check", "+12025550139", "yes", signing_key)
     invalid = enabled.post(
         "/sms/inbound", content=body, headers={"X-SureSight-SMS-Signature": "sha256=invalid"}
     )
@@ -148,12 +153,14 @@ def test_inbound_sms_feature_flag_and_signature_fail_closed() -> None:
 
 def test_inbound_sms_records_approval_once_and_rejects_duplicate_message(
     sms_confirmation: tuple[UUID, UUID, str],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     confirmation_id, user_id, phone = sms_confirmation
     message_id = f"message-{uuid4()}"
     recorder = ResumeRecorder()
-    client = _client(enabled=True, recorder=recorder)
-    body, signature = _signed_body(message_id, phone, "YES")
+    signing_key = suresight_test_keys.secret("sms-inbound-signature")
+    client = _client(enabled=True, recorder=recorder, signing_key=signing_key)
+    body, signature = _signed_body(message_id, phone, "YES", signing_key)
     headers = {"X-SureSight-SMS-Signature": signature}
 
     accepted = client.post("/sms/inbound", content=body, headers=headers)
@@ -183,6 +190,7 @@ def test_inbound_sms_records_approval_once_and_rejects_duplicate_message(
 
 def test_multiple_pending_sms_requests_reply_with_confirmation_links(
     sms_confirmation: tuple[UUID, UUID, str],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     confirmation_id, _, phone = sms_confirmation
     other_confirmation_id = uuid4()
@@ -214,8 +222,9 @@ def test_multiple_pending_sms_requests_reply_with_confirmation_links(
             ),
         )
     sender, message_id = ReplyRecorder(), f"message-{uuid4()}"
-    client = _client(enabled=True, reply_sender=sender)
-    body, signature = _signed_body(message_id, phone, "yes")
+    signing_key = suresight_test_keys.secret("sms-inbound-signature")
+    client = _client(enabled=True, reply_sender=sender, signing_key=signing_key)
+    body, signature = _signed_body(message_id, phone, "yes", signing_key)
 
     response = client.post(
         "/sms/inbound", content=body, headers={"X-SureSight-SMS-Signature": signature}

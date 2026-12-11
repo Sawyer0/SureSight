@@ -36,9 +36,17 @@ class SevereAlert:
 JsonGetter = Callable[[str, str], Mapping[str, object]]
 
 
-def get_json(url: str, user_agent: str) -> Mapping[str, object]:
-    """Fetch one NWS JSON document with the configured identifying User-Agent."""
-    request = Request(url, headers={"Accept": "application/geo+json", "User-Agent": user_agent})
+def get_json(
+    url: str,
+    user_agent: str,
+    *,
+    feature_flags: tuple[str, ...] = (),
+) -> Mapping[str, object]:
+    """Fetch one NWS JSON document with the configured User-Agent and feature flags."""
+    headers = {"Accept": "application/geo+json", "User-Agent": user_agent}
+    if feature_flags:
+        headers["Feature-Flags"] = ",".join(feature_flags)
+    request = Request(url, headers=headers)
     try:
         with urlopen(request, timeout=NWS_TIMEOUT_SECONDS) as response:
             decoded = json.loads(response.read())

@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from psycopg import Connection
 from pydantic import SecretStr
 
+from support_keys import SureSightTestKeys
 from suresight_core.channels.aws_sms_provider import AwsSmsProvider
 from suresight_core.channels.delivery_types import Notification
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
@@ -202,7 +203,9 @@ def test_sign_in_code_template_is_local_and_escapes_code() -> None:
     assert "<strong>123456</strong>" in html_body
 
 
-def test_resend_webhook_rejects_bad_signature_before_database_access() -> None:
+def test_resend_webhook_rejects_bad_signature_before_database_access(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     now = datetime(2026, 12, 9, 12, tzinfo=UTC)
     with pytest.raises(ValueError, match="signature is invalid"):
         apply_resend_webhook(
@@ -213,14 +216,16 @@ def test_resend_webhook_rejects_bad_signature_before_database_access() -> None:
                 "svix-timestamp": str(int(now.timestamp())),
                 "svix-signature": "v1,invalid",
             },
-            "whsec_" + base64.b64encode(b"local-webhook-key").decode("ascii"),
+            "whsec_" + suresight_test_keys.base64("resend-webhook-signature"),
             now,
         )
 
 
-def test_resend_webhook_normalizes_complaints_and_deduplicates() -> None:
+def test_resend_webhook_normalizes_complaints_and_deduplicates(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     now = datetime(2026, 12, 9, 12, tzinfo=UTC)
-    secret_bytes = b"local-webhook-key"
+    secret_bytes = suresight_test_keys.raw("resend-webhook-signature")
     secret = "whsec_" + base64.b64encode(secret_bytes).decode("ascii")
     raw_body = json.dumps(
         {

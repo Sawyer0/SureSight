@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import threading
 import time
@@ -19,6 +18,7 @@ from psycopg import connect
 from pydantic import SecretStr
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.ring.crypto import (
     TokenEncryptionError,
@@ -42,13 +42,15 @@ class RingFixture:
 
 
 @pytest.fixture
-def ring_link() -> Iterator[RingFixture]:
+def ring_link(suresight_test_keys: SureSightTestKeys) -> Iterator[RingFixture]:
     """Create one encrypted active Ring link backed by the test Postgres database."""
     dsn = DatabaseSettings.load().database_url
     user_id = uuid4()
     home_id = uuid4()
     link_id = uuid4()
-    keyring = TokenKeyring(current_version=1, keys={1: b"r" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
     _, refresh_envelope = encrypt_token(keyring, link_id, "refresh", "refresh-original")
     with connect(dsn) as connection:
         connection.execute(
@@ -141,28 +143,31 @@ def oauth_server() -> Iterator[tuple[str, OAuthServerState]]:
     server.server_close()
 
 
-def _settings(endpoint: str, keyring: TokenKeyring) -> RingSettings:
+def _settings(
+    suresight_test_keys: SureSightTestKeys, endpoint: str, keyring: TokenKeyring
+) -> RingSettings:
     """Create valid Ring settings whose token endpoint is the local test server."""
     return RingSettings(
         oauth_client_id=SecretStr("test-client"),
         oauth_client_secret=SecretStr("test-secret"),
-        appstore_hmac_key=SecretStr("h" * 32),
-        webhook_signing_key=SecretStr("w" * 32),
+        appstore_hmac_key=suresight_test_keys.secret("ring-appstore-hmac"),
+        webhook_signing_key=suresight_test_keys.secret("ring-webhook-signing"),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),
-        token_encryption_keys={
-            version: SecretStr(base64.b64encode(key).decode("ascii"))
-            for version, key in keyring.keys.items()
-        },
+        token_encryption_keys={1: SecretStr(suresight_test_keys.base64("ring-token-encryption"))},
         current_key_version=keyring.current_version,
         token_endpoint_url=endpoint,
     )
 
 
-def test_token_encryption_binds_envelope_to_link_and_kind() -> None:
+def test_token_encryption_binds_envelope_to_link_and_kind(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """AES-GCM rejects ciphertext reused for another link or token field."""
-    keyring = TokenKeyring(current_version=1, keys={1: b"k" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
     link_id = uuid4()
     version, envelope = encrypt_token(keyring, link_id, "access", "private-access")
 
@@ -173,9 +178,13 @@ def test_token_encryption_binds_envelope_to_link_and_kind() -> None:
         decrypt_token(keyring, link_id, "refresh", version, envelope)
 
 
-def test_invitation_token_encryption_binds_envelope_to_invitation() -> None:
+def test_invitation_token_encryption_binds_envelope_to_invitation(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """AES-GCM rejects invitation ciphertext reused for another invite."""
-    keyring = TokenKeyring(current_version=1, keys={1: b"i" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
     invitation_id = uuid4()
     version, envelope = encrypt_invitation_token(keyring, invitation_id, "invite-secret")
 
@@ -185,13 +194,14 @@ def test_invitation_token_encryption_binds_envelope_to_invitation() -> None:
 
 
 def test_concurrent_token_refresh_calls_ring_once(
+    suresight_test_keys: SureSightTestKeys,
     ring_link: RingFixture,
     oauth_server: tuple[str, OAuthServerState],
 ) -> None:
     """Postgres row locking lets concurrent callers share one rotated token."""
     endpoint, state = oauth_server
     dsn = DatabaseSettings.load().database_url
-    settings = _settings(endpoint, ring_link.keyring)
+    settings = _settings(suresight_test_keys, endpoint, ring_link.keyring)
 
     def get_token(_: int) -> str:
         with connect(dsn) as connection:
@@ -226,13 +236,14 @@ def test_concurrent_token_refresh_calls_ring_once(
 
 
 def test_invalid_grant_breaks_link_and_enqueues_one_job(
+    suresight_test_keys: SureSightTestKeys,
     ring_link: RingFixture,
     oauth_server: tuple[str, OAuthServerState],
 ) -> None:
     """invalid_grant persists broken state and a single idempotent lapsed job."""
     endpoint, state = oauth_server
     state.invalid_grant = True
-    settings = _settings(endpoint, ring_link.keyring)
+    settings = _settings(suresight_test_keys, endpoint, ring_link.keyring)
     dsn = DatabaseSettings.load().database_url
     request_id = new_ulid()
 

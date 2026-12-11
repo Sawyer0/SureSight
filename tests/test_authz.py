@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import os
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -25,6 +24,7 @@ from services.mcp.main import create_app
 from services.mcp.settings import Settings
 
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.authz.membership import verify_membership
 from suresight_core.authz.session_tokens import (
     SessionClaims,
@@ -37,7 +37,6 @@ from suresight_core.jobs.ids import new_ulid
 
 _ISSUER = "suresight-host"
 _AUDIENCE = "suresight-mcp"
-_SIGNING_KEY = os.urandom(32).hex().encode("ascii")
 
 
 @dataclass(frozen=True)
@@ -102,12 +101,12 @@ def member_session() -> Iterator[MemberSession]:
         connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
 
 
-def _token(claims: SessionClaims) -> str:
+def _token(claims: SessionClaims, signing_key: bytes) -> str:
     """Sign one test identity token."""
-    return mint_session_token(claims, _SIGNING_KEY)
+    return mint_session_token(claims, signing_key)
 
 
-def _expired_token(claims: SessionClaims) -> str:
+def _expired_token(claims: SessionClaims, signing_key: bytes) -> str:
     """Sign an expired token directly to exercise verifier rejection."""
     now = int(datetime.now(UTC).timestamp())
     expired_claims = claims.model_copy(update={"iat": now - 121, "exp": now - 1})
@@ -116,12 +115,12 @@ def _expired_token(claims: SessionClaims) -> str:
         b"="
     )
     signing_input = header + b"." + payload
-    signature = hmac.digest(_SIGNING_KEY, signing_input, hashlib.sha256)
+    signature = hmac.digest(signing_key, signing_input, hashlib.sha256)
     signature_segment = base64.urlsafe_b64encode(signature).rstrip(b"=")
     return b".".join((header, payload, signature_segment)).decode("ascii")
 
 
-def _test_client(member_session: MemberSession) -> tuple[TestClient, list[str]]:
+def _test_client(member_session: MemberSession, signing_key: bytes) -> tuple[TestClient, list[str]]:
     """Build a real Streamable HTTP FastMCP app with one observable test tool."""
     dsn = DatabaseSettings.load().database_url
     database_pools = ToolDatabasePools(dsn, dsn)
@@ -129,7 +128,7 @@ def _test_client(member_session: MemberSession) -> tuple[TestClient, list[str]]:
         "auth-test",
         middleware=[
             SessionAuthMiddleware(
-                _SIGNING_KEY,
+                signing_key,
                 _ISSUER,
                 _AUDIENCE,
                 database_pools,
@@ -249,8 +248,11 @@ def _assert_mcp_tool_success(response: JsonHttpResponse) -> None:
         raise AssertionError("MCP tool response must have result.isError=false")
 
 
-def test_signed_session_token_checks_signature_issuer_audience_and_expiry() -> None:
+def test_signed_session_token_checks_signature_issuer_audience_and_expiry(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
     """Valid claims round-trip while expiry, audience, signature, and TTL fail closed."""
+    signing_key = suresight_test_keys.text("mcp-session-auth").encode("ascii")
     now = int(datetime.now(UTC).timestamp())
     claims = SessionClaims(
         iss=_ISSUER,
@@ -266,11 +268,11 @@ def test_signed_session_token_checks_signature_issuer_audience_and_expiry() -> N
         channel="app",
         thread_id="langgraph-thread-01",
     )
-    token = _token(claims)
+    token = _token(claims, signing_key)
     assert (
         verify_session_token(
             token,
-            _SIGNING_KEY,
+            signing_key,
             issuer=_ISSUER,
             audience=_AUDIENCE,
             now=now,
@@ -293,15 +295,15 @@ def test_signed_session_token_checks_signature_issuer_audience_and_expiry() -> N
             thread_id="t" * 255,
         )
     with pytest.raises(SessionTokenError):
-        verify_session_token(token, _SIGNING_KEY, issuer=_ISSUER, audience="other", now=now)
+        verify_session_token(token, signing_key, issuer=_ISSUER, audience="other", now=now)
     with pytest.raises(SessionTokenError):
-        verify_session_token(token, _SIGNING_KEY, issuer=_ISSUER, audience=_AUDIENCE, now=now + 120)
+        verify_session_token(token, signing_key, issuer=_ISSUER, audience=_AUDIENCE, now=now + 120)
     altered = f"{token[:-1]}{'A' if token[-1] != 'A' else 'B'}"
     with pytest.raises(SessionTokenError):
-        verify_session_token(altered, _SIGNING_KEY, issuer=_ISSUER, audience=_AUDIENCE, now=now)
+        verify_session_token(altered, signing_key, issuer=_ISSUER, audience=_AUDIENCE, now=now)
     long_lived = claims.model_copy(update={"exp": now + 121})
     with pytest.raises(SessionTokenError):
-        mint_session_token(long_lived, _SIGNING_KEY)
+        mint_session_token(long_lived, signing_key)
 
 
 def test_membership_matches_role_and_rejects_revoked_or_downgraded_member(
@@ -326,9 +328,11 @@ def test_membership_matches_role_and_rejects_revoked_or_downgraded_member(
 
 def test_streamable_http_rejects_missing_and_expired_tokens_before_tool(
     member_session: MemberSession,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """The actual HTTP transport rejects absent and expired credentials."""
-    client, calls = _test_client(member_session)
+    signing_key = suresight_test_keys.text("mcp-session-auth").encode("ascii")
+    client, calls = _test_client(member_session, signing_key)
     request = _rpc_call("home_read", {"value": "must-not-run"})
     with client:
         missing = client.post("/", headers=_rpc_headers(None), json=request)
@@ -341,7 +345,7 @@ def test_streamable_http_rejects_missing_and_expired_tokens_before_tool(
 
         expired = client.post(
             "/",
-            headers=_rpc_headers(_expired_token(member_session.claims)),
+            headers=_rpc_headers(_expired_token(member_session.claims, signing_key)),
             json=request,
         )
         assert expired.status_code == 200
@@ -351,13 +355,15 @@ def test_streamable_http_rejects_missing_and_expired_tokens_before_tool(
 
 def test_streamable_http_rejects_spoofed_identity_arguments(
     member_session: MemberSession,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """A caller-supplied member id never reaches a registered tool function."""
-    client, calls = _test_client(member_session)
+    signing_key = suresight_test_keys.text("mcp-session-auth").encode("ascii")
+    client, calls = _test_client(member_session, signing_key)
     with client:
         response = client.post(
             "/",
-            headers=_rpc_headers(_token(member_session.claims)),
+            headers=_rpc_headers(_token(member_session.claims, signing_key)),
             json=_rpc_call("message_send", {"user_id": str(uuid4())}),
         )
         assert response.status_code == 200
@@ -367,13 +373,15 @@ def test_streamable_http_rejects_spoofed_identity_arguments(
 
 def test_streamable_http_rechecks_role_after_tool_call(
     member_session: MemberSession,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """A role downgrade between a paused call and resume rejects the resumed call."""
-    client, calls = _test_client(member_session)
+    signing_key = suresight_test_keys.text("mcp-session-auth").encode("ascii")
+    client, calls = _test_client(member_session, signing_key)
     with client:
         started = client.post(
             "/",
-            headers=_rpc_headers(_token(member_session.claims)),
+            headers=_rpc_headers(_token(member_session.claims, signing_key)),
             json=_rpc_call("home_read", {"value": "started"}),
         )
         assert started.status_code == 200
@@ -385,7 +393,7 @@ def test_streamable_http_rechecks_role_after_tool_call(
             )
         response = client.post(
             "/",
-            headers=_rpc_headers(_token(member_session.claims)),
+            headers=_rpc_headers(_token(member_session.claims, signing_key)),
             json=_rpc_call("home_read", {"value": "resumed"}),
         )
         assert response.status_code == 200
@@ -395,23 +403,25 @@ def test_streamable_http_rechecks_role_after_tool_call(
 
 def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
     member_session: MemberSession,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """The MCP service app mounts its Streamable HTTP transport at /mcp."""
+    signing_key = suresight_test_keys.text("mcp-session-auth").encode("ascii")
     settings = Settings(
         database_url=DatabaseSettings.load().database_url,
         write_database_url=DatabaseSettings.load().database_url,
         app_alembic_head="020_camera_consent_read_access",
         app_origin="https://app.example.test",
-        session_signing_key=SecretStr(_SIGNING_KEY.decode("utf-8")),
+        session_signing_key=SecretStr(suresight_test_keys.text("mcp-session-auth")),
         invitation_token_encryption_keys={
-            1: SecretStr("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+            1: SecretStr(suresight_test_keys.base64("mcp-invitation-auth"))
         },
         invitation_current_key_version=1,
     )
     with TestClient(create_app(settings)) as client:
         initialized = client.post(
             "/mcp/",
-            headers=_rpc_headers(_token(member_session.claims)),
+            headers=_rpc_headers(_token(member_session.claims, signing_key)),
             json=_rpc_initialize(),
         )
         assert initialized.status_code == 200, initialized.text
@@ -419,7 +429,7 @@ def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
         assert session_id is not None
         listed = client.post(
             "/mcp/",
-            headers=_rpc_headers(_token(member_session.claims), session_id),
+            headers=_rpc_headers(_token(member_session.claims, signing_key), session_id),
             json=_rpc_list_tools(),
         )
         assert listed.status_code == 200

@@ -7,10 +7,10 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from psycopg import Connection
-from pydantic import SecretStr
 from services.worker.camera_sweep_jobs import dispatch_nightly_sweep, terminal_camera_child
 from services.worker.settings import Settings as WorkerSettings
 
+from support_keys import SureSightTestKeys
 from suresight_core.jobs.worker_jobs import (
     claim_worker_job,
     complete_worker_job,
@@ -18,12 +18,14 @@ from suresight_core.jobs.worker_jobs import (
 )
 
 
-def camera_worker_settings(database_url: str, *, cache_minutes: int = 720) -> WorkerSettings:
+def camera_worker_settings(
+    database_url: str, suresight_test_keys: SureSightTestKeys, *, cache_minutes: int = 720
+) -> WorkerSettings:
     return WorkerSettings(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
         agent_internal_url="http://agent.invalid",
-        agent_internal_token=SecretStr("synthetic-worker-token"),
+        agent_internal_token=suresight_test_keys.secret("agent-internal-token"),
         weather_user_agent="SureSight integration test/0.1 (test@example.invalid)",
         weather_grid_cache_ttl_minutes=cache_minutes,
         worker_id=f"camera-test-{uuid4()}",

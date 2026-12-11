@@ -16,6 +16,7 @@ from services.worker.worker_metrics import WorkerMetrics
 
 from camera_postgres_support import add_camera, add_watch, camera_worker_settings
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.job_records import WorkerJob
@@ -52,13 +53,14 @@ def _providers() -> dict[Channel, NotificationProvider]:
 @pytest.mark.parametrize("answer", [" yes ", "Yes.", "Yes, the garage door is open."])
 def test_active_watch_persists_first_look_and_notifies_on_yes(
     camera_consented_home: tuple[UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
     monkeypatch: pytest.MonkeyPatch,
     answer: str,
 ) -> None:
     home_id, *_ = camera_consented_home
     now = datetime(2026, 12, 9, 15, tzinfo=UTC)
     dsn = DatabaseSettings.load().database_url
-    settings: WorkerSettings = camera_worker_settings(dsn)
+    settings: WorkerSettings = camera_worker_settings(dsn, suresight_test_keys)
     executor = FixedCameraExecutor(
         CameraLookResult(
             outcome="completed",
@@ -148,11 +150,12 @@ def test_active_watch_persists_first_look_and_notifies_on_yes(
 
 def test_paused_watch_and_battery_cap_skip_without_capture(
     camera_consented_home: tuple[UUID, UUID, UUID],
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id, *_ = camera_consented_home
     now = datetime(2026, 12, 9, 15, tzinfo=UTC)
     dsn = DatabaseSettings.load().database_url
-    settings: WorkerSettings = camera_worker_settings(dsn)
+    settings: WorkerSettings = camera_worker_settings(dsn, suresight_test_keys)
     executor = FixedCameraExecutor(CameraLookResult("clear", "Clear", None, None, None))
     with connect(dsn, autocommit=True, prepare_threshold=None) as connection:
         device_id = add_camera(connection, home_id)

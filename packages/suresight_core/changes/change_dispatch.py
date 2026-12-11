@@ -17,7 +17,7 @@ from suresight_core.changes.change_values import (
     uuid_from_text,
 )
 from suresight_core.changes.confirmation_types import PendingConfirmation
-from suresight_core.changes.device_changes import update_device
+from suresight_core.changes.device_changes import update_camera_virtual_sensors, update_device
 from suresight_core.changes.home_changes import set_daily_check_in, set_storm_check, update_home
 from suresight_core.changes.home_jobs import create_export, create_watch, queue_ring_unlink
 from suresight_core.changes.invitation_changes import create_invitation
@@ -223,6 +223,14 @@ def apply_device_change(
         return update_device(
             connection, confirmation.home_id, device_id, boolean_param(params, "enabled"), now
         ), True
+    if kind == "set_camera_virtual_sensors":
+        device_id = resolve_device(
+            connection, confirmation.home_id, string_param(params, "device_id")
+        )
+        return (
+            update_camera_virtual_sensors(connection, confirmation.home_id, device_id, params, now),
+            False,
+        )
     if kind == "set_watch":
         return create_watch(connection, confirmation, params, now), True
     if kind == "undo":

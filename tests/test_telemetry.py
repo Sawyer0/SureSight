@@ -173,6 +173,12 @@ def test_metric_attributes_drop_unbounded_identifier_labels() -> None:
     }
 
 
+def test_metric_attributes_accept_alexa_change_report_job_kind() -> None:
+    assert bounded_metric_attributes({"job_kind": "alexa_change_report"}) == {
+        "job_kind": "alexa_change_report"
+    }
+
+
 def test_json_log_formatter_redacts_secrets_and_contact_fields() -> None:
     import logging
 

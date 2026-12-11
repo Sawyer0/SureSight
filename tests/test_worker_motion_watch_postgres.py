@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -14,6 +13,7 @@ from services.worker.settings import Settings as WorkerSettings
 
 from camera_postgres_support import add_camera, add_watch
 from database_settings import DatabaseSettings
+from support_keys import SureSightTestKeys
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 from suresight_core.ring.crypto import TokenKeyring, encrypt_token
@@ -21,31 +21,32 @@ from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.webhooks import ingest_ring_webhook
 
 
-def _ring_settings() -> RingSettings:
+def _ring_settings(suresight_test_keys: SureSightTestKeys) -> RingSettings:
     return RingSettings(
         oauth_client_id=SecretStr("synthetic-client-id"),
         oauth_client_secret=SecretStr("synthetic-client-secret"),
-        appstore_hmac_key=SecretStr("a" * 32),
-        webhook_signing_key=SecretStr("w" * 32),
+        appstore_hmac_key=suresight_test_keys.secret("ring-appstore-hmac"),
+        webhook_signing_key=suresight_test_keys.secret("ring-webhook-signing"),
         app_name="SureSight-Test",
         app_version="0.1.0",
         hardware_id=uuid4(),
-        token_encryption_keys={1: SecretStr(base64.b64encode(b"k" * 32).decode("ascii"))},
+        token_encryption_keys={1: SecretStr(suresight_test_keys.base64("ring-token-encryption"))},
         current_key_version=1,
     )
 
 
-def _worker_settings(database_url: str) -> WorkerSettings:
+def _worker_settings(suresight_test_keys: SureSightTestKeys, database_url: str) -> WorkerSettings:
     return WorkerSettings(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
         agent_internal_url="http://agent.invalid",
-        agent_internal_token=SecretStr("synthetic-worker-token"),
+        agent_internal_token=suresight_test_keys.secret("agent-internal-token"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
 
 
 def test_motion_event_enqueues_one_immediate_watch_job_with_source_request_id(
+    suresight_test_keys: SureSightTestKeys,
     camera_consented_home: tuple[UUID, UUID, UUID],
 ) -> None:
     home_id, *_ = camera_consented_home
@@ -53,7 +54,9 @@ def test_motion_event_enqueues_one_immediate_watch_job_with_source_request_id(
     now = datetime(2026, 12, 9, 15, tzinfo=UTC)
     link_id = uuid4()
     ring_account_id = f"motion-account-{uuid4()}"
-    keyring = TokenKeyring(current_version=1, keys={1: b"k" * 32})
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
     _, access_token = encrypt_token(keyring, link_id, "access", "synthetic-access")
     _, refresh_token = encrypt_token(keyring, link_id, "refresh", "synthetic-refresh")
     event_request_id = new_ulid()
@@ -107,10 +110,10 @@ def test_motion_event_enqueues_one_immediate_watch_job_with_source_request_id(
         assert followup[0] == event_request_id
 
     try:
-        worker_settings = _worker_settings(database_url)
+        worker_settings = _worker_settings(suresight_test_keys, database_url)
         assert process_one_ring_webhook_followup(
             worker_settings,
-            _ring_settings(),
+            _ring_settings(suresight_test_keys),
             f"motion-worker-{uuid4()}",
             now,
         )
@@ -138,7 +141,7 @@ def test_motion_event_enqueues_one_immediate_watch_job_with_source_request_id(
             )
         assert process_one_ring_webhook_followup(
             worker_settings,
-            _ring_settings(),
+            _ring_settings(suresight_test_keys),
             f"motion-worker-{uuid4()}",
             now,
         )

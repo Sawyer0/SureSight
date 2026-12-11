@@ -78,6 +78,9 @@ async def test_alexa_launch_is_skill_scoped_and_privacy_safe() -> None:
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["response"]["outputSpeech"]["type"] == "PlainText"
+    assert result["response"]["outputSpeech"]["text"].startswith("Are you okay?")
+    assert result["response"]["shouldEndSession"] is False
+    assert "reprompt" in result["response"]
     assert "circle" not in result["response"]["outputSpeech"]["text"].lower()
 
 
@@ -288,6 +291,31 @@ async def test_every_supported_alexa_intent_is_scoped_and_privacy_safe(
     if intent in {"NeedHelpIntent", "INeedHelpIntent", "CheckInHelpIntent"}:
         assert "does not call 911" in speech
         assert "call 911 now" in speech
+
+
+@pytest.mark.asyncio
+async def test_anything_counts_fallback_uses_resident_preference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    async def fake_database_action(
+        _settings: Settings, action: Callable[..., object], *arguments: object
+    ) -> object:
+        calls.append(action.__name__)
+        if action.__name__ == "anything_counts_enabled_action":
+            return True
+        return uuid4(), "CONFIRMED", uuid4()
+
+    monkeypatch.setattr(alexa_intents, "_database_action", fake_database_action)
+    result = await alexa_intents.dispatch_alexa_request(
+        Settings(database_url="postgresql://unused", app_alembic_head="head"),
+        _intent_envelope("AMAZON.FallbackIntent"),
+        AlexaRemindersClient(_empty_alerts_request),
+        AlexaProgressiveClient(lambda _endpoint, _token, _body: 204),
+    )
+    assert calls == ["anything_counts_enabled_action", "answer_action"]
+    assert "recorded" in _spoken_text(result).lower()
 
 
 @pytest.mark.asyncio

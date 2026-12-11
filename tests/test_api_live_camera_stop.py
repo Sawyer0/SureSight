@@ -16,6 +16,7 @@ from services.api.settings import Settings
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response as StarletteResponse
 
+from support_keys import SureSightTestKeys
 from suresight_core.db.live_camera_sessions import DueLiveCameraSession
 from suresight_core.ring.settings import RingSettings
 
@@ -29,12 +30,14 @@ async def run_inline[**P, R](func: Callable[P, R], *args: P.args, **kwargs: P.kw
     return func(*args, **kwargs)
 
 
-def make_app(user_id: UUID, ring_transport: Callable[[httpx.Request], httpx.Response]) -> FastAPI:
+def make_app(
+    user_id: UUID, ring_transport: Callable[[httpx.Request], httpx.Response], signing_key: str
+) -> FastAPI:
     """Build the authenticated stop endpoint with a fake Ring transport."""
     settings = Settings(
         database_url="postgresql://localhost/test",
         app_alembic_head="head",
-        live_view_signing_key=SecretStr("a" * 32),
+        live_view_signing_key=SecretStr(signing_key),
     )
     app = FastAPI()
     ring_settings = RingSettings.model_construct(
@@ -64,6 +67,7 @@ def make_app(user_id: UUID, ring_transport: Callable[[httpx.Request], httpx.Resp
 @pytest.mark.asyncio
 async def test_owner_stop_deletes_exact_location_once_and_is_idempotent(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     user_id, session_id, link_id = uuid4(), uuid4(), uuid4()
     deleted: list[str] = []
@@ -91,7 +95,7 @@ async def test_owner_stop_deletes_exact_location_once_and_is_idempotent(
     monkeypatch.setattr(live_camera_stop, "access_token", access_token)
     monkeypatch.setattr(live_camera_stop, "load_owned_session", load_session)
     monkeypatch.setattr(live_camera_stop, "mark_closed", mark_closed)
-    app = make_app(user_id, ring)
+    app = make_app(user_id, ring, suresight_test_keys.text("api-live-camera-stop"))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://suresight"
     ) as client:
@@ -105,6 +109,7 @@ async def test_owner_stop_deletes_exact_location_once_and_is_idempotent(
 @pytest.mark.asyncio
 async def test_non_owner_cannot_stop_another_members_live_session(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     user_id, session_id = uuid4(), uuid4()
     calls: list[str] = []
@@ -118,7 +123,7 @@ async def test_non_owner_cannot_stop_another_members_live_session(
 
     monkeypatch.setattr(live_camera_stop, "run_in_threadpool", run_inline)
     monkeypatch.setattr(live_camera_stop, "load_owned_session", no_owned_session)
-    app = make_app(user_id, ring)
+    app = make_app(user_id, ring, suresight_test_keys.text("api-live-camera-stop"))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://suresight"
     ) as client:
@@ -131,6 +136,7 @@ async def test_non_owner_cannot_stop_another_members_live_session(
 @pytest.mark.asyncio
 async def test_ring_close_failure_returns_gateway_error_and_keeps_session_retryable(
     monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
 ) -> None:
     user_id, session_id, link_id = uuid4(), uuid4(), uuid4()
     closed: list[UUID] = []
@@ -151,7 +157,7 @@ async def test_ring_close_failure_returns_gateway_error_and_keeps_session_retrya
     monkeypatch.setattr(live_camera_stop, "access_token", access_token)
     monkeypatch.setattr(live_camera_stop, "load_owned_session", load_session)
     monkeypatch.setattr(live_camera_stop, "mark_closed", mark_closed)
-    app = make_app(user_id, ring)
+    app = make_app(user_id, ring, suresight_test_keys.text("api-live-camera-stop"))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://suresight"
     ) as client:

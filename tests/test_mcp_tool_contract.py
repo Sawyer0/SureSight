@@ -75,7 +75,9 @@ def test_draft_38_errata_and_role_change_types_are_serialized() -> None:
     change_types = manager_tools["change"]["inputSchema"]["properties"]["changes"]["items"][
         "properties"
     ]["type"]["enum"]
-    assert len(change_types) == 15
+    assert len(change_types) == 16
+    assert "set_camera_virtual_sensors" in change_types
+    assert "different accepted holder or manager" in manager_tools["change"]["description"]
     assert "set_manager" not in change_types
     assert "set_look_in_access" not in change_types
     assert "set_look_in_pause" not in change_types

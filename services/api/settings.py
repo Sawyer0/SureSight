@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from suresight_core.alexa.endpoints import validated_alexa_endpoint
 from suresight_core.billing.settings import validate_billing_staging_override
+from suresight_core.ring.crypto import TokenKeyring
+from suresight_core.ring.keyrings import keyring_from_base64
 
 
 class Settings(BaseSettings):
@@ -104,6 +107,73 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("SURESIGHT_ALEXA_SKILL_ID", "SURESIGHT_API_ALEXA_SKILL_ID"),
     )
+    alexa_smart_home_skill_id: str | None = Field(
+        default=None, validation_alias="SURESIGHT_ALEXA_SMART_HOME_SKILL_ID"
+    )
+    alexa_smart_home_bridge_secret: SecretStr | None = Field(
+        default=None, validation_alias="SURESIGHT_ALEXA_SMART_HOME_BRIDGE_SECRET"
+    )
+    alexa_lwa_client_id: SecretStr | None = Field(
+        default=None, validation_alias="SURESIGHT_ALEXA_LWA_CLIENT_ID"
+    )
+    alexa_lwa_client_secret: SecretStr | None = Field(
+        default=None, validation_alias="SURESIGHT_ALEXA_LWA_CLIENT_SECRET"
+    )
+    alexa_event_gateway_url: str | None = Field(
+        default=None, validation_alias="SURESIGHT_ALEXA_EVENT_GATEWAY_URL"
+    )
+    alexa_token_keys: dict[int, SecretStr] | None = Field(
+        default=None, validation_alias="SURESIGHT_ALEXA_TOKEN_KEYS"
+    )
+
+    @field_validator(
+        "alexa_skill_id", "alexa_smart_home_skill_id", "alexa_event_gateway_url", mode="before"
+    )
+    @classmethod
+    def normalize_optional_alexa_text(cls, value: object) -> object:
+        """Treat empty optional Compose values as absent so Smart Home stays disabled."""
+        return None if value == "" else value
+
+    @field_validator("alexa_lwa_client_id", "alexa_lwa_client_secret", mode="before")
+    @classmethod
+    def normalize_optional_alexa_secret(cls, value: object) -> object:
+        """Treat empty optional Compose credentials as absent."""
+        return None if value == "" else value
+
+    @field_validator("alexa_token_keys", mode="before")
+    @classmethod
+    def normalize_optional_alexa_keys(cls, value: object) -> object:
+        """Treat an empty optional key setting as unconfigured."""
+        return None if value == "" else value
+
+    @field_validator("alexa_smart_home_bridge_secret")
+    @classmethod
+    def validate_alexa_bridge_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        """Require a bridge key with enough entropy to authenticate relay requests."""
+        if value is not None and not value.get_secret_value():
+            return None
+        if value is not None and len(value.get_secret_value().encode("utf-8")) < 32:
+            raise ValueError("SURESIGHT_ALEXA_SMART_HOME_BRIDGE_SECRET must contain 32 bytes")
+        return value
+
+    @field_validator("alexa_event_gateway_url")
+    @classmethod
+    def validate_alexa_event_gateway_url(cls, value: str | None) -> str | None:
+        """Restrict configured event delivery to an approved Alexa regional host."""
+        if value:
+            return validated_alexa_endpoint(value)
+        return None
+
+    @property
+    def alexa_token_keyring(self) -> TokenKeyring:
+        """Build the configured versioned LWA token keyring or fail when absent."""
+        if not self.alexa_token_keys:
+            raise ValueError("SURESIGHT_ALEXA_TOKEN_KEYS is required for Alexa Smart Home")
+        current_version = max(self.alexa_token_keys)
+        return keyring_from_base64(
+            current_version,
+            {version: key.get_secret_value() for version, key in self.alexa_token_keys.items()},
+        )
 
     @model_validator(mode="after")
     def validate_billing_staging_override(self) -> Settings:

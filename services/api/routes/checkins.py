@@ -14,6 +14,7 @@ from services.api.authentication import trusted_user_id
 from services.api.checkin_access import active_member
 from services.api.routes.checkin_events import register_checkin_event_routes
 from services.api.routes.home_status import register_home_status_route
+from services.api.routes.virtual_sensor_consent import register_virtual_sensor_consent_routes
 from services.api.settings import Settings
 
 from suresight_core.checkins.actions import answer_check_in, create_extra_check_in
@@ -33,6 +34,7 @@ def register_checkin_routes(app: FastAPI, settings: Settings) -> None:
     """Register authenticated home check-in operations and read routes."""
     register_home_status_route(app, settings)
     register_checkin_event_routes(app, settings)
+    register_virtual_sensor_consent_routes(app, settings)
     app.add_api_route(
         "/homes/{home_id}/checkins/extra",
         _extra_checkin_endpoint(settings),
