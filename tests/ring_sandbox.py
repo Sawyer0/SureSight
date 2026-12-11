@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from types import FunctionType, ModuleType
 
 import httpx
 import pytest
@@ -161,6 +162,45 @@ class RingSandboxState:
             server.should_exit = True
             await task
         self.check()
+
+
+_RING_BEHAVIOR_MODULE_PREFIXES = (
+    "ring_sandbox",
+    "services.api.live_camera_",
+    "services.api.routes.live_camera_",
+    "services.worker.ring_",
+    "suresight_core.ring",
+    "suresight_core.vision.whep",
+)
+
+
+def references_ring_behavior(test_function: FunctionType) -> bool:
+    """Find Ring/WHEP dependencies in a test and its same-module helpers."""
+    return _function_references_ring_behavior(test_function, set())
+
+
+def _function_references_ring_behavior(
+    test_function: FunctionType, visited: set[FunctionType]
+) -> bool:
+    if test_function in visited:
+        return False
+    visited.add(test_function)
+    for referenced_name in test_function.__code__.co_names:
+        value = test_function.__globals__.get(referenced_name)
+        if value is None:
+            continue
+        module_name = (
+            value.__name__ if isinstance(value, ModuleType) else getattr(value, "__module__", "")
+        )
+        if isinstance(module_name, str) and module_name.startswith(_RING_BEHAVIOR_MODULE_PREFIXES):
+            return True
+        if (
+            isinstance(value, FunctionType)
+            and value.__module__ == test_function.__module__
+            and _function_references_ring_behavior(value, visited)
+        ):
+            return True
+    return False
 
 
 def ring_behavior_suite(tag: RingVerificationTag) -> pytest.MarkDecorator:

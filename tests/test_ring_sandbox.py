@@ -12,7 +12,17 @@ from ring_sandbox import (
     FixtureFrameSource,
     RingSandboxState,
     RingVerificationTag,
+    references_ring_behavior,
     ring_behavior_suite,
+)
+from test_api_live_camera import (
+    test_start_rejects_ticket_bound_to_another_signed_in_user as live_camera_auth_test,
+)
+from test_api_live_camera_expiry import (
+    test_expiry_loop_deletes_due_location_and_marks_session_closed as live_camera_expiry_test,
+)
+from test_api_live_camera_stop import (
+    test_non_owner_cannot_stop_another_members_live_session as live_camera_stop_test,
 )
 
 pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
@@ -48,6 +58,13 @@ def test_ring_sandbox_rejects_tags_without_behavior_registration() -> None:
 
     with pytest.raises(ValueError, match="must be declared"):
         state.tag_behavior("media_missing", RingVerificationTag.DOC_VERIFIED, "Documented 404 case")
+
+
+def test_ring_behavior_detection_follows_live_camera_dependencies() -> None:
+    """Discover Ring/WHEP behavior through referenced handlers and test helpers."""
+    assert references_ring_behavior(live_camera_auth_test)
+    assert references_ring_behavior(live_camera_expiry_test)
+    assert references_ring_behavior(live_camera_stop_test)
 
 
 @pytest.mark.asyncio

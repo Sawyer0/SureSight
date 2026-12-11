@@ -17,11 +17,14 @@ from services.api.settings import Settings
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response as StarletteResponse
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.authz.live_view_tokens import LiveViewClaims, mint_live_view_ticket
 from suresight_core.db.live_camera_sessions import LiveCameraTicket
 from suresight_core.ring.device_discovery import DiscoveredCamera
 from suresight_core.ring.settings import RingSettings
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 _LOCATION = (
     "https://api.amazonvision.com/v1/devices/ring-camera/media/streaming/"
@@ -96,6 +99,7 @@ async def test_start_proxies_video_offer_and_keeps_ring_location_server_side(
     power_source: str,
     expected_cap: int,
 ) -> None:
+    """Proxy video offers to Ring while keeping its session location server-side."""
     user_id, camera_id, link_id = uuid4(), uuid4(), uuid4()
     ticket = _ticket(user_id, camera_id, suresight_test_keys.text("api-live-camera"))
     stored_locations: list[str] = []
@@ -189,6 +193,7 @@ async def test_start_rejects_audio_before_consuming_ticket_or_contacting_ring(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
+    """Reject audio offers before consuming a ticket or contacting Ring."""
     user_id, camera_id = uuid4(), uuid4()
     calls: list[str] = []
 
@@ -225,6 +230,7 @@ async def test_start_rejects_audio_before_consuming_ticket_or_contacting_ring(
 async def test_start_rejects_ticket_bound_to_another_signed_in_user(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
+    """Reject a live view ticket issued to another authenticated user."""
     user_id, other_user_id, camera_id = uuid4(), uuid4(), uuid4()
 
     def ring_must_not_be_contacted(_: httpx.Request) -> NoReturn:

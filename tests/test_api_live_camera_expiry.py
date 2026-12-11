@@ -9,8 +9,11 @@ import pytest
 from services.api import live_camera_expiry
 from services.api.settings import Settings
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.db.live_camera_sessions import DueLiveCameraSession
 from suresight_core.ring.settings import RingSettings
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 
 async def run_inline[**P, R](func: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
@@ -22,6 +25,7 @@ async def run_inline[**P, R](func: Callable[P, R], *args: P.args, **kwargs: P.kw
 async def test_expiry_loop_deletes_due_location_and_marks_session_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Delete the exact Ring WHEP Location and mark its durable session closed."""
     session = DueLiveCameraSession(
         uuid4(), uuid4(), "https://api.amazonvision.com/session?id=opaque-location"
     )
@@ -72,6 +76,7 @@ async def test_expiry_loop_deletes_due_location_and_marks_session_closed(
 async def test_expiry_loop_persists_retry_without_logging_location(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Persist a retry for failed Ring cleanup without logging the session URL."""
     location = "https://api.amazonvision.com/session?id=private-location"
     session = DueLiveCameraSession(uuid4(), uuid4(), location)
     retries: list[tuple[object, ...]] = []

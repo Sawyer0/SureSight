@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Protocol
+from types import FunctionType
+from typing import Protocol, cast
 from uuid import UUID, uuid4
 
 import pytest
 from psycopg import connect
 
 from database_settings import DatabaseSettings
-from ring_sandbox import RingSandboxState, RingVerificationTag
+from ring_sandbox import RingSandboxState, RingVerificationTag, references_ring_behavior
 from support_keys import SureSightTestKeys
 from suresight_core.checkins.consent import record_person_at_home_consent
 
@@ -39,14 +39,14 @@ class _RingBehaviorFixtureRequest(Protocol):
 def ring_behavior_evidence(
     request: _RingBehaviorFixtureRequest,
 ) -> Iterator[RingSandboxState | None]:
-    """Require every Ring behavior test to register a tagged sandbox behavior."""
+    """Require tests that reference Ring/WHEP behavior to register evidence."""
     node = request.node
-    test_path = Path(str(node.path))
-    if "ring" not in test_path.stem and test_path.name != "test_whep_capture.py":
+    marker = node.get_closest_marker("ring_behavior")
+    uses_ring_behavior = references_ring_behavior(cast(FunctionType, node.obj))
+    if marker is None and not uses_ring_behavior:
         yield None
         return
 
-    marker = node.get_closest_marker("ring_behavior")
     if marker is None:
         pytest.fail(f"Ring behavior test {node.nodeid} has no evidence tag")
     raw_tag = marker.kwargs.get("tag")
