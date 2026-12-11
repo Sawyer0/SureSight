@@ -19,9 +19,6 @@ spec:
   annotations:
     summary: An opted-in daily check-in has no successful prompt delivery after ten minutes.
     description: Inspect the check-in due job and delivery records; confirm the expected check-in denominator and provider state.
-  notificationSettings:
-    type: SimplifiedRouting
-    receiver: suresight-ops-email
   expressions:
     A:
       datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID

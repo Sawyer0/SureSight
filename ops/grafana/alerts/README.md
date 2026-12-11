@@ -9,11 +9,18 @@ The namespace, folder UID, and Prometheus-compatible data source UID are
 specific to the Grafana stack. Set `metadata.annotations["grafana.app/folder"]`
 and every query's `datasourceUID` to the values for that stack before applying.
 
-Every rule directly routes to the Grafana contact point named
-`suresight-ops-email`. Configure that contact point as an email integration in
-Grafana; the destination address is intentionally managed in Grafana and is
-not stored in this repository. The receiver name is the stable routing
-contract used by these rules.
+Rules without an `action` label use direct routing to the Grafana contact
+point named `suresight-ops-email`. Configure that contact point as an email
+integration in Grafana; the destination address is managed in Grafana and is
+not stored in this repository.
+
+Rules labeled `action=page` or `action=ticket` omit per-rule
+`notificationSettings` so Grafana notification policies can route them by
+label. Configure policy matchers for `action=page` and `action=ticket` in the
+Grafana stack, and connect each policy to its intended paging or ticketing
+contact point. Those policies and destination integrations are external to
+these rule manifests; until configured and exercised in the target stack,
+page-versus-ticket delivery is not certified.
 
 ## Metric and probe contract
 
@@ -48,9 +55,3 @@ Page-level alert rules set `noDataState: Alerting`, so missing telemetry or
 synthetic probe data also alerts through the configured contact point. The
 routine dead-job ticket rule uses `noDataState: OK` to avoid opening tickets
 when its gauge is absent.
-
-The Stage 4 queue, check-in, emergency, and dead-job rules carry `action=page`
-or `action=ticket` labels. The contact-point policy must route those labels to
-the configured paging or ticketing integrations; this repository only names
-the existing `suresight-ops-email` contact point and cannot configure external
-destinations.

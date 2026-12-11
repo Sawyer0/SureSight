@@ -19,9 +19,6 @@ spec:
   annotations:
     summary: An emergency lacks a first sent contact within sixty seconds.
     description: Inspect emergency delivery attempts and provider health immediately.
-  notificationSettings:
-    type: SimplifiedRouting
-    receiver: suresight-ops-email
   expressions:
     A:
       datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID

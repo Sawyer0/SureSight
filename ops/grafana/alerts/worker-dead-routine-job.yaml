@@ -19,9 +19,6 @@ spec:
   annotations:
     summary: A routine worker job exhausted retries.
     description: Review the dead-letter record and create a maintenance ticket if user impact requires follow-up.
-  notificationSettings:
-    type: SimplifiedRouting
-    receiver: suresight-ops-email
   expressions:
     A:
       datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID

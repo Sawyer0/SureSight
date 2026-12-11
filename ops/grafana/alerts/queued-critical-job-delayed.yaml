@@ -19,9 +19,6 @@ spec:
   annotations:
     summary: A check-in, emergency, or confirmation-resume job is delayed.
     description: Inspect worker replicas and the durable job queue; a safety-critical job is over five minutes past run_at.
-  notificationSettings:
-    type: SimplifiedRouting
-    receiver: suresight-ops-email
   expressions:
     A:
       datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
