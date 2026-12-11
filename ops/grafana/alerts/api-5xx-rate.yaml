@@ -3,7 +3,7 @@ kind: AlertRule
 metadata:
   name: suresight-api-5xx-rate
   annotations:
-    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.app/folder: ftb46p
     grafana.com/provenance: api
 spec:
   title: SureSight API 5xx rate is elevated
@@ -23,7 +23,7 @@ spec:
     receiver: suresight-ops-email
   expressions:
     A:
-      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      datasourceUID: grafanacloud-prom
       relativeTimeRange:
         from: 10m
         to: 0s

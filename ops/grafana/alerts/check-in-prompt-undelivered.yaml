@@ -3,7 +3,7 @@ kind: AlertRule
 metadata:
   name: suresight-check-in-prompt-undelivered
   annotations:
-    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.app/folder: ftb46p
     grafana.com/provenance: api
 spec:
   title: SureSight expected check-in has no sent prompt after ten minutes
@@ -21,7 +21,7 @@ spec:
     description: Inspect the check-in due job and delivery records; confirm the expected check-in denominator and provider state.
   expressions:
     A:
-      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      datasourceUID: grafanacloud-prom
       relativeTimeRange:
         from: 5m
         to: 0s

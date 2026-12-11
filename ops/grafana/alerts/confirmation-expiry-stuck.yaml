@@ -3,7 +3,7 @@ kind: AlertRule
 metadata:
   name: suresight-confirmation-expiry-stuck
   annotations:
-    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.app/folder: ftb46p
     grafana.com/provenance: api
 spec:
   title: SureSight confirmation expiry sweep is stuck
@@ -23,7 +23,7 @@ spec:
     receiver: suresight-ops-email
   expressions:
     A:
-      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      datasourceUID: grafanacloud-prom
       relativeTimeRange:
         from: 20m
         to: 0s
