@@ -8,25 +8,65 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from ring_sandbox import FixtureFrameSource, RingSandboxState, RingVerificationTag
+from ring_sandbox import (
+    FixtureFrameSource,
+    RingSandboxState,
+    RingVerificationTag,
+    ring_behavior_suite,
+)
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 
 def test_ring_sandbox_tags_each_behavior_and_resets() -> None:
     """Requirement: RingSandboxState attaches an evidence tag to every behavior."""
     state = RingSandboxState()
+    state.declare_behavior("media_missing")
     state.tag_behavior("media_missing", RingVerificationTag.DOC_VERIFIED, "Documented 404 case")
+    state.declare_behavior("whep_timing")
     state.tag_behavior("whep_timing", RingVerificationTag.ASSUMED, "Not verified on Ring kit")
 
     assert state.behaviors["media_missing"].tag is RingVerificationTag.DOC_VERIFIED
     assert state.behaviors["whep_timing"].tag is RingVerificationTag.ASSUMED
+    state.check()
     state.reset()
     assert state.behaviors == {}
+
+
+def test_ring_sandbox_rejects_untagged_behavior() -> None:
+    """Every behavior declared in a sandbox must receive a verification tag."""
+    state = RingSandboxState()
+    state.declare_behavior("media_missing")
+
+    with pytest.raises(AssertionError, match="media_missing"):
+        state.check()
+
+
+def test_ring_sandbox_rejects_tags_without_behavior_registration() -> None:
+    """Evidence cannot be attached to a behavior the test never declared."""
+    state = RingSandboxState()
+
+    with pytest.raises(ValueError, match="must be declared"):
+        state.tag_behavior("media_missing", RingVerificationTag.DOC_VERIFIED, "Documented 404 case")
+
+
+@pytest.mark.asyncio
+async def test_ring_sandbox_context_rejects_untagged_behavior() -> None:
+    """A Tier 1 sandbox cannot finish with a declared untagged behavior."""
+    state = RingSandboxState()
+    state.declare_behavior("media_missing")
+
+    with pytest.raises(AssertionError, match="media_missing"):
+        async with state.tier1():
+            assert state.behaviors == {}
 
 
 @pytest.mark.asyncio
 async def test_ring_sandbox_tier1_uses_respx_and_local_frame_source() -> None:
     """Requirement: Tier 1 Ring adapter uses respx and deterministic frame bytes."""
     state = RingSandboxState()
+    state.declare_behavior("media_missing")
+    state.tag_behavior("media_missing", RingVerificationTag.DOC_VERIFIED, "Documented 404 case")
     source = FixtureFrameSource(latest=b"fixture-frame")
     async with state.tier1() as sandbox:
         assert sandbox.http is not None
@@ -45,13 +85,16 @@ async def test_ring_sandbox_tier1_uses_respx_and_local_frame_source() -> None:
 @pytest.mark.asyncio
 async def test_ring_sandbox_tier2_binds_ephemeral_loopback_asgi_server() -> None:
     """Requirement: Tier 2 Ring sandbox serves ASGI on 127.0.0.1:0."""
+    state = RingSandboxState()
+    state.declare_behavior("whep_timing")
+    state.tag_behavior("whep_timing", RingVerificationTag.ASSUMED, "Not verified on Ring kit")
     app = FastAPI()
 
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    async with RingSandboxState().tier2(app) as sandbox:
+    async with state.tier2(app) as sandbox:
         assert sandbox.base_url is not None
         assert sandbox.base_url.startswith("http://127.0.0.1:")
         assert sandbox.http is not None

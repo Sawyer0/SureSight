@@ -11,6 +11,7 @@ from datetime import datetime
 from enum import StrEnum
 
 import httpx
+import pytest
 import respx
 import uvicorn
 from fastapi import FastAPI
@@ -86,6 +87,7 @@ class RingSandboxState:
     """Track declared Ring behavior and provide resettable sandbox contexts."""
 
     def __init__(self) -> None:
+        self._declared_behaviors: set[str] = set()
         self._behaviors: dict[str, RingBehavior] = {}
 
     @property
@@ -95,14 +97,35 @@ class RingSandboxState:
 
     def tag_behavior(self, name: str, tag: RingVerificationTag, description: str) -> None:
         """Record an explicit evidence tag for a sandboxed Ring behavior."""
+        if name not in self._declared_behaviors:
+            raise ValueError(f"Ring behavior {name!r} must be declared before it is tagged")
         if not name.strip():
             raise ValueError("A Ring behavior name is required")
         if not description.strip():
             raise ValueError("A Ring behavior description is required")
+        if name in self._behaviors:
+            raise ValueError(f"Ring behavior {name!r} already has an evidence tag")
         self._behaviors[name] = RingBehavior(tag, description)
+
+    def declare_behavior(self, name: str) -> None:
+        """Register a behavior that must receive an evidence tag before sandbox exit."""
+        if not name.strip():
+            raise ValueError("A Ring behavior name is required")
+        if name in self._declared_behaviors:
+            raise ValueError(f"Ring behavior {name!r} is already declared")
+        self._declared_behaviors.add(name)
+
+    def check(self) -> None:
+        """Fail when the sandbox contains an untagged or undeclared behavior."""
+        missing = self._declared_behaviors - self._behaviors.keys()
+        extra = self._behaviors.keys() - self._declared_behaviors
+        if missing or extra or not self._declared_behaviors:
+            details = ", ".join(sorted(missing or extra)) or "no behavior was declared"
+            raise AssertionError(f"Ring behavior evidence is incomplete: {details}")
 
     def reset(self) -> None:
         """Clear per-run evidence declarations before starting another test."""
+        self._declared_behaviors.clear()
         self._behaviors.clear()
 
     @asynccontextmanager
@@ -111,6 +134,7 @@ class RingSandboxState:
         with respx.mock(assert_all_called=False) as router:
             async with httpx.AsyncClient() as client:
                 yield RingSandbox(self, http=client, router=router)
+        self.check()
 
     @asynccontextmanager
     async def tier2(self, app: FastAPI) -> AsyncGenerator[RingSandbox, None]:
@@ -136,3 +160,9 @@ class RingSandboxState:
         finally:
             server.should_exit = True
             await task
+        self.check()
+
+
+def ring_behavior_suite(tag: RingVerificationTag) -> pytest.MarkDecorator:
+    """Mark every test in a Ring behavior module with its evidence category."""
+    return pytest.mark.ring_behavior(tag=tag.value)

@@ -18,6 +18,7 @@ from psycopg import connect
 from pydantic import SecretStr
 
 from database_settings import DatabaseSettings
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.ring.crypto import (
@@ -30,6 +31,8 @@ from suresight_core.ring.crypto import (
 )
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import RingLinkBrokenError, get_ring_token
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 
 @dataclass(frozen=True)

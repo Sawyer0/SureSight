@@ -18,11 +18,14 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import SecretStr
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring import oauth_client as ring_oauth_client
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.settings import DEFAULT_RING_API_BASE_URL, RingSettings
+
+pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 
 @dataclass
