@@ -36,17 +36,6 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 12
-      pgbouncer:
-        image: pgbouncer/pgbouncer:1.25.2
-        env:
-          DATABASES: "* = host=postgres port=5432"
-          PGBOUNCER_LISTEN_ADDR: 0.0.0.0
-          PGBOUNCER_LISTEN_PORT: "6432"
-          PGBOUNCER_AUTH_TYPE: trust
-          PGBOUNCER_POOL_MODE: transaction
-          PGBOUNCER_MAX_CLIENT_CONN: "100"
-        ports:
-          - 6432:6432
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -85,12 +74,28 @@ jobs:
           SURESIGHT_TEST_ADMIN_DATABASE_URL: postgresql://suresight_test_admin@127.0.0.1:5432/postgres
           SURESIGHT_TEST_MIGRATOR_DATABASE_URL: postgresql://suresight_migrator@127.0.0.1:5432/postgres
         run: uv run python scripts/run_migration_cycle.py
+      - name: Start PgBouncer transaction-mode service
+        run: |
+          cp scripts/pgbouncer-userlist.txt "$RUNNER_TEMP/pgbouncer-userlist.txt"
+          docker run --detach --name suresight-pgbouncer-ci --network host \
+            --env 'DATABASES=* = host=127.0.0.1 port=5432' \
+            --env PGBOUNCER_LISTEN_ADDR=127.0.0.1 \
+            --env PGBOUNCER_LISTEN_PORT=6432 \
+            --env PGBOUNCER_AUTH_TYPE=trust \
+            --env PGBOUNCER_AUTH_FILE=/etc/pgbouncer/userlist.txt \
+            --env PGBOUNCER_POOL_MODE=transaction \
+            --env PGBOUNCER_MAX_CLIENT_CONN=100 \
+            --volume "$RUNNER_TEMP/pgbouncer-userlist.txt:/etc/pgbouncer/userlist.txt:ro" \
+            pgbouncer/pgbouncer:1.25.2
       - name: Run PgBouncer transaction-mode smoke
         env:
           SURESIGHT_TEST_PGBOUNCER_RO_DATABASE_URL: postgresql://suresight_ro@127.0.0.1:6432/test_gw0
           SURESIGHT_TEST_PGBOUNCER_RW_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
           SURESIGHT_TEST_PGBOUNCER_LANGGRAPH_DATABASE_URL: postgresql://langgraph_rw@127.0.0.1:6432/test_gw0
         run: uv run python -m scripts.check_pgbouncer
+      - name: Stop PgBouncer transaction-mode service
+        if: always()
+        run: docker ps --all --quiet --filter name=^/suresight-pgbouncer-ci$ | xargs --no-run-if-empty docker rm --force
       - name: Exercise Tier 2 runtime and integration scenarios
         env:
           SURESIGHT_TEST_SUPERUSER_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
