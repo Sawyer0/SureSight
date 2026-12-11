@@ -1,0 +1,43 @@
+apiVersion: rules.alerting.grafana.app/v1beta1
+kind: AlertRule
+metadata:
+  name: suresight-check-in-prompt-undelivered
+  annotations:
+    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.com/provenance: api
+spec:
+  title: SureSight expected check-in has no sent prompt after ten minutes
+  trigger:
+    interval: 1m
+  for: 0s
+  noDataState: Alerting
+  execErrState: Alerting
+  labels:
+    severity: critical
+    action: page
+    service_name: worker
+  annotations:
+    summary: An opted-in daily check-in has no successful prompt delivery after ten minutes.
+    description: Inspect the check-in due job and delivery records; confirm the expected check-in denominator and provider state.
+  expressions:
+    A:
+      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      relativeTimeRange:
+        from: 5m
+        to: 0s
+      model:
+        expr: suresight_worker_undelivered_expected_check_ins > bool 0
+    B:
+      model:
+        type: reduce
+        expression: A
+        reducer: last
+    C:
+      source: true
+      model:
+        type: threshold
+        expression: B
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0]

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Literal
 from uuid import uuid4
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from suresight_core.billing.settings import validate_billing_staging_override
 
 
 class Settings(BaseSettings):
@@ -15,6 +18,12 @@ class Settings(BaseSettings):
 
     database_url: str = Field()
     app_alembic_head: str = Field()
+    app_env: Literal["local", "development", "test", "staging", "production"] = Field(
+        default="development", validation_alias="APP_ENV"
+    )
+    billing_staging_override: bool = Field(
+        default=False, validation_alias="SURESIGHT_BILLING_STAGING_OVERRIDE"
+    )
     health_host: str = "0.0.0.0"
     health_port: int = 8080
     otlp_endpoint: str | None = Field(
@@ -50,7 +59,25 @@ class Settings(BaseSettings):
         )
     )
 
+    @model_validator(mode="after")
+    def validate_billing_staging_override(self) -> Settings:
+        """Require an explicit non-production environment for staging billing bypass."""
+        validate_billing_staging_override(
+            app_env=self.app_env,
+            enabled=self.billing_staging_override,
+            app_env_is_set="app_env" in self.model_fields_set,
+        )
+        return self
+
     @classmethod
     def load(cls) -> Settings:
         """Load and validate required worker settings from the process environment."""
         return cls()  # pyright: ignore[reportCallIssue]  # BaseSettings reads required fields from env.
+
+
+class SloBudgetSettings(BaseSettings):
+    """Required database configuration for the rolling SLO deploy gate."""
+
+    model_config = SettingsConfigDict(env_prefix="SURESIGHT_SLO_")
+
+    database_url: str = Field(min_length=1)

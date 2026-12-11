@@ -133,7 +133,12 @@ def register_confirmation_routes(
                     if transition.ready_to_apply:
                         verify_confirmation_actor(connection, confirmation)
                         apply_confirmed_changes(
-                            connection, confirmation, datetime.now(UTC), request_id=request_id
+                            connection,
+                            confirmation,
+                            datetime.now(UTC),
+                            request_id=request_id,
+                            app_env=settings.app_env,
+                            staging_override=settings.billing_staging_override,
                         )
                         enqueue_change_applied(
                             connection, confirmation, datetime.now(UTC), request_id=request_id

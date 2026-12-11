@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from pydantic import AliasChoices, Field, SecretStr
+from typing import Literal
+
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from suresight_core.billing.settings import validate_billing_staging_override
 
 
 class Settings(BaseSettings):
@@ -13,6 +17,12 @@ class Settings(BaseSettings):
 
     database_url: str = Field()
     app_alembic_head: str = Field()
+    app_env: Literal["local", "development", "test", "staging", "production"] = Field(
+        default="development", validation_alias="APP_ENV"
+    )
+    billing_staging_override: bool = Field(
+        default=False, validation_alias="SURESIGHT_BILLING_STAGING_OVERRIDE"
+    )
     app_origin: str | None = Field(
         default=None,
         validation_alias=AliasChoices("SURESIGHT_API_APP_ORIGIN", "SURESIGHT_API_WEB_ORIGIN"),
@@ -94,6 +104,16 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("SURESIGHT_ALEXA_SKILL_ID", "SURESIGHT_API_ALEXA_SKILL_ID"),
     )
+
+    @model_validator(mode="after")
+    def validate_billing_staging_override(self) -> Settings:
+        """Require an explicit non-production environment for staging billing bypass."""
+        validate_billing_staging_override(
+            app_env=self.app_env,
+            enabled=self.billing_staging_override,
+            app_env_is_set="app_env" in self.model_fields_set,
+        )
+        return self
 
     @classmethod
     def load(cls) -> Settings:

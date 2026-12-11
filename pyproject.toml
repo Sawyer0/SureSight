@@ -43,6 +43,7 @@ package = false
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = [".", "packages"]
+markers = ["langsmith: external LLM evaluation recorded in LangSmith"]
 
 [tool.ruff]
 line-length = 100
@@ -55,7 +56,13 @@ select = ["E", "F", "I", "B", "UP", "C4", "C90", "SIM", "FIX"]
 [tool.pyright]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
-include = ["packages", "services", "tests"]
+include = ["packages", "services", "tests", "evals"]
 extraPaths = ["packages"]
 venvPath = "."
 venv = ".venv"
+
+[dependency-groups]
+dev = [
+    "agentevals>=0.0.9",
+    "openevals>=0.2.6",
+]

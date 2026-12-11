@@ -56,6 +56,8 @@ def notify_members(
             metrics.delivery,
             now,
             text_enabled=settings.text_enabled,
+            app_env=settings.app_env,
+            staging_override=settings.billing_staging_override,
         )
         if result.status == "sent":
             sent += 1

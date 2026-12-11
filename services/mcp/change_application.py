@@ -27,6 +27,8 @@ def apply_approved_change_batch(
     now: datetime,
     *,
     invitation_keyring: TokenKeyring | None = None,
+    app_env: str = "production",
+    staging_override: bool = False,
 ) -> tuple[AppliedChange, ...]:
     """Recheck current membership and the submitted batch before applying it."""
     with connection.transaction():
@@ -52,4 +54,6 @@ def apply_approved_change_batch(
             now,
             invitation_keyring=invitation_keyring,
             request_id=claims.request_id,
+            app_env=app_env,
+            staging_override=staging_override,
         )

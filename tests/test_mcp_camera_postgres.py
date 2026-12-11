@@ -278,7 +278,19 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     assert isinstance(recorded, dict) and recorded["status"] == "DELIVERED"
     assert len(s3.objects) == 2
     assert all(item["ContentType"] == "image/jpeg" for item in s3.objects)
+    with connect(database_url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE app.devices SET encryption_mode = 'e2ee' WHERE home_id = %s", (home_id,)
+        )
+    encrypted_check = await camera_check(device=camera_ref, context=context)
+    encrypted_media = await media_get(kind="snapshot", device=camera_ref, context=context)
+    assert isinstance(encrypted_check, dict) and encrypted_check["status"] == "E2EE_METADATA_ONLY"
+    assert isinstance(encrypted_media, dict) and encrypted_media["status"] == "E2EE_METADATA_ONLY"
+    assert len(s3.objects) == 2
     with connect(database_url) as connection:
+        connection.execute(
+            "UPDATE app.devices SET encryption_mode = 'none' WHERE home_id = %s", (home_id,)
+        )
         connection.execute(
             "UPDATE app.homes SET media_photos_enabled = FALSE WHERE id = %s", (home_id,)
         )
@@ -471,8 +483,30 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
+                app_env="test",
+                staging_override=False,
             )
             is None
+        )
+        connection.execute(
+            "UPDATE app.homes SET subscription_status = 'canceled' WHERE id = %s",
+            (fixture.home_id,),
+        )
+        assert (
+            live_camera_access_error(
+                connection,
+                claims.user_id,
+                claims.member_id,
+                fixture.home_id,
+                claims.role,
+                app_env="test",
+                staging_override=False,
+            )
+            == "SUBSCRIPTION_INACTIVE"
+        )
+        connection.execute(
+            "UPDATE app.homes SET subscription_status = 'active' WHERE id = %s",
+            (fixture.home_id,),
         )
         connection.execute(
             "UPDATE app.homes SET look_in_paused = TRUE WHERE id = %s", (fixture.home_id,)
@@ -484,6 +518,8 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
+                app_env="test",
+                staging_override=False,
             )
             == "LOOK_IN_PAUSED"
         )
@@ -501,6 +537,31 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
+                app_env="test",
+                staging_override=False,
             )
             == "CONSENT_REQUIRED"
         )
+
+
+@pytest.mark.asyncio
+async def test_live_camera_ticket_returns_current_encryption_mode(
+    camera_tool_fixture: CameraToolFixture,
+) -> None:
+    """Stage 4 live-camera access reads current device encryption at ticket use."""
+    fixture = camera_tool_fixture
+    camera_check = cast(Callable[..., Awaitable[object]], create_camera_check_tool(fixture.runtime))
+    result = await camera_check(device=fixture.camera_ref, context=fixture.context)
+    assert isinstance(result, dict) and isinstance(result["live_view_url"], str)
+    signing_key = fixture.runtime.live_view_signing_key
+    assert signing_key is not None
+    ticket = urlsplit(result["live_view_url"]).path.rsplit("/", maxsplit=1)[-1]
+    claims = verify_live_view_ticket(ticket, signing_key)
+    with connect(fixture.database_url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE app.devices SET encryption_mode = 'e2ee' WHERE home_id = %s",
+            (fixture.home_id,),
+        )
+        camera = consume_live_camera_ticket(connection, claims, datetime.now(UTC))
+        assert camera is not None
+        assert camera.encryption_mode == "e2ee"

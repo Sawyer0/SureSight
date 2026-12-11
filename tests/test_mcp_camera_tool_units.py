@@ -74,18 +74,29 @@ def _claims(role: str = "holder", can_look_in: bool = False) -> SessionClaims:
     )
 
 
-@pytest.mark.parametrize("state", [(True, True), (False, True), (False, False)])
-def test_camera_access_applies_pause_and_consent(state: tuple[bool, bool]) -> None:
+@pytest.mark.parametrize(
+    "state", [(True, "active", True), (False, "active", True), (False, "active", False)]
+)
+def test_camera_access_applies_pause_and_consent(state: tuple[bool, str, bool]) -> None:
     connection = FakeCursor(state)
     result = camera_access_error(cast(Connection[tuple[object, ...]], connection), _claims())
 
     if state[0]:
         assert result == "LOOK_IN_PAUSED: the person at home paused camera access"
-    elif not state[1]:
+    elif not state[2]:
         assert result == "CONSENT_REQUIRED: the person at home must enable look-in"
     else:
         assert result is None
     assert "home.look_in_paused" in connection.sql
+
+
+def test_stage4_task_1_2_camera_access_blocks_unpaid_home() -> None:
+    """Stage 4 task 1.2: lapsed entitlement blocks live camera Bedrock work."""
+    connection = FakeCursor((False, "lapsed", True))
+
+    result = camera_access_error(cast(Connection[tuple[object, ...]], connection), _claims())
+
+    assert result == "SUBSCRIPTION_INACTIVE: paid camera features require an active subscription"
 
 
 def test_camera_access_rejects_circle_member_without_grant_before_query() -> None:

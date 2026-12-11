@@ -1,0 +1,43 @@
+apiVersion: rules.alerting.grafana.app/v1beta1
+kind: AlertRule
+metadata:
+  name: suresight-queued-critical-job-delayed
+  annotations:
+    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.com/provenance: api
+spec:
+  title: SureSight safety-critical worker job is queued over five minutes
+  trigger:
+    interval: 1m
+  for: 0s
+  noDataState: Alerting
+  execErrState: Alerting
+  labels:
+    severity: critical
+    action: page
+    service_name: worker
+  annotations:
+    summary: A check-in, emergency, or confirmation-resume job is delayed.
+    description: Inspect worker replicas and the durable job queue; a safety-critical job is over five minutes past run_at.
+  expressions:
+    A:
+      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      relativeTimeRange:
+        from: 5m
+        to: 0s
+      model:
+        expr: max by (job_kind) (suresight_worker_queued_critical_job_age_seconds) > bool 300
+    B:
+      model:
+        type: reduce
+        expression: A
+        reducer: last
+    C:
+      source: true
+      model:
+        type: threshold
+        expression: B
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0]

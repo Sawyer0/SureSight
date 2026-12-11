@@ -1,0 +1,43 @@
+apiVersion: rules.alerting.grafana.app/v1beta1
+kind: AlertRule
+metadata:
+  name: suresight-emergency-first-contact-overdue
+  annotations:
+    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.com/provenance: api
+spec:
+  title: SureSight emergency has no first contact within sixty seconds
+  trigger:
+    interval: 1m
+  for: 0s
+  noDataState: Alerting
+  execErrState: Alerting
+  labels:
+    severity: critical
+    action: page
+    service_name: worker
+  annotations:
+    summary: An emergency lacks a first sent contact within sixty seconds.
+    description: Inspect emergency delivery attempts and provider health immediately.
+  expressions:
+    A:
+      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      relativeTimeRange:
+        from: 5m
+        to: 0s
+      model:
+        expr: suresight_worker_overdue_emergency_first_contacts > bool 0
+    B:
+      model:
+        type: reduce
+        expression: A
+        reducer: last
+    C:
+      source: true
+      model:
+        type: threshold
+        expression: B
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0]

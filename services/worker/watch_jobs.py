@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -33,6 +33,27 @@ from suresight_core.channels.delivery_types import (
 )
 from suresight_core.jobs.ids import derive_ulid
 from suresight_core.jobs.job_records import WorkerJob
+from suresight_core.vision.encryption_modes import metadata_only_media_status
+
+
+@dataclass(frozen=True, slots=True)
+class _WatchDispatchRecord:
+    device_id: UUID
+    question: object
+    crop_bbox: tuple[float, float, float, float] | None
+    previous_digest: object
+    one_time: bool
+    notify_ids: object
+    notified_at: object
+    ring_device_id: object
+    power_source: str
+    baseline_signature: bytes | None
+    timezone_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class _SkippedWatch:
+    status: str
 
 
 def dispatch_watch(
@@ -49,65 +70,20 @@ def dispatch_watch(
         raise ValueError("Watch job has no home")
     watch_id = UUID(str(job.payload.get("watch_id")))
     with connection.transaction():
-        row = connection.execute(
-            """SELECT watch.device_id, watch.created_by_member_id, watch.question,
-                      watch.crop_bbox, watch.last_crop_digest, watch.one_time,
-                      watch.status, watch.expires_at, watch.notify_member_ids,
-                      watch.start_notified_at, device.ring_device_id, device.power_source,
-                      device.day_baseline_sig, device.encryption_mode, home.timezone
-               FROM app.watches AS watch
-               JOIN app.devices AS device ON device.id = watch.device_id
-               JOIN app.homes AS home ON home.id = watch.home_id
-               WHERE watch.id = %s AND watch.home_id = %s FOR UPDATE OF watch""",
-            (watch_id, job.home_id),
-        ).fetchone()
-        if row is None:
-            return {"status": "skipped_missing_watch"}
-        (
-            device_id,
-            creator_id,
-            question,
-            rawbbox,
-            previous_digest,
-            one_time,
-            status,
-            expires_at,
-            notify_ids,
-            notified_at,
-            ring_device_id,
-            power_source,
-            baseline_json,
-            encryption_mode,
-            timezone_name,
-        ) = row
-        if status != "active" or not isinstance(expires_at, datetime) or expires_at <= now:
-            connection.execute(
-                """UPDATE app.watches SET status = 'expired', updated_at = %s
-                   WHERE id = %s AND status = 'active'""",
-                (now, watch_id),
-            )
-            return {"status": "skipped_inactive_watch"}
-        if not isinstance(device_id, UUID) or not isinstance(creator_id, UUID):
-            raise RuntimeError("Postgres returned invalid watch device or creator")
-        if type(one_time) is not bool:
-            raise RuntimeError("Postgres returned an invalid one-time watch flag")
-        if encryption_mode == "take":
-            return {"status": "skipped_take_metadata_only"}
-        if not isinstance(power_source, str) or power_source not in {"battery", "wired", "unknown"}:
-            raise RuntimeError("Postgres returned an invalid camera power source")
-        crop_box = parse_bbox(rawbbox)
-        baseline = baseline_bytes(baseline_json)
-        if power_source == "battery" and not watch_battery_available(
-            connection, job.home_id, device_id, timezone_name, now, watch_id
+        watch = _load_watch_dispatch_record(connection, job, watch_id, now)
+        if isinstance(watch, _SkippedWatch):
+            return {"status": watch.status}
+        if watch.power_source == "battery" and not watch_battery_available(
+            connection, job.home_id, watch.device_id, watch.timezone_name, now, watch_id
         ):
             return {"status": "skipped_battery_cap"}
-        should_notify = notified_at is None
+        should_notify = watch.notified_at is None
     if should_notify:
         notification_result = notify_members(
             connection,
             job,
             job.home_id,
-            notify_ids,
+            watch.notify_ids,
             "watch",
             "A scheduled camera watch has started.",
             providers,
@@ -125,24 +101,24 @@ def dispatch_watch(
     result = executor.look(
         CameraLookRequest(
             home_id=job.home_id,
-            device_id=device_id,
-            ring_device_id=required_string(ring_device_id),
-            power_source=power_source,
-            question=required_optional_string(question),
-            crop_bbox=crop_box,
-            baseline_signature=baseline,
-            previous_crop_digest=required_optional_string(previous_digest),
+            device_id=watch.device_id,
+            ring_device_id=required_string(watch.ring_device_id),
+            power_source=watch.power_source,
+            question=required_optional_string(watch.question),
+            crop_bbox=watch.crop_bbox,
+            baseline_signature=watch.baseline_signature,
+            previous_crop_digest=required_optional_string(watch.previous_digest),
             request_id=job.request_id,
         )
     )
-    save_watch_result(connection, watch_id, device_id, result, now)
+    save_watch_result(connection, watch_id, watch.device_id, result, now)
     answer_notification = _process_watch_answer(
         connection,
         job,
         job.home_id,
         watch_id,
-        notify_ids,
-        one_time,
+        watch.notify_ids,
+        watch.one_time,
         result.answer,
         providers,
         settings,
@@ -156,6 +132,81 @@ def dispatch_watch(
         "summary": result.summary,
         "answer": result.answer,
     }
+
+
+def _load_watch_dispatch_record(
+    connection: Connection[tuple[object, ...]],
+    job: WorkerJob,
+    watch_id: UUID,
+    now: datetime,
+) -> _WatchDispatchRecord | _SkippedWatch:
+    """Load and validate a watch before its notification or camera operation."""
+    if job.home_id is None:
+        raise ValueError("Watch job has no home")
+    row = connection.execute(
+        """SELECT watch.device_id, watch.created_by_member_id, watch.question,
+                  watch.crop_bbox, watch.last_crop_digest, watch.one_time,
+                  watch.status, watch.expires_at, watch.notify_member_ids,
+                  watch.start_notified_at, device.ring_device_id, device.power_source,
+                  device.day_baseline_sig, device.encryption_mode, home.timezone
+           FROM app.watches AS watch
+           JOIN app.devices AS device ON device.id = watch.device_id
+           JOIN app.homes AS home ON home.id = watch.home_id
+           WHERE watch.id = %s AND watch.home_id = %s FOR UPDATE OF watch""",
+        (watch_id, job.home_id),
+    ).fetchone()
+    if row is None:
+        return _SkippedWatch("skipped_missing_watch")
+    (
+        device_id,
+        creator_id,
+        question,
+        raw_bbox,
+        previous_digest,
+        one_time,
+        status,
+        expires_at,
+        notify_ids,
+        notified_at,
+        ring_device_id,
+        power_source,
+        baseline_json,
+        encryption_mode,
+        timezone_name,
+    ) = row
+    if status != "active" or not isinstance(expires_at, datetime) or expires_at <= now:
+        connection.execute(
+            """UPDATE app.watches SET status = 'expired', updated_at = %s
+               WHERE id = %s AND status = 'active'""",
+            (now, watch_id),
+        )
+        return _SkippedWatch("skipped_inactive_watch")
+    if not isinstance(device_id, UUID) or not isinstance(creator_id, UUID):
+        raise RuntimeError("Postgres returned invalid watch device or creator")
+    if type(one_time) is not bool:
+        raise RuntimeError("Postgres returned an invalid one-time watch flag")
+    if not isinstance(encryption_mode, str):
+        raise RuntimeError("Postgres returned an invalid camera encryption mode")
+    metadata_status = metadata_only_media_status(encryption_mode)
+    if metadata_status is not None:
+        return _SkippedWatch(f"skipped_{metadata_status.lower()}")
+    if not isinstance(power_source, str) or power_source not in {"battery", "wired", "unknown"}:
+        raise RuntimeError("Postgres returned an invalid camera power source")
+    if not isinstance(timezone_name, str):
+        raise RuntimeError("Postgres returned an invalid home timezone")
+    return _WatchDispatchRecord(
+        device_id=device_id,
+        question=question,
+        crop_bbox=parse_bbox(raw_bbox),
+        previous_digest=previous_digest,
+        one_time=one_time,
+        notify_ids=notify_ids,
+        notified_at=notified_at,
+        ring_device_id=ring_device_id,
+        power_source=power_source,
+        baseline_signature=baseline_bytes(baseline_json),
+        timezone_name=timezone_name,
+    )
 
 
 def _process_watch_answer(
@@ -224,8 +275,11 @@ def dispatch_camera_look(
     ) = device
     if not enabled:
         return {"status": "skipped_disabled"}
-    if encryption_mode == "take":
-        return {"status": "skipped_take_metadata_only"}
+    if not isinstance(encryption_mode, str):
+        raise RuntimeError("Postgres returned an invalid camera encryption mode")
+    metadata_status = metadata_only_media_status(encryption_mode)
+    if metadata_status is not None:
+        return {"status": f"skipped_{metadata_status.lower()}"}
     if is_online is False:
         grace_active = isinstance(last_seen_at, datetime) and last_seen_at > now - timedelta(
             minutes=15

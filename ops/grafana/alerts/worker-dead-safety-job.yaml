@@ -1,0 +1,43 @@
+apiVersion: rules.alerting.grafana.app/v1beta1
+kind: AlertRule
+metadata:
+  name: suresight-worker-dead-safety-job
+  annotations:
+    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.com/provenance: api
+spec:
+  title: SureSight safety-critical worker job is dead
+  trigger:
+    interval: 1m
+  for: 0s
+  noDataState: Alerting
+  execErrState: Alerting
+  labels:
+    severity: critical
+    action: page
+    service_name: worker
+  annotations:
+    summary: A safety-critical check-in, emergency, or confirmation job exhausted retries.
+    description: Inspect the dead-letter record and restore the affected safety workflow.
+  expressions:
+    A:
+      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      relativeTimeRange:
+        from: 5m
+        to: 0s
+      model:
+        expr: suresight_worker_dead_jobs{urgency="critical"} > bool 0
+    B:
+      model:
+        type: reduce
+        expression: A
+        reducer: last
+    C:
+      source: true
+      model:
+        type: threshold
+        expression: B
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0]

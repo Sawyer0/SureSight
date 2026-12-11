@@ -35,6 +35,8 @@ def consume_ticket(
             claims.member_id,
             claims.home_id,
             claims.role,
+            app_env=settings.app_env,
+            staging_override=settings.billing_staging_override,
         )
         if denied is not None:
             raise PermissionError(denied)

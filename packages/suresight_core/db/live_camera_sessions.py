@@ -18,6 +18,7 @@ class LiveCameraTicket:
     ring_link_id: UUID
     ring_device_id: str
     power_source: str
+    encryption_mode: str
 
 
 @dataclass(frozen=True)
@@ -46,7 +47,8 @@ def consume_live_camera_ticket(
              AND ticket.ticket_expires_at > %s
              AND device.id = ticket.device_id AND device.home_id = ticket.home_id
              AND ring_link.home_id = ticket.home_id AND ring_link.status = 'active'
-           RETURNING ring_link.id, device.ring_device_id, device.power_source""",
+           RETURNING ring_link.id, device.ring_device_id, device.power_source,
+                     device.encryption_mode""",
         (
             now,
             claims.jti,
@@ -60,14 +62,15 @@ def consume_live_camera_ticket(
     ).fetchone()
     if row is None:
         return None
-    link_id, device_id, power_source = row
+    link_id, device_id, power_source, encryption_mode = row
     if (
         not isinstance(link_id, UUID)
         or not isinstance(device_id, str)
         or not isinstance(power_source, str)
+        or not isinstance(encryption_mode, str)
     ):
         raise RuntimeError("Postgres returned invalid live-camera ticket data")
-    return LiveCameraTicket(link_id, device_id, power_source)
+    return LiveCameraTicket(link_id, device_id, power_source, encryption_mode)
 
 
 def record_live_camera_session(

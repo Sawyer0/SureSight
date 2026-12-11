@@ -24,6 +24,7 @@ from suresight_core.vision.capture_contracts import (
     CaptureRequest,
     FrameSource,
 )
+from suresight_core.vision.encryption_modes import metadata_only_media_status
 
 
 class ClipMediaSource(Protocol):
@@ -82,10 +83,11 @@ async def _deliver_requested_media(
     if isinstance(camera_or_error, ToolResult):
         return camera_or_error
     camera = camera_or_error
-    if camera.encryption_mode == "take":
+    metadata_status = metadata_only_media_status(camera.encryption_mode)
+    if metadata_status is not None:
         return {
             "device": camera.short_ref,
-            "status": "TAKE_METADATA_ONLY",
+            "status": metadata_status,
             "is_online": camera.is_online,
         }
     if not camera.is_online:

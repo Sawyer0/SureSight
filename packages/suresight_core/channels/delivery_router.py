@@ -10,6 +10,7 @@ from uuid import UUID
 
 from psycopg import Connection
 
+from suresight_core.billing.subscriptions import entitlement_allows_paid_features
 from suresight_core.channels.delivery_preferences import quiet_end, recipient_preferences
 from suresight_core.channels.delivery_records import (
     delivery_row,
@@ -63,6 +64,8 @@ def deliver_notification(
     now: datetime,
     *,
     text_enabled: bool,
+    app_env: str = "production",
+    staging_override: bool = False,
 ) -> DeliveryResult:
     """Send across configured channels, auditing each attempt before provider I/O.
 
@@ -76,18 +79,30 @@ def deliver_notification(
     require_ulid(notification.request_id)
     preferences, timezone, quiet_hours = recipient_preferences(connection, notification)
     channels = order_channels(preferences)
+    text_allowed_by_subscription = _text_subscription_allowed(
+        connection,
+        notification,
+        channels,
+        providers,
+        app_env=app_env,
+        staging_override=staging_override,
+    )
     retry_at = quiet_end(now, timezone, quiet_hours)
     if notification.kind != "emergency" and retry_at is not None:
         return DeliveryResult("deferred", None, retry_at=retry_at)
 
     for channel in channels:
-        if channel == "text" and not text_enabled:
+        if channel == "text" and (not text_enabled or not text_allowed_by_subscription):
             logger.info(
                 "delivery_channel_skipped",
                 extra={
                     "event": "delivery_channel_skipped",
                     "channel": channel,
-                    "reason": "feature_disabled",
+                    "reason": (
+                        "subscription_inactive"
+                        if text_allowed_by_subscription is False
+                        else "feature_disabled"
+                    ),
                 },
             )
             continue
@@ -123,6 +138,29 @@ def deliver_notification(
         if result.status != "failed":
             return result
     return DeliveryResult("failed", channels[-1])
+
+
+def _text_subscription_allowed(
+    connection: Connection[tuple[object, ...]],
+    notification: Notification,
+    channels: list[Channel],
+    providers: Mapping[Channel, NotificationProvider],
+    *,
+    app_env: str,
+    staging_override: bool,
+) -> bool:
+    """Apply subscription gating only to configured non-emergency text delivery."""
+    if notification.kind == "emergency" or "text" not in channels or "text" not in providers:
+        return True
+    subscription = connection.execute(
+        "SELECT subscription_status FROM app.homes WHERE id = %s",
+        (notification.home_id,),
+    ).fetchone()
+    if subscription is None or not isinstance(subscription[0], str):
+        raise RuntimeError("Postgres returned an invalid home subscription status")
+    return entitlement_allows_paid_features(
+        subscription[0], app_env=app_env, staging_override=staging_override
+    )
 
 
 def _reconcile_existing(

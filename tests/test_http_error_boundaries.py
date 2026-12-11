@@ -7,6 +7,7 @@ from httpx import ASGITransport, AsyncClient
 from services.api.routes.ring_oauth import RingOAuthRoutes
 from services.api.settings import Settings
 
+from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.domain.errors import SureSightError
 from suresight_core.http.error_boundaries import register_fastapi_error_boundaries
 from suresight_core.jobs.ids import new_ulid
@@ -20,6 +21,12 @@ def _test_app() -> FastAPI:
     @app.get("/coded")
     async def coded_error() -> None:
         raise SureSightError("RING_UNAVAILABLE", "Ring is temporarily unavailable")
+
+    @app.get("/subscription-inactive")
+    async def subscription_inactive() -> None:
+        raise ChangeApplicationError(
+            "SUBSCRIPTION_INACTIVE", "Paid camera features require an active subscription"
+        )
 
     @app.get("/unmapped")
     async def unmapped_error() -> None:
@@ -63,6 +70,25 @@ async def test_coded_error_uses_canonical_disposition_and_request_id() -> None:
     assert response.json() == {
         "code": "RING_UNAVAILABLE",
         "detail": "Ring is temporarily unavailable",
+        "request_id": request_id,
+    }
+
+
+async def test_subscription_inactive_application_error_is_a_client_error() -> None:
+    """Stage 4 entitlement exceptions stay 4xx through FastAPI's boundary."""
+    request_id = new_ulid()
+    client = AsyncClient(
+        transport=ASGITransport(app=_test_app(), raise_app_exceptions=False),
+        base_url="http://test",
+    )
+
+    async with client:
+        response = await client.get("/subscription-inactive", headers={"X-Request-ID": request_id})
+
+    assert response.status_code == 402
+    assert response.json() == {
+        "code": "SUBSCRIPTION_INACTIVE",
+        "detail": "Paid camera features require an active subscription",
         "request_id": request_id,
     }
 

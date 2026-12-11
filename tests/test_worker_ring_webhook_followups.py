@@ -327,6 +327,110 @@ def test_device_online_event_refreshes_camera_status_from_ring(
         _cleanup(database_url, home_id, user_id, event_id, request_id)
 
 
+@pytest.mark.parametrize(
+    ("event_type", "sub_type", "ring_status", "expected_status"),
+    [
+        ("subscription_activated", "paid", "active", "active"),
+        ("subscription_activated", "trial", "active", "trialing"),
+        ("subscription_deactivated", "paid", "inactive", "lapsed"),
+    ],
+)
+def test_subscription_webhook_reconciles_authoritative_ring_snapshot(
+    event_type: str,
+    sub_type: str,
+    ring_status: str,
+    expected_status: str,
+) -> None:
+    """Subscription webhook triggers read-back and persists the location entitlement."""
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    keyring = TokenKeyring(current_version=1, keys={1: b"k" * 32})
+    user_id, home_id, _link_id, _device_id, _member_id, account_id = _insert_ring_home(
+        database_url, keyring, now, online=True
+    )
+    with connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT ring_location_id FROM app.ring_links WHERE home_id = %s", (home_id,)
+        ).fetchone()
+    if row is None or not isinstance(row[0], str):
+        raise RuntimeError("The test Ring location was not persisted")
+    location_id = row[0]
+    paths: list[str] = []
+    authorization_headers: list[str | None] = []
+
+    class RingBillingHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            paths.append(self.path)
+            authorization_headers.append(self.headers.get("Authorization"))
+            payload = json.dumps(
+                {
+                    "data": [
+                        {
+                            "type": "subscriptions",
+                            "id": "subscription-test",
+                            "attributes": {
+                                "sub_type": sub_type,
+                                "status": ring_status,
+                                "plan_id": "test-plan" if sub_type == "paid" else None,
+                            },
+                            "relationships": {
+                                "devices": {"data": []},
+                                "locations": {"data": [{"type": "location", "id": location_id}]},
+                            },
+                        }
+                    ]
+                }
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Keep request headers and paths out of test output."""
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RingBillingHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    api_base_url = f"http://127.0.0.1:{server.server_port}"
+    request_id = f"subscription-{uuid4()}"
+    payload: dict[str, object] = {
+        "meta": {"request_id": request_id, "account_id": account_id},
+        "data": {"type": event_type, "id": f"event-{uuid4()}"},
+    }
+    event_id = _store_event(database_url, payload, now)
+    try:
+        processed = process_one_ring_webhook_followup(
+            _worker_settings(database_url),
+            _ring_settings(api_base_url),
+            "ring-worker-test",
+            now,
+        )
+        with connect(database_url) as connection:
+            status = connection.execute(
+                "SELECT subscription_status FROM app.homes WHERE id = %s", (home_id,)
+            ).fetchone()
+            event = connection.execute(
+                "SELECT processed_at FROM app.ring_webhook_events WHERE id = %s", (event_id,)
+            ).fetchone()
+            job = connection.execute(
+                "SELECT status, result FROM app.worker_jobs WHERE idempotency_key = %s",
+                (f"ring-webhook:{request_id}",),
+            ).fetchone()
+        assert processed
+        assert status == (expected_status,)
+        assert event == (now,)
+        assert job is not None and job[0] == "completed"
+        assert paths == ["/v1/accounts/me/subscriptions"]
+        assert authorization_headers == ["Bearer synthetic-access"]
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+        _cleanup(database_url, home_id, user_id, event_id, request_id)
+
+
 def test_malformed_followup_payload_releases_lease_for_retry() -> None:
     """Malformed job payloads fail the claimed job instead of stranding its lease."""
     database_url = DatabaseSettings.load().database_url

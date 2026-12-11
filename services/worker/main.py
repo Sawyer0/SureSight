@@ -30,6 +30,12 @@ from suresight_core.telemetry import configure_service_telemetry, create_observa
 from suresight_core.vision.settings import VisionSettings
 
 logger = logging.getLogger(__name__)
+_CRITICAL_JOB_KINDS = (
+    "check_in_due",
+    "check_in_missed",
+    "emergency_wave",
+    "confirmation_resume",
+)
 
 
 def _oldest_expired_confirmation_observations(
@@ -37,6 +43,36 @@ def _oldest_expired_confirmation_observations(
 ) -> list[Observation]:
     age_seconds = oldest_expired_pending_age_seconds()
     return [] if age_seconds is None else [Observation(age_seconds)]
+
+
+def _queued_critical_job_observations(
+    metrics: WorkerMetrics, _callback_options: CallbackOptions
+) -> list[Observation]:
+    return [
+        Observation(metrics.oldest_queued.get(kind, 0.0), attributes={"job_kind": kind})
+        for kind in _CRITICAL_JOB_KINDS
+    ]
+
+
+def _undelivered_check_in_observations(
+    metrics: WorkerMetrics, _callback_options: CallbackOptions
+) -> list[Observation]:
+    return [Observation(metrics.undelivered_expected_check_ins)]
+
+
+def _dead_job_observations(
+    metrics: WorkerMetrics, _callback_options: CallbackOptions
+) -> list[Observation]:
+    return [
+        Observation(count, attributes={"urgency": urgency})
+        for urgency, count in metrics.dead_jobs_by_urgency.items()
+    ]
+
+
+def _overdue_emergency_observations(
+    metrics: WorkerMetrics, _callback_options: CallbackOptions
+) -> list[Observation]:
+    return [Observation(metrics.overdue_emergency_first_contacts)]
 
 
 def create_app(
@@ -207,6 +243,23 @@ def create_app(
         "confirmation_oldest_expired_pending_age_seconds",
         _oldest_expired_confirmation_observations,
         unit="s",
+    )
+    app.state.worker_queued_critical_job_age_gauge = create_observable_gauge(
+        "suresight_worker_queued_critical_job_age_seconds",
+        lambda options: _queued_critical_job_observations(metrics, options),
+        unit="s",
+    )
+    app.state.worker_undelivered_check_ins_gauge = create_observable_gauge(
+        "suresight_worker_undelivered_expected_check_ins",
+        lambda options: _undelivered_check_in_observations(metrics, options),
+    )
+    app.state.worker_dead_jobs_gauge = create_observable_gauge(
+        "suresight_worker_dead_jobs",
+        lambda options: _dead_job_observations(metrics, options),
+    )
+    app.state.worker_overdue_emergencies_gauge = create_observable_gauge(
+        "suresight_worker_overdue_emergency_first_contacts",
+        lambda options: _overdue_emergency_observations(metrics, options),
     )
     register_status_routes(app, configured, loop_health)
     app.state.worker_metrics = metrics

@@ -30,6 +30,7 @@ from suresight_core.vision.capture_contracts import (
     CaptureRequest,
     FrameSource,
 )
+from suresight_core.vision.encryption_modes import metadata_only_media_status
 from suresight_core.vision.lens_check import LensOutcome, check_frame
 
 _UNSAFE_QUESTION = re.compile(
@@ -73,7 +74,12 @@ async def _run_camera_check(
         )
     now = datetime.now(UTC)
     with state.read_pool.connection() as connection:
-        access_error = camera_access_error(connection, claims)
+        access_error = camera_access_error(
+            connection,
+            claims,
+            app_env=runtime.app_env,
+            staging_override=runtime.billing_staging_override,
+        )
     if access_error is not None:
         return ToolResult(content=access_error, is_error=True)
     cameras = select_cameras(state.read_pool, claims.home_id, selector)
@@ -83,13 +89,15 @@ async def _run_camera_check(
             is_error=True,
         )
     eligible_cameras = [
-        camera for camera in cameras if camera.encryption_mode != "take" and camera.is_online
+        camera
+        for camera in cameras
+        if metadata_only_media_status(camera.encryption_mode) is None and camera.is_online
     ]
     if not eligible_cameras:
         metadata = [
             camera_metadata_result(
                 camera,
-                "TAKE_METADATA_ONLY" if camera.encryption_mode == "take" else "DEVICE_OFFLINE",
+                metadata_only_media_status(camera.encryption_mode) or "DEVICE_OFFLINE",
             )
             for camera in cameras
         ]
@@ -113,6 +121,8 @@ async def _run_camera_check(
             runtime.notification_providers,
             runtime.delivery_metrics,
             now,
+            app_env=runtime.app_env,
+            staging_override=runtime.billing_staging_override,
         )
     if notification_status not in {"sent", "not_required"}:
         return ToolResult(
@@ -197,8 +207,9 @@ async def _check_camera(
     question: str | None,
     now: datetime,
 ) -> dict[str, object]:
-    if camera.encryption_mode == "take":
-        return camera_metadata_result(camera, "TAKE_METADATA_ONLY")
+    metadata_status = metadata_only_media_status(camera.encryption_mode)
+    if metadata_status is not None:
+        return camera_metadata_result(camera, metadata_status)
     if not camera.is_online:
         return camera_metadata_result(camera, "DEVICE_OFFLINE")
     power = CapturePower.WIRED if camera.power_source == "wired" else CapturePower.BATTERY

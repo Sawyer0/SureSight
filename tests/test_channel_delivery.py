@@ -153,6 +153,45 @@ def test_disabled_text_falls_back_across_push_to_email(
     assert providers["push"].sent == providers["email"].sent == 1
 
 
+def test_stage4_task_1_2_subscription_blocks_non_emergency_text_only(
+    delivery_fixture: tuple[UUID, UUID, UUID],
+) -> None:
+    """Stage 4 task 1.2: unpaid status suppresses SMS but preserves fallback channels."""
+    home_id, member_id, emergency_id = delivery_fixture
+    with connect(_dsn()) as connection:
+        connection.execute(
+            "UPDATE app.homes SET subscription_status = 'canceled' WHERE id = %s", (home_id,)
+        )
+    text = Provider(ProviderReceipt("sent", "sms-1"))
+    push = Provider(ProviderReceipt("sent", "push-1"))
+    now = datetime.now(UTC)
+    with connect(_dsn(), autocommit=True) as connection:
+        routine = deliver_notification(
+            connection,
+            _notification(home_id, member_id),
+            {"text": text, "push": push},
+            Metrics(),
+            now,
+            text_enabled=True,
+        )
+        emergency = deliver_notification(
+            connection,
+            _notification(home_id, member_id, kind="emergency", emergency_id=emergency_id),
+            {"text": text},
+            Metrics(),
+            now,
+            text_enabled=True,
+        )
+        rows = connection.execute(
+            "SELECT kind, channel FROM app.deliveries WHERE home_id = %s ORDER BY kind, channel",
+            (home_id,),
+        ).fetchall()
+    assert (routine.status, routine.channel) == ("sent", "push")
+    assert (emergency.status, emergency.channel) == ("sent", "text")
+    assert rows == [("check_in", "push"), ("emergency", "text")]
+    assert text.sent == push.sent == 1
+
+
 def test_unconfigured_channels_are_skipped_without_delivery_rows(
     delivery_fixture: tuple[UUID, UUID, UUID],
 ) -> None:

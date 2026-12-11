@@ -118,7 +118,7 @@ async def test_start_proxies_video_offer_and_keeps_ring_location_server_side(
             content=b"v=0\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n",
         )
 
-    camera = LiveCameraTicket(link_id, "stored-camera-id", power_source)
+    camera = LiveCameraTicket(link_id, "stored-camera-id", power_source, "none")
     discovered = DiscoveredCamera(
         ring_device_id="ring-camera",
         location_id="location",
@@ -236,3 +236,42 @@ async def test_start_rejects_ticket_bound_to_another_signed_in_user() -> None:
         )
     await app.state.ring_http_client.aclose()
     assert response.status_code == 403
+
+
+@pytest.mark.parametrize("encryption_mode", ["take", "e2ee"])
+@pytest.mark.asyncio
+async def test_start_rejects_locally_encrypted_camera_before_ring_session(
+    monkeypatch: pytest.MonkeyPatch, encryption_mode: str
+) -> None:
+    """Stage 4 live-camera access rechecks local encryption after ticket minting."""
+    user_id, camera_id = uuid4(), uuid4()
+    events: list[str] = []
+
+    def ring_must_not_be_contacted(_: httpx.Request) -> NoReturn:
+        pytest.fail("Ring must not be contacted for a locally encrypted camera")
+
+    def consume_ticket(_: Settings, __: LiveViewClaims, ___: datetime) -> LiveCameraTicket:
+        events.append("consume")
+        return LiveCameraTicket(uuid4(), "stored-camera-id", "wired", encryption_mode)
+
+    def fail_ticket(_: Settings, __: str) -> None:
+        events.append("fail")
+
+    monkeypatch.setattr(live_camera_start, "consume_ticket", consume_ticket)
+    monkeypatch.setattr(live_camera_start, "fail_ticket", fail_ticket)
+    monkeypatch.setattr(live_camera_start, "run_in_threadpool", run_inline)
+    app = _api(user_id, ring_must_not_be_contacted)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://suresight"
+    ) as client:
+        response = await client.post(
+            f"/v1/live/{camera_id}/sessions",
+            content=_OFFER,
+            headers={
+                "Content-Type": "application/sdp",
+                "X-SureSight-Live-View-Ticket": _ticket(user_id, camera_id),
+            },
+        )
+    await app.state.ring_http_client.aclose()
+    assert response.status_code == 503
+    assert events == ["consume", "fail"]

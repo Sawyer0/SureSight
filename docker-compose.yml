@@ -3,12 +3,21 @@ name: suresight
 services:
   postgres:
     image: postgres:16.6-bookworm
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        chown postgres:postgres /var/lib/postgresql/archive
+        exec /usr/local/bin/docker-entrypoint.sh postgres \
+          -c archive_mode=on \
+          -c archive_timeout=60s \
+          -c "archive_command=test ! -f /var/lib/postgresql/archive/%f && cp %p /var/lib/postgresql/archive/%f"
     environment:
       POSTGRES_DB: suresight
       POSTGRES_USER: postgres
       POSTGRES_HOST_AUTH_METHOD: trust
     volumes:
       - suresight_postgres:/var/lib/postgresql/data
+      - suresight_postgres_wal_archive:/var/lib/postgresql/archive
       - ./packages/suresight_core/db/bootstrap_roles.sql:/docker-entrypoint-initdb.d/001-bootstrap-roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d suresight"]
@@ -37,7 +46,7 @@ services:
       SURESIGHT_OTLP_ENDPOINT: ${SURESIGHT_OTLP_ENDPOINT:-}
       SURESIGHT_OTLP_HEADERS: ${SURESIGHT_OTLP_HEADERS:-}
       SURESIGHT_API_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_API_APP_ALEMBIC_HEAD: 024_worker_job_traceparent
+      SURESIGHT_API_APP_ALEMBIC_HEAD: 025_slo_evaluations
       SURESIGHT_LIVE_VIEW_SIGNING_KEY: ${SURESIGHT_LIVE_VIEW_SIGNING_KEY:?Set SURESIGHT_LIVE_VIEW_SIGNING_KEY}
       SURESIGHT_API_APP_ORIGIN: ${SURESIGHT_API_APP_ORIGIN:?Set SURESIGHT_API_APP_ORIGIN}
       SURESIGHT_API_AGENT_INTERNAL_URL: http://agent:8002
@@ -72,7 +81,7 @@ services:
       SURESIGHT_OTLP_HEADERS: ${SURESIGHT_OTLP_HEADERS:-}
       SURESIGHT_MCP_DATABASE_URL: postgresql://suresight_ro@postgres:5432/suresight
       SURESIGHT_MCP_WRITE_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_MCP_APP_ALEMBIC_HEAD: 024_worker_job_traceparent
+      SURESIGHT_MCP_APP_ALEMBIC_HEAD: 025_slo_evaluations
       SURESIGHT_LIVE_VIEW_SIGNING_KEY: ${SURESIGHT_LIVE_VIEW_SIGNING_KEY:?Set SURESIGHT_LIVE_VIEW_SIGNING_KEY}
       SURESIGHT_MCP_APP_ORIGIN: ${SURESIGHT_API_APP_ORIGIN:?Set SURESIGHT_API_APP_ORIGIN}
       SURESIGHT_MCP_SESSION_SIGNING_KEY: ${SURESIGHT_MCP_SESSION_SIGNING_KEY:?Set SURESIGHT_MCP_SESSION_SIGNING_KEY}
@@ -121,11 +130,13 @@ services:
       dockerfile: Dockerfile
     command: ["uv", "run", "python", "-m", "services.worker"]
     restart: unless-stopped
+    deploy:
+      replicas: 2
     environment:
       SURESIGHT_OTLP_ENDPOINT: ${SURESIGHT_OTLP_ENDPOINT:-}
       SURESIGHT_OTLP_HEADERS: ${SURESIGHT_OTLP_HEADERS:-}
       SURESIGHT_WORKER_DATABASE_URL: postgresql://suresight_rw@postgres:5432/suresight
-      SURESIGHT_WORKER_APP_ALEMBIC_HEAD: 024_worker_job_traceparent
+      SURESIGHT_WORKER_APP_ALEMBIC_HEAD: 025_slo_evaluations
       SURESIGHT_ENVIRONMENT: local
       SURESIGHT_TEXT_ENABLED: ${SURESIGHT_TEXT_ENABLED:-false}
       SURESIGHT_WEATHER_USER_AGENT: ${SURESIGHT_WEATHER_USER_AGENT:?Set SURESIGHT_WEATHER_USER_AGENT}
@@ -167,3 +178,4 @@ services:
 
 volumes:
   suresight_postgres:
+  suresight_postgres_wal_archive:

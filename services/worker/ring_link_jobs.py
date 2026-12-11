@@ -53,6 +53,8 @@ def dispatch_ring_link_lapsed(
         metrics.delivery,
         now,
         text_enabled=text_delivery_enabled(settings),
+        app_env=settings.app_env,
+        staging_override=settings.billing_staging_override,
     )
     if result.status == "deferred":
         enqueue_delivery_retry(

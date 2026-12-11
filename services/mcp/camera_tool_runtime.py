@@ -50,6 +50,8 @@ class CameraToolRuntime:
     vision_settings: VisionSettings
     ring_settings: RingSettings | None
     app_origin: str | None = None
+    app_env: str = "production"
+    billing_staging_override: bool = False
     live_view_signing_key: bytes | None = None
     notification_providers: Mapping[Channel, NotificationProvider] = field(
         default_factory=_empty_providers

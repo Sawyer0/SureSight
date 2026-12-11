@@ -73,6 +73,7 @@ _METRIC_VALUE_ALLOWLIST: dict[str, frozenset[str]] = {
             "check_in_act",
             "emergency_act",
             "home_read",
+            "message_send",
             "camera_check",
             "media_get",
             "unknown",

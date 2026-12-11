@@ -39,6 +39,7 @@ _INTERMEDIATE_REVISIONS = {
     "022_live_camera_sessions",
     "023_live_camera_close_retries",
     "024_worker_job_traceparent",
+    "025_slo_evaluations",
 }
 _TARGET_REVISION = "005_confirmation_notice"
 
@@ -650,7 +651,7 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
         ).fetchone() == (0,)
 
     command.upgrade(config, "head")
-    assert _current_revision(database_url) == "024_worker_job_traceparent"
+    assert _current_revision(database_url) == "025_slo_evaluations"
     with connect(database_url, autocommit=True) as connection:
         assert connection.execute(
             """SELECT pg_get_userbyid(relowner) FROM pg_class

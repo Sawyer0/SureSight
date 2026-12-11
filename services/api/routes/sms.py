@@ -165,7 +165,14 @@ def _apply_sms_reply(
         result = "queued"
         if transition.ready_to_apply:
             verify_confirmation_actor(conn, confirmation)
-            apply_confirmed_changes(conn, confirmation, now, request_id=request_id)
+            apply_confirmed_changes(
+                conn,
+                confirmation,
+                now,
+                request_id=request_id,
+                app_env=settings.app_env,
+                staging_override=settings.billing_staging_override,
+            )
             enqueue_change_applied(conn, confirmation, now, request_id=request_id)
             result = "applied"
         elif confirmation.approval_mode == "caller_only" and transition.changed:
