@@ -18,6 +18,7 @@ from database_settings import DatabaseSettings
 
 _BASE_REVISION = "025_slo_evaluations"
 _TARGET_REVISION = "026_alexa_smart_home_sensors"
+_PACKAGE_REVISION = "027_package_watch_and_solar"
 
 
 def _alembic_config() -> Config:
@@ -48,8 +49,13 @@ def test_smart_home_migration_upgrade_downgrade_and_token_role_isolation(
     monkeypatch.setenv("DATABASE_URL_DIRECT", migration_url.render_as_string(hide_password=False))
     config = _alembic_config()
     revision = _current_revision(database_url)
-    if revision not in {_BASE_REVISION, _TARGET_REVISION}:
-        raise AssertionError(f"Expected {_BASE_REVISION} or {_TARGET_REVISION}, got {revision}")
+    if revision not in {_BASE_REVISION, _TARGET_REVISION, _PACKAGE_REVISION}:
+        raise AssertionError(
+            f"Expected {_BASE_REVISION}, {_TARGET_REVISION}, or {_PACKAGE_REVISION}, got {revision}"
+        )
+    if revision != _BASE_REVISION:
+        command.downgrade(config, _BASE_REVISION)
+        assert _current_revision(database_url) == _BASE_REVISION
 
     command.upgrade(config, _TARGET_REVISION)
     assert _current_revision(database_url) == _TARGET_REVISION
@@ -77,12 +83,46 @@ def test_smart_home_migration_upgrade_downgrade_and_token_role_isolation(
         with pytest.raises(InsufficientPrivilege), connection.transaction():
             connection.execute("SELECT home_id FROM app.alexa_smart_home_links")
 
-    command.downgrade(config, _BASE_REVISION)
-    assert _current_revision(database_url) == _BASE_REVISION
+    command.upgrade(config, _PACKAGE_REVISION)
+    assert _current_revision(database_url) == _PACKAGE_REVISION
+    with connect(database_url, autocommit=True) as connection:
+        assert connection.execute(
+            """SELECT to_regclass('app.device_battery_samples'),
+                      to_regclass('app.device_solar_daily_nets')"""
+        ).fetchone() == (
+            "app.device_battery_samples",
+            "app.device_solar_daily_nets",
+        )
+        assert connection.execute(
+            """SELECT column_name FROM information_schema.columns
+               WHERE table_schema = 'app' AND table_name = 'devices'
+                 AND column_name IN ('package_watch_enabled_at', 'package_last_confirmed_at')
+               ORDER BY column_name"""
+        ).fetchall() == [
+            ("package_last_confirmed_at",),
+            ("package_watch_enabled_at",),
+        ]
+
+    command.downgrade(config, _TARGET_REVISION)
+    assert _current_revision(database_url) == _TARGET_REVISION
+    with connect(database_url, autocommit=True) as connection:
+        assert connection.execute(
+            """SELECT to_regclass('app.device_battery_samples'),
+                      to_regclass('app.device_solar_daily_nets')"""
+        ).fetchone() == (None, None)
+        assert (
+            connection.execute(
+                """SELECT column_name FROM information_schema.columns
+               WHERE table_schema = 'app' AND table_name = 'devices'
+                 AND column_name = 'package_watch_enabled_at'"""
+            ).fetchone()
+            is None
+        )
+
+    command.upgrade(config, _PACKAGE_REVISION)
+    assert _current_revision(database_url) == _PACKAGE_REVISION
     with connect(database_url, autocommit=True) as connection:
         assert connection.execute(
             """SELECT to_regclass('app.alexa_smart_home_links'),
                       to_regclass('app.alexa_virtual_sensors')"""
-        ).fetchone() == (None, None)
-    command.upgrade(config, _TARGET_REVISION)
-    assert _current_revision(database_url) == _TARGET_REVISION
+        ).fetchone() == ("app.alexa_smart_home_links", "app.alexa_virtual_sensors")

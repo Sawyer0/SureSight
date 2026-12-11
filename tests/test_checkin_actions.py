@@ -26,6 +26,7 @@ from suresight_core.db.pools import create_runtime_pool
 from suresight_core.db.usage_counters import UsageLimitError, consume_daily_usage
 from suresight_core.emergencies.actions import apply_emergency_action, escalate_missed_check_in
 from suresight_core.emergencies.errors import EmergencyError
+from suresight_core.jobs.worker_jobs import enqueue_worker_job
 
 
 def _dsn() -> str:
@@ -258,6 +259,22 @@ def test_checkin_requires_opt_in_and_person_at_home_consent(
             user_id=holder_user_id,
             member_role="holder",
             now=now,
+        )
+        connection.execute(
+            "UPDATE app.check_ins SET status = 'prompted', prompted_at = %s WHERE id = %s",
+            (now, check_in_id),
+        )
+        wait = connection.execute(
+            "SELECT checkin_wait_minutes FROM app.homes WHERE id = %s", (home_id,)
+        ).fetchone()
+        assert wait is not None and isinstance(wait[0], int)
+        enqueue_worker_job(
+            connection,
+            kind="check_in_missed",
+            home_id=home_id,
+            payload={"check_in_id": str(check_in_id)},
+            run_at=now + timedelta(minutes=wait[0]),
+            idempotency_key=f"check-in-missed:{check_in_id}",
         )
         assert (
             answer_check_in(
