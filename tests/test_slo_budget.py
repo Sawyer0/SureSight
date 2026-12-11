@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
+from contextlib import AbstractContextManager, nullcontext
 from datetime import date, timedelta
 from typing import cast
 
+import pytest
 from psycopg import Connection
-from services.worker.slo_budget import assess_sli, evaluate_error_budget
+from services.worker import slo_budget
+from services.worker.slo_budget import assess_sli, evaluate_error_budget, main
 
 
 def test_check_in_freeze_requires_minimum_events_and_exhausted_budget() -> None:
@@ -75,3 +79,86 @@ def test_error_budget_queries_inclusive_rolling_30_day_window() -> None:
         "check_in_prompt",
         "emergency_first_contact",
     ]
+
+
+def test_cli_enforces_freeze_warning_and_break_glass_override(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """OpenSpec Stage 4 task 2.2: Error-budget exhaustion freezes deployments unless overridden."""
+
+    class FakeSloConnection:
+        def __init__(self, rows: list[tuple[object, ...]]) -> None:
+            self._rows = rows
+
+        def execute(self, query: str, params: tuple[object, ...]) -> FakeSloConnection:
+            del query, params
+            return self
+
+        def fetchall(self) -> list[tuple[object, ...]]:
+            return self._rows
+
+    seen_urls: list[str] = []
+
+    def fake_connect(database_url: str) -> AbstractContextManager[Connection[tuple[object, ...]]]:
+        seen_urls.append(database_url)
+        return nullcontext(
+            cast(
+                Connection[tuple[object, ...]],
+                FakeSloConnection(
+                    [
+                        ("check_in_prompt", 200, 198),
+                        ("emergency_first_contact", 10, 9),
+                    ]
+                ),
+            )
+        )
+
+    monkeypatch.setenv("SURESIGHT_SLO_DATABASE_URL", "postgresql://suresight_ro@localhost:5432/db")
+    monkeypatch.setattr(slo_budget, "connect_worker_database", fake_connect)
+
+    frozen_exit = main(["--as-of", "2026-12-10"])
+    frozen_io = capsys.readouterr()
+    payload = json.loads(frozen_io.out)
+    assert frozen_exit == 1
+    assert seen_urls == ["postgresql://suresight_ro@localhost:5432/db"]
+    assert payload["frozen"] is True
+    assert payload["warning"] is True
+    assert "SLO warning" in frozen_io.err
+    assert "Deployment frozen" in frozen_io.err
+
+    whitespace_override_exit = main(["--as-of", "2026-12-10", "--override-reason", "   "])
+    capsys.readouterr()
+    assert whitespace_override_exit == 1
+
+    override_exit = main(
+        ["--as-of", "2026-12-10", "--override-reason", "hotfix: restore SMS gateway"]
+    )
+    override_io = capsys.readouterr()
+    assert override_exit == 0
+    assert "Break-glass override: hotfix: restore SMS gateway" in override_io.out
+
+    def fake_healthy_connect(
+        database_url: str,
+    ) -> AbstractContextManager[Connection[tuple[object, ...]]]:
+        del database_url
+        return nullcontext(
+            cast(
+                Connection[tuple[object, ...]],
+                FakeSloConnection(
+                    [
+                        ("check_in_prompt", 200, 200),
+                        ("emergency_first_contact", 10, 10),
+                    ]
+                ),
+            )
+        )
+
+    monkeypatch.setattr(slo_budget, "connect_worker_database", fake_healthy_connect)
+    healthy_exit = main(["--as-of", "2026-12-10"])
+    healthy_io = capsys.readouterr()
+    healthy_payload = json.loads(healthy_io.out)
+    assert healthy_exit == 0
+    assert healthy_payload["frozen"] is False
+    assert healthy_payload["warning"] is False
+    assert healthy_io.err == ""

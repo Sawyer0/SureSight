@@ -25,6 +25,13 @@ contract used by these rules.
   time of its latest successful sweep.
 - Ring refresh failures increment
   `suresight_ring_token_refresh_failures_total`.
+- The worker reconciler exports
+  `suresight_worker_queued_critical_job_age_seconds{job_kind}` for bounded
+  safety-critical job kinds; `suresight_worker_undelivered_expected_check_ins`
+  for expected daily check-ins without any sent prompt after ten minutes;
+  `suresight_worker_dead_jobs{urgency="critical|ticket"}` for retained dead
+  jobs; and `suresight_worker_overdue_emergency_first_contacts` for emergencies
+  without a first sent contact within sixty seconds.
 - API request duration counts use
   `http_server_request_duration_seconds_count` with bounded `service_name`,
   `http_request_method`, and `http_response_status_code` labels. Request paths
@@ -37,5 +44,13 @@ contract used by these rules.
   200, 500, and other statuses alert. The probe must omit session cookies and
   authorization headers.
 
-All alert rules set `noDataState: Alerting`, so missing telemetry or synthetic
-probe data pages through the same configured email contact point.
+Page-level alert rules set `noDataState: Alerting`, so missing telemetry or
+synthetic probe data also alerts through the configured contact point. The
+routine dead-job ticket rule uses `noDataState: OK` to avoid opening tickets
+when its gauge is absent.
+
+The Stage 4 queue, check-in, emergency, and dead-job rules carry `action=page`
+or `action=ticket` labels. The contact-point policy must route those labels to
+the configured paging or ticketing integrations; this repository only names
+the existing `suresight-ops-email` contact point and cannot configure external
+destinations.

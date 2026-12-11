@@ -8,8 +8,10 @@ import sys
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from psycopg import Connection, connect
+from psycopg import Connection
 from services.worker.settings import SloBudgetSettings
+
+from suresight_core.db.worker_connections import connect_worker_database
 
 _SLI_POLICY: dict[str, tuple[float, float, int]] = {
     "check_in_prompt": (0.005, 0.004, 300),
@@ -131,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     """Run the database-backed gate and return its process status."""
     args = _parse_args(argv)
     settings = SloBudgetSettings()  # pyright: ignore[reportCallIssue]  # Required env setting.
-    with connect(settings.database_url) as connection:
+    with connect_worker_database(settings.database_url) as connection:
         report = evaluate_error_budget(connection, args.as_of)
     print(json.dumps(asdict(report), default=str, sort_keys=True))
     if report.warning:

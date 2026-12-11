@@ -1,0 +1,46 @@
+apiVersion: rules.alerting.grafana.app/v1beta1
+kind: AlertRule
+metadata:
+  name: suresight-worker-dead-routine-job
+  annotations:
+    grafana.app/folder: REPLACE_WITH_GRAFANA_FOLDER_UID
+    grafana.com/provenance: api
+spec:
+  title: SureSight routine worker job is dead
+  trigger:
+    interval: 1m
+  for: 0s
+  noDataState: OK
+  execErrState: Alerting
+  labels:
+    severity: warning
+    action: ticket
+    service_name: worker
+  annotations:
+    summary: A routine worker job exhausted retries.
+    description: Review the dead-letter record and create a maintenance ticket if user impact requires follow-up.
+  notificationSettings:
+    type: SimplifiedRouting
+    receiver: suresight-ops-email
+  expressions:
+    A:
+      datasourceUID: REPLACE_WITH_PROMETHEUS_DATASOURCE_UID
+      relativeTimeRange:
+        from: 5m
+        to: 0s
+      model:
+        expr: suresight_worker_dead_jobs{urgency="ticket"} > bool 0
+    B:
+      model:
+        type: reduce
+        expression: A
+        reducer: last
+    C:
+      source: true
+      model:
+        type: threshold
+        expression: B
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0]

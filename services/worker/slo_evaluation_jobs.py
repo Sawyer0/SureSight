@@ -99,16 +99,29 @@ def _evaluate_check_in_prompts(
     window_end: datetime,
     now: datetime,
 ) -> list[tuple[str, float | None]]:
-    """Persist prompted or missing outcomes for expected daily check-ins."""
+    """Persist delivered-prompt latency or missing outcomes for expected check-ins."""
     check_ins = connection.execute(
-        """SELECT check_in.id, check_in.scheduled_for, check_in.prompted_at
+        """SELECT check_in.id, check_in.scheduled_for, first_prompt.sent_at
            FROM app.check_ins AS check_in
            JOIN app.homes AS home ON home.id = check_in.home_id
+           LEFT JOIN LATERAL (
+               SELECT min(delivery.sent_at) AS sent_at
+               FROM app.worker_jobs AS prompt_job
+               JOIN app.deliveries AS delivery
+                 ON delivery.home_id = prompt_job.home_id
+                AND delivery.request_id = prompt_job.request_id
+               WHERE prompt_job.home_id = check_in.home_id
+                 AND prompt_job.kind = 'check_in_due'
+                 AND prompt_job.payload ->> 'check_in_id' = check_in.id::text
+                 AND delivery.kind = 'check_in' AND delivery.status = 'sent'
+                 AND delivery.sent_at IS NOT NULL
+                 AND delivery.sent_at >= check_in.scheduled_for AND delivery.sent_at <= %s
+           ) AS first_prompt ON TRUE
            WHERE check_in.home_id = %s AND home.checkins_enabled = TRUE
              AND check_in.kind = 'daily' AND check_in.status <> 'canceled'
              AND check_in.scheduled_for >= %s AND check_in.scheduled_for < %s
            ORDER BY check_in.id""",
-        (home_id, window_start, window_end),
+        (now, home_id, window_start, window_end),
     ).fetchall()
     outcomes: list[tuple[str, float | None]] = []
     for check_in_id, scheduled_for, prompted_at in check_ins:

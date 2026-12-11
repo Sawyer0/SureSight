@@ -12,6 +12,9 @@ class WorkerMetrics:
     def __init__(self) -> None:
         self.delivery = DeliveryMetrics()
         self.oldest_queued: dict[str, float] = {}
+        self.undelivered_expected_check_ins = 0
+        self.dead_jobs_by_urgency = {"critical": 0, "ticket": 0}
+        self.overdue_emergency_first_contacts = 0
         self.prompt_latencies: list[float] = []
         self.ring_webhook_ages: list[float] = []
         self.ring_token_refresh_failures = 0
@@ -64,6 +67,9 @@ class WorkerMetrics:
     def snapshot(self) -> dict[str, object]:
         return {
             "worker_jobs_oldest_queued_seconds": dict(self.oldest_queued),
+            "worker_expected_check_ins_undelivered_total": self.undelivered_expected_check_ins,
+            "worker_dead_jobs_total": dict(self.dead_jobs_by_urgency),
+            "worker_emergency_first_contacts_overdue_total": self.overdue_emergency_first_contacts,
             "check_in_prompt_latency_seconds": tuple(self.prompt_latencies[-1000:]),
             "ring_webhook_age_seconds": tuple(self.ring_webhook_ages[-1000:]),
             "ring_token_refresh_failures_total": self.ring_token_refresh_failures,
