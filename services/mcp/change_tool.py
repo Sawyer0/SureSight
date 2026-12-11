@@ -13,6 +13,7 @@ from psycopg import Connection
 from psycopg_pool import ConnectionPool
 from services.mcp.change_application import apply_approved_change_batch
 from services.mcp.change_confirmation_flow import (
+    active_camera_settings_approver_ids,
     active_person_at_home_ids,
     create_confirmation,
     error_result,
@@ -167,7 +168,18 @@ def _persist_change(
 
         required_ids = (member_id,)
         approval_mode: ApprovalMode = "caller_only"
-        if "set_media_sharing" in kinds:
+        if "set_camera_virtual_sensors" in kinds:
+            required_ids = active_camera_settings_approver_ids(connection, home_id, member_id)
+            if not required_ids:
+                return ToolResult(
+                    content=(
+                        "CONFLICT: camera virtual-sensor settings require another accepted "
+                        "holder or manager to approve"
+                    ),
+                    is_error=True,
+                )
+            approval_mode = "multi_party"
+        elif "set_media_sharing" in kinds:
             person_at_home_ids = active_person_at_home_ids(connection, home_id)
             if len(person_at_home_ids) != 1:
                 return ToolResult(

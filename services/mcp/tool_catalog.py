@@ -131,8 +131,14 @@ def _build_tool(name: ToolName, role: SessionRole) -> Tool:
         allowed_changes = CHANGE_TYPES_BY_ROLE[role]
         description = (
             f"{description} Allowed types: {', '.join(allowed_changes)}. "
-            "set_daily_check_in uses the Alexa Reminders API, not an Alexa routine."
+            "set_daily_check_in uses an Alexa ContactSensor routine as primary when enabled; "
+            "the Alexa Reminders API remains the backup."
         )
+        if "set_camera_virtual_sensors" in allowed_changes:
+            description += (
+                " set_camera_virtual_sensors requires approval from a different accepted "
+                "holder or manager."
+            )
     if name == "message_send":
         allowed_messages = MESSAGE_TYPES_BY_ROLE[role]
         description = f"{description} Message types: {', '.join(allowed_messages)}."

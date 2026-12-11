@@ -26,6 +26,10 @@ CHANGE_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "set_media_sharing": (frozenset({"photos", "clips"}), frozenset()),
     "set_away": (frozenset({"until"}), frozenset({"note"})),
     "set_camera_checks": (frozenset({"device_id", "enabled"}), frozenset()),
+    "set_camera_virtual_sensors": (
+        frozenset({"device_id"}),
+        frozenset({"package_watch_enabled", "is_solar", "package_crop_bbox"}),
+    ),
     "set_alert_preferences": (frozenset({"member_id", "channels"}), frozenset({"quiet_hours"})),
     "undo": (frozenset({"change_id"}), frozenset()),
     "export_data": (frozenset(), frozenset()),
@@ -95,3 +99,7 @@ def _validate_cross_fields(kind: str, values: Mapping[str, object]) -> None:
         raise ChangeValidationError("An enabled daily check-in requires at least one day")
     if kind == "set_watch" and (values.get("at") is None) == (values.get("every_minutes") is None):
         raise ChangeValidationError("set_watch requires either at times or every_minutes")
+    if kind == "set_camera_virtual_sensors":
+        settings = {"package_watch_enabled", "is_solar", "package_crop_bbox"}
+        if not settings.intersection(values):
+            raise ChangeValidationError("A camera virtual-sensor setting is required")

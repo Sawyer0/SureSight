@@ -49,6 +49,7 @@ def apply_confirmed_changes(
         existing = _existing_applied_batch(connection, confirmation, pending_status, now)
         if existing is not None:
             return existing
+        _require_distinct_camera_settings_approval(connection, confirmation)
         _require_paid_entitlement_for_enabled_features(
             connection, confirmation, app_env=app_env, staging_override=staging_override
         )
@@ -117,6 +118,11 @@ def _require_paid_entitlement_for_enabled_features(
         ):
             needs_entitlement = True
             break
+        if kind == "set_camera_virtual_sensors" and (
+            params.get("package_watch_enabled") is True or params.get("is_solar") is True
+        ):
+            needs_entitlement = True
+            break
         if (
             kind in {"set_camera_checks", "set_nightly_sweep", "set_storm_check"}
             and params.get("enabled") is True
@@ -139,6 +145,38 @@ def _require_paid_entitlement_for_enabled_features(
         )
 
 
+def _require_distinct_camera_settings_approval(
+    connection: Connection[tuple[object, ...]], confirmation: PendingConfirmation
+) -> None:
+    """Recheck a separate current holder/manager approved camera sensor settings."""
+    is_camera_settings = any(
+        change.get("type") == "set_camera_virtual_sensors" for change in confirmation.changes
+    )
+    if not is_camera_settings:
+        return
+    approver_ids = set(confirmation.required_approver_ids)
+    if (
+        confirmation.actor_member_id in approver_ids
+        or not approver_ids
+        or not approver_ids.intersection(confirmation.approved_by_ids)
+    ):
+        raise ChangeApplicationError(
+            "FORBIDDEN_ROLE", "Camera settings require approval from a different member"
+        )
+    rows = connection.execute(
+        """SELECT id, role FROM app.members
+           WHERE home_id = %s AND id = ANY(%s) AND invite_status = 'accepted'
+           FOR SHARE""",
+        (confirmation.home_id, list(approver_ids)),
+    ).fetchall()
+    if {row[0] for row in rows} != approver_ids or any(
+        row[1] not in {"holder", "manager"} for row in rows
+    ):
+        raise ChangeApplicationError(
+            "FORBIDDEN_ROLE", "Camera settings require an active holder or manager approver"
+        )
+
+
 def _undo_reenables_paid_automation(
     connection: Connection[tuple[object, ...]], home_id: UUID, change_ref: str
 ) -> bool:
@@ -150,12 +188,13 @@ def _undo_reenables_paid_automation(
     ).fetchone()
     if row is None or not isinstance(row[0], str):
         raise ChangeApplicationError("NOT_FOUND", "The change selected for undo was not found")
-    enabled_field = {
-        "set_camera_checks": "checks_enabled",
-        "set_nightly_sweep": "nightly_sweep_enabled",
-        "set_storm_check": "storm_check_enabled",
+    enabled_fields = {
+        "set_camera_checks": ("checks_enabled",),
+        "set_camera_virtual_sensors": ("package_watch_enabled", "is_solar"),
+        "set_nightly_sweep": ("nightly_sweep_enabled",),
+        "set_storm_check": ("storm_check_enabled",),
     }.get(row[0])
-    if enabled_field is None:
+    if enabled_fields is None:
         return False
     detail = mapping_value(row[1])
     targets = detail.get("targets")
@@ -167,7 +206,7 @@ def _undo_reenables_paid_automation(
         if before_value is None:
             continue
         before = mapping_value(before_value)
-        if before.get(enabled_field) is True:
+        if any(before.get(field) is True for field in enabled_fields):
             return True
     return False
 

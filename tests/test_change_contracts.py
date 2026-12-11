@@ -27,6 +27,12 @@ _SAMPLES: dict[str, dict[str, object]] = {
     "set_media_sharing": {"photos": True, "clips": False},
     "set_away": {"until": None},
     "set_camera_checks": {"device_id": "cam-1", "enabled": True},
+    "set_camera_virtual_sensors": {
+        "device_id": "cam-1",
+        "package_watch_enabled": True,
+        "is_solar": False,
+        "package_crop_bbox": [0.05, 0.2, 0.95, 0.8],
+    },
     "set_alert_preferences": {"member_id": "m-2", "channels": ["push"]},
     "undo": {"change_id": "ch-1"},
     "export_data": {},
@@ -45,8 +51,8 @@ _SAMPLES: dict[str, dict[str, object]] = {
 
 def test_every_v1_change_type_has_a_strict_validated_contract() -> None:
     """Each exposed type validates against its PDF parameter requirements."""
-    assert len(allowed_change_types("holder")) == 19
-    assert len(allowed_change_types("manager")) == 15
+    assert len(allowed_change_types("holder")) == 20
+    assert len(allowed_change_types("manager")) == 16
     assert len(allowed_change_types("person_at_home")) == 6
     assert len(allowed_change_types("circle_member")) == 3
     assert set(_SAMPLES) == set(allowed_change_types("holder"))
@@ -186,6 +192,46 @@ def test_singular_refs_require_the_documented_entity_prefix() -> None:
     for change in invalid_references:
         with pytest.raises(ChangeValidationError):
             validate_change_batch("holder", [change])
+
+
+def test_camera_virtual_sensor_settings_require_one_valid_crop_and_are_singular() -> None:
+    """OpenSpec task 4.2 validates normalized crop bounds for camera settings."""
+    normalized = validate_change_batch(
+        "manager",
+        [
+            {
+                "type": "set_camera_virtual_sensors",
+                "params": {
+                    "device_id": "cam-1",
+                    "package_watch_enabled": True,
+                    "package_crop_bbox": [0, 0.1, 0.9, 1],
+                },
+            }
+        ],
+    )
+    assert normalized[0].params["package_crop_bbox"] == [0.0, 0.1, 0.9, 1.0]
+    for invalid_box in ([0.2, 0.1, 0.1, 0.9], [0.0, 0.0, 1.1, 0.8], [0, 0, True, 1]):
+        with pytest.raises(ChangeValidationError):
+            validate_change_batch(
+                "holder",
+                [
+                    {
+                        "type": "set_camera_virtual_sensors",
+                        "params": {"device_id": "cam-1", "package_crop_bbox": invalid_box},
+                    }
+                ],
+            )
+    with pytest.raises(ChangeValidationError):
+        validate_change_batch(
+            "holder",
+            [
+                {
+                    "type": "set_camera_virtual_sensors",
+                    "params": {"device_id": "cam-1", "is_solar": True},
+                },
+                {"type": "export_data", "params": {}},
+            ],
+        )
 
 
 def test_storm_check_location_selection_validates_census_source_and_state() -> None:

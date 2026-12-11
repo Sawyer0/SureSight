@@ -69,7 +69,13 @@ def update_target_row(
             "channels",
             "quiet_hours",
         },
-        "devices": {"checks_enabled"},
+        "devices": {
+            "checks_enabled",
+            "package_watch_enabled",
+            "package_watch_enabled_at",
+            "package_crop_bbox",
+            "is_solar",
+        },
     }[table]
     if not set(updates) <= allowed:
         raise RuntimeError("A target update includes a non-allowlisted column")
@@ -81,7 +87,9 @@ def update_target_row(
         sql.Identifier("app", table), assignments, scope, sql.Identifier(table)
     )
     update_values = tuple(
-        Jsonb(value) if column == "quiet_hours" and value is not None else value
+        Jsonb(value)
+        if column in {"quiet_hours", "package_crop_bbox"} and value is not None
+        else value
         for column, value in updates.items()
     )
     row = connection.execute(query, (*update_values, now, *scope_params)).fetchone()

@@ -9,11 +9,24 @@ const ConfirmationSchema = z.object({
 const ConfirmationResultSchema = z.object({ status: z.string() });
 const AuthenticatedSchema = z.object({ user_id: z.string().uuid() });
 const HomeStatusSchema = z.object({
+  homeId: z.string().uuid(),
   timezone: z.string().min(1),
   checkin: z.object({ status: z.enum(["okay", "due", "missed", "none"]), scheduledFor: z.string().datetime({ offset: true }).nullable() }),
   emergency: z.object({ active: z.boolean() }), ring: z.object({ status: z.enum(["active", "broken", "unlinked", "pending"]) }),
+  packageWaiting: z.object({ enabled: z.boolean(), status: z.enum(["disabled", "consent_required", "setup_required", "cant_confirm", "checking", "waiting", "clear"]) }),
 });
 const AuthResponseSchema = z.object({ status: z.string() });
+const VirtualSensorConsentSchema = z.object({ accepted: z.boolean() });
+const PackageCameraSchema = z.object({
+  deviceId: z.string().uuid(), name: z.string().min(1), online: z.boolean(),
+  powerSource: z.string().min(1), isSolar: z.boolean(), packageWatchEnabled: z.boolean(),
+  packageCropBbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(),
+});
+const PackageCameraListSchema = z.object({ cameras: z.array(PackageCameraSchema) });
+const PackagePreviewSchema = z.object({ ticket: z.string().min(1), camera_name: z.string().min(1) });
+const CameraVirtualSensorConfirmationSchema = z.object({
+  confirmation_id: z.string().uuid(), status: z.literal("pending"),
+});
 const PushSubscriptionSchema = z.object({ subscription_id: z.string().uuid() });
 const PushRemovalSchema = z.object({ removed: z.boolean() });
 const LiveSessionSchema = z.object({
@@ -34,6 +47,12 @@ export type HomeStatus = z.infer<typeof HomeStatusSchema>;
 export type ConfirmationAction = "accept" | "decline";
 export type AuthMe = z.infer<typeof AuthMeSchema>;
 export type LiveSession = z.infer<typeof LiveSessionSchema>;
+export type PackageCamera = z.infer<typeof PackageCameraSchema>;
+export type CameraVirtualSensorChange = {
+  package_watch_enabled?: boolean;
+  is_solar?: boolean;
+  package_crop_bbox?: [number, number, number, number] | null;
+};
 
 function apiOrigin(): string {
   const origin = process.env.NEXT_PUBLIC_SURESIGHT_API_URL;
@@ -137,6 +156,39 @@ export const api = {
     });
   },
   homeStatus(): Promise<HomeStatus> { return request("/home/status", HomeStatusSchema); },
+  virtualSensorConsent(homeId: string): Promise<{ accepted: boolean }> {
+    return request(`/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/consent/virtual-sensors`, VirtualSensorConsentSchema);
+  },
+  setVirtualSensorConsent(homeId: string, accepted: boolean): Promise<{ accepted: boolean }> {
+    return request(`/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/consent/virtual-sensors`, VirtualSensorConsentSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accepted }),
+    });
+  },
+  packageCameras(homeId: string): Promise<{ cameras: PackageCamera[] }> {
+    return request(
+      `/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/package-watch/cameras`,
+      PackageCameraListSchema,
+    );
+  },
+  packagePreviewTicket(homeId: string, deviceId: string): Promise<{ ticket: string; camera_name: string }> {
+    return request(
+      `/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/package-watch/cameras/${encodeURIComponent(z.string().uuid().parse(deviceId))}/preview`,
+      PackagePreviewSchema,
+      { method: "POST" },
+    );
+  },
+  requestCameraVirtualSensorChange(
+    homeId: string,
+    deviceId: string,
+    change: CameraVirtualSensorChange,
+  ): Promise<{ confirmation_id: string; status: "pending" }> {
+    if (Object.keys(change).length === 0) throw new Error("At least one camera setting is required");
+    return request(
+      `/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/package-watch/cameras/${encodeURIComponent(z.string().uuid().parse(deviceId))}/confirmation`,
+      CameraVirtualSensorConfirmationSchema,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) },
+    );
+  },
 };
 
 function cameraIdFromLiveTicket(ticket: string): string {

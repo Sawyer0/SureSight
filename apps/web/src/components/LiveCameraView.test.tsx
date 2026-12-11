@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveCameraView } from "@/components/LiveCameraView";
 
@@ -25,6 +25,19 @@ class ConnectionFailurePeer extends FailedPeerConnection {
   override connectionState = "failed";
   override setRemoteDescription = vi.fn(async (): Promise<void> => {
     this.onconnectionstatechange?.();
+  });
+}
+
+class LivePeerConnection extends FailedPeerConnection {
+  static active: LivePeerConnection | null = null;
+
+  constructor() {
+    super();
+    LivePeerConnection.active = this;
+  }
+
+  override setRemoteDescription = vi.fn(async (): Promise<void> => {
+    this.ontrack?.({ streams: [{} as MediaStream] } as unknown as RTCTrackEvent);
   });
 }
 
@@ -55,7 +68,7 @@ function ticketWithSnapshot(snapshotUrl: string): string {
   return `header.${payload}.signature`;
 }
 
-describe("LiveCameraView", () => {
+describe("LiveCameraView (OpenSpec camera-state-routine-triggers 4.3)", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
   it("shows the signed snapshot after live setup fails", async () => {
     vi.stubGlobal("RTCPeerConnection", FailedPeerConnection);
@@ -98,5 +111,32 @@ describe("LiveCameraView", () => {
     view.unmount();
     await waitFor(() => expect(peer?.close).toHaveBeenCalled());
     expect(startLiveSession).not.toHaveBeenCalled();
+  });
+
+  it("draws normalized crop coordinates over a live camera frame", async () => {
+    const cropChange = vi.fn();
+    vi.stubGlobal("RTCPeerConnection", LivePeerConnection);
+    Object.defineProperty(HTMLVideoElement.prototype, "srcObject", {
+      configurable: true,
+      set: () => undefined,
+    });
+    startLiveSession.mockResolvedValue({ session_id: "camera-session", answer_sdp: "answer", expires_in_seconds: 30 });
+    render(<LiveCameraView ticket="header.payload.signature" cropSelection={{ bbox: null, onChange: cropChange }} />);
+    await waitFor(() => expect(LivePeerConnection.active?.setRemoteDescription).toHaveBeenCalled());
+    await waitFor(() => {
+      expect(screen.getByLabelText("Live camera video").parentElement?.querySelector("[aria-hidden='true']")).not.toBeNull();
+    });
+    const overlay = screen.getByLabelText("Live camera video").parentElement?.querySelector("[aria-hidden='true']");
+    if (!(overlay instanceof HTMLElement)) throw new Error("Crop selection overlay was not rendered");
+    vi.spyOn(overlay, "getBoundingClientRect").mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100, toJSON: () => ({}),
+    } as DOMRect);
+    Object.defineProperty(overlay, "setPointerCapture", { value: vi.fn(), configurable: true });
+    Object.defineProperty(overlay, "hasPointerCapture", { value: () => true, configurable: true });
+    Object.defineProperty(overlay, "releasePointerCapture", { value: vi.fn(), configurable: true });
+    fireEvent.pointerDown(overlay, { pointerId: 1, clientX: 10, clientY: 20 });
+    fireEvent.pointerMove(overlay, { pointerId: 1, clientX: 70, clientY: 80 });
+    fireEvent.pointerUp(overlay, { pointerId: 1, clientX: 70, clientY: 80 });
+    expect(cropChange).toHaveBeenLastCalledWith([0.1, 0.2, 0.7, 0.8]);
   });
 });
