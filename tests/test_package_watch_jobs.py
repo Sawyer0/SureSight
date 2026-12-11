@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from psycopg import Connection
@@ -13,9 +15,11 @@ from services.worker.package_watch_jobs import (
     PackageCropResult,
     PackageDetector,
     _classify_package_crop,
+    _eligibility_status,
     _mark_unconfirmed_if_due,
     _PackageCamera,
     _persist_classification,
+    _prepare_package_camera,
 )
 
 from suresight_core.ring.webhook_followups import _package_motion_trigger
@@ -29,6 +33,10 @@ class FakeConnection:
     def execute(self, query: str, params: object = None) -> FakeConnection:
         self.calls.append((query, params))
         return self
+
+    @contextmanager
+    def transaction(self):
+        yield self
 
 
 class FakeDetector:
@@ -108,6 +116,25 @@ def test_package_delivery_bypasses_detector_prefilter_and_crop_diff_skips_detect
     assert same_detector.frames == []
 
 
+def test_unchanged_healthy_crop_refreshes_confirmation_timestamp() -> None:
+    connection = FakeConnection()
+    camera = _camera(confirmed=datetime(2026, 12, 1, tzinfo=UTC))
+    now = datetime(2026, 12, 2, 1, tzinfo=UTC)
+    result, status = _classify_package_crop(
+        cast(Connection[tuple[object, ...]], connection),
+        camera,
+        PackageCropResult("clear_no_change", camera.crop_digest, None),
+        "scheduled",
+        now,
+        cast(PackageDetector, FakeDetector(PackageClassification.NO_PACKAGE)),
+    )
+    assert result is None
+    assert status == "skipped_unchanged_crop"
+    query, params = connection.calls[-1]
+    assert "package_last_confirmed_at = CASE WHEN %s = 'UNCHANGED'" in query
+    assert cast(tuple[object, ...], params)[4] == now
+
+
 def test_no_package_requires_two_consecutive_definite_results_to_close() -> None:
     connection = FakeConnection()
     camera = _camera(present=True)
@@ -161,6 +188,74 @@ def test_unclear_and_quality_failures_hold_package_state() -> None:
     assert result is None
     assert status == "camera_moved"
     assert camera.package_present is True
+
+
+@pytest.mark.parametrize("outcome", ["CAMERA_CANT_SEE", "CAMERA_MOVED"])
+def test_quality_failure_skips_one_run_then_allows_a_recovery_probe(
+    outcome: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import services.worker.package_watch_jobs as jobs
+
+    camera = replace(_camera(), encryption_mode="none", last_look_outcome=outcome)
+    connection = FakeConnection()
+
+    def load_camera(
+        _connection: Connection[tuple[object, ...]], _device_id: UUID, _home_id: UUID
+    ) -> _PackageCamera:
+        return camera
+
+    def keep_package_state(
+        _connection: Connection[tuple[object, ...]], _camera: _PackageCamera, _now: datetime
+    ) -> None:
+        return None
+
+    monkeypatch.setattr(jobs, "_load_package_camera", load_camera)
+    monkeypatch.setattr(jobs, "_mark_unconfirmed_if_due", keep_package_state)
+
+    prepared, skipped = _prepare_package_camera(
+        cast(Connection[tuple[object, ...]], connection),
+        camera.id,
+        camera.home_id,
+        "scheduled",
+        datetime(2026, 12, 2, tzinfo=UTC),
+    )
+
+    assert prepared is None
+    assert skipped == "skipped_last_look_quality_failure"
+    assert "package_last_look_outcome = NULL" in connection.calls[-1][0]
+    assert _eligibility_status(replace(camera, last_look_outcome=None), "scheduled") is None
+
+
+def test_disabled_package_watch_does_not_require_confirmation_anchor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import services.worker.package_watch_jobs as jobs
+
+    camera = replace(_camera(), enabled=False, watch_enabled_at=None)
+
+    def load_camera(
+        _connection: Connection[tuple[object, ...]], _device_id: UUID, _home_id: UUID
+    ) -> _PackageCamera:
+        return camera
+
+    monkeypatch.setattr(jobs, "_load_package_camera", load_camera)
+    marker_called = False
+
+    def mark_unconfirmed(*_args: object) -> None:
+        nonlocal marker_called
+        marker_called = True
+
+    monkeypatch.setattr(jobs, "_mark_unconfirmed_if_due", mark_unconfirmed)
+    prepared, skipped = _prepare_package_camera(
+        cast(Connection[tuple[object, ...]], FakeConnection()),
+        camera.id,
+        camera.home_id,
+        "scheduled",
+        datetime(2026, 12, 2, tzinfo=UTC),
+    )
+    assert prepared is None
+    assert skipped == "skipped_package_watch_disabled"
+    assert marker_called is False
 
 
 def test_detector_error_records_hold_without_state_change() -> None:

@@ -11,6 +11,7 @@ from psycopg import Connection
 from pydantic import SecretStr
 from services.worker.battery_solar_jobs import (
     SampleCamera,
+    _finalize_previous_solar_day,  # pyright: ignore[reportPrivateUsage]
     battery_fault_after_sample,
     battery_percentage_from_response,
     current_hourly_weather,
@@ -79,6 +80,50 @@ def test_ring_battery_percentage_reads_documented_status_field() -> None:
         battery_percentage_from_response(
             {"data": {"attributes": {"battery_status": {"percentage": True}}}}
         )
+
+
+def test_solar_daily_net_uses_directional_daytime_change() -> None:
+    class SolarSamples:
+        def __init__(self) -> None:
+            self.insert_params: tuple[object, ...] | None = None
+
+        def execute(self, query: str, params: object = None) -> SolarSamples:
+            if "ORDER BY sampled_at DESC LIMIT 1" in query:
+                return SolarSampleResult((65,))  # type: ignore[return-value]
+            if "SELECT battery_pct, is_daytime" in query:
+                return SolarSampleResult(
+                    [
+                        (80, True, 5.0),
+                        (70, True, 5.0),
+                        (70, False, 5.0),
+                        (65, False, 5.0),
+                    ]
+                )  # type: ignore[return-value]
+            self.insert_params = cast(tuple[object, ...], params)
+            return self
+
+    class SolarSampleResult:
+        def __init__(self, rows: object) -> None:
+            self.rows = rows
+
+        def fetchall(self) -> list[tuple[object, ...]]:
+            return cast(list[tuple[object, ...]], self.rows)
+
+        def fetchone(self) -> tuple[object, ...] | None:
+            return cast(tuple[object, ...], self.rows)
+
+    connection = SolarSamples()
+    camera = SampleCamera(uuid4(), uuid4(), "ring-id", True, uuid4(), "UTC", 40.0, -70.0)
+    assert (
+        _finalize_previous_solar_day(
+            cast(Connection[tuple[object, ...]], connection),
+            camera,
+            datetime(2026, 12, 2, tzinfo=UTC),
+        )
+        is True
+    )
+    assert connection.insert_params is not None
+    assert connection.insert_params[3:6] == (-10, 5, -15)
 
 
 def test_hourly_weather_uses_current_period_daytime_and_celsius() -> None:
@@ -160,7 +205,7 @@ def test_refresh_watching_preserves_each_active_fault_reason(
             return self
 
         def fetchone(self) -> tuple[object, ...]:
-            return (False, 3, True, True) if "SELECT is_online" in self.calls[-1][0] else (-2.0,)
+            return (False, 3, True, True) if "SELECT is_online" in self.calls[-1][0] else (True,)
 
     connection = FakeConnection()
     states: list[str] = []
@@ -190,4 +235,5 @@ def test_refresh_watching_preserves_each_active_fault_reason(
     )
     assert isinstance(reason_update, tuple)
     assert reason_update[0] == "camera_offline;camera_cannot_see;battery_low;too_cold_to_charge"
+    assert any("device_solar_daily_nets" in query for query, _ in connection.calls)
     assert states == ["NOT_DETECTED"]

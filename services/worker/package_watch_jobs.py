@@ -167,7 +167,10 @@ def _prepare_package_camera(
         camera = _load_package_camera(connection, device_id, home_id)
         skipped = _eligibility_status(camera, trigger)
         if skipped is not None:
-            _mark_unconfirmed_if_due(connection, camera, now)
+            if camera.enabled:
+                _mark_unconfirmed_if_due(connection, camera, now)
+            if skipped == "skipped_last_look_quality_failure":
+                _clear_stale_quality_failure(connection, camera, now)
             return None, skipped
         if (
             trigger == "motion"
@@ -353,9 +356,24 @@ def _record_look_result(
     """Persist only compact state and OpenCV digest, never crop bytes."""
     connection.execute(
         """UPDATE app.devices SET package_last_crop_digest = %s,
-                  package_last_look_at = %s, package_last_look_outcome = %s, updated_at = %s
+                  package_last_look_at = %s, package_last_look_outcome = %s,
+                  package_last_confirmed_at = CASE WHEN %s = 'UNCHANGED'
+                                                   THEN %s
+                                                   ELSE package_last_confirmed_at END,
+                  updated_at = %s
            WHERE id = %s AND home_id = %s""",
-        (crop.crop_digest, now, outcome, now, camera.id, camera.home_id),
+        (crop.crop_digest, now, outcome, outcome, now, now, camera.id, camera.home_id),
+    )
+
+
+def _clear_stale_quality_failure(
+    connection: Connection[tuple[object, ...]], camera: _PackageCamera, now: datetime
+) -> None:
+    """Consume one quality-failure skip so a later run can probe for recovery."""
+    connection.execute(
+        """UPDATE app.devices SET package_last_look_outcome = NULL, updated_at = %s
+           WHERE id = %s AND home_id = %s AND package_last_look_outcome = %s""",
+        (now, camera.id, camera.home_id, camera.last_look_outcome),
     )
 
 

@@ -28,6 +28,7 @@ from services.worker.worker_metrics import WorkerMetrics
 from suresight_core.alexa.smart_home import AlexaSmartHomeClient, dispatch_change_report
 from suresight_core.billing.subscriptions import entitlement_allows_paid_features
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
+from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.ring.settings import RingSettings
 from suresight_core.vision.package_detection import PackageDetector
@@ -98,9 +99,9 @@ def _process_package_watch_job(
     if camera_executor is None or not callable(
         getattr(camera_executor, "capture_package_crop", None)
     ):
-        raise RuntimeError("PackageSnapshotExecutor is required to process package jobs")
+        raise SureSightError("NOT_CONFIGURED", "PackageSnapshotExecutor is required")
     if detector is None:
-        raise RuntimeError("PackageDetector is required to process package jobs")
+        raise SureSightError("NOT_CONFIGURED", "PackageDetector is required")
     return dispatch_package_watch(
         connection,
         job,

@@ -14,6 +14,7 @@ from services.worker.settings import Settings
 from services.worker.worker_metrics import WorkerMetrics
 
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
+from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.ring.crypto import TokenKeyring
 
@@ -102,3 +103,31 @@ def test_alexa_change_report_rejects_missing_sensor_id() -> None:
         assert str(error) == "Alexa ChangeReport job has no sensor_id"
     else:
         raise AssertionError("A malformed durable job must fail loudly")
+
+
+def test_package_job_missing_detector_raises_retriable_domain_error() -> None:
+    class SnapshotExecutor:
+        def capture_package_crop(self, _request: object) -> object:
+            raise AssertionError("The missing detector is rejected before camera capture")
+
+    job = WorkerJob(
+        id=19,
+        home_id=uuid4(),
+        kind="package_watch",
+        payload={"device_id": str(uuid4()), "trigger": "scheduled"},
+        attempts=1,
+        max_attempts=3,
+        request_id="01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        parent_job_id=None,
+        pending_children=0,
+    )
+    with pytest.raises(SureSightError) as error:
+        job_dispatch._process_package_watch_job(  # pyright: ignore[reportPrivateUsage]
+            cast(Connection[tuple[object, ...]], object()),
+            job,
+            datetime(2026, 12, 1, tzinfo=UTC),
+            _settings(),
+            SnapshotExecutor(),  # type: ignore[arg-type]
+            None,
+        )
+    assert error.value.code == "NOT_CONFIGURED"
