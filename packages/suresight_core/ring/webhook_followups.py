@@ -11,6 +11,7 @@ from uuid import UUID
 from opentelemetry import trace
 from psycopg.types.json import Jsonb
 
+from suresight_core.billing.subscriptions import fetch_ring_subscriptions
 from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.job_records import WorkerJob
@@ -35,6 +36,7 @@ from suresight_core.telemetry import current_traceparent, record_redacted_except
 logger = logging.getLogger(__name__)
 _DEVICE_STATUS_EVENTS = frozenset({"device_online", "device_offline"})
 _MOTION_EVENTS = frozenset({"motion_detected"})
+_SUBSCRIPTION_EVENTS = frozenset({"subscription_activated", "subscription_deactivated"})
 
 
 def process_one_ring_webhook_followup(
@@ -119,11 +121,75 @@ def _dispatch(
         return None
     if event.event_type in _MOTION_EVENTS:
         return _enqueue_motion_watch_looks(database_url, job, event, event_id, now)
+    if event.event_type in _SUBSCRIPTION_EVENTS:
+        return _reconcile_subscriptions(
+            database_url,
+            ring_settings,
+            job,
+            event,
+            now,
+            observe_refresh_failure,
+        )
     if event.event_type in _DEVICE_STATUS_EVENTS:
         return _refresh_device_status(
             database_url, ring_settings, job, event, now, observe_refresh_failure
         )
     return {"ignored": True, "event_type": event.event_type}
+
+
+def _reconcile_subscriptions(
+    database_url: str,
+    ring_settings: RingSettings,
+    job: WorkerJob,
+    event: RingWebhookEvent,
+    now: datetime,
+    observe_refresh_failure: Callable[[], None] | None,
+) -> Mapping[str, object]:
+    """Use a subscription webhook as a trigger for authoritative API read-back."""
+    if event.ring_account_id is None:
+        raise ValueError("Ring subscription event is missing its account ID")
+    with connect_worker_database(database_url) as connection:
+        links = connection.execute(
+            """SELECT id, home_id, ring_location_id FROM app.ring_links
+               WHERE ring_account_id = %s AND status = 'active' ORDER BY id""",
+            (event.ring_account_id,),
+        ).fetchall()
+    reconciled = 0
+    for link_id, home_id, location_id in links:
+        if not isinstance(link_id, UUID) or not isinstance(home_id, UUID):
+            raise RuntimeError("Postgres returned invalid Ring billing link metadata")
+        if not isinstance(location_id, str) or not location_id:
+            raise RuntimeError("Postgres returned an invalid Ring billing location")
+        client = RingClient(
+            ring_settings,
+            link_id,
+            lambda requested_id: provide_ring_auth(
+                database_url,
+                ring_settings,
+                requested_id,
+                job.request_id,
+                observe_refresh_failure,
+            ),
+        )
+        snapshot = fetch_ring_subscriptions(client)
+        status = snapshot.home_status_for_location(location_id)
+        with (
+            connect_worker_database(database_url) as connection,
+            connection.transaction(),
+        ):
+            link = connection.execute(
+                "SELECT status, home_id, ring_location_id FROM app.ring_links "
+                "WHERE id = %s FOR UPDATE",
+                (link_id,),
+            ).fetchone()
+            if link != ("active", home_id, location_id):
+                continue
+            connection.execute(
+                "UPDATE app.homes SET subscription_status = %s, updated_at = %s WHERE id = %s",
+                (status, now, home_id),
+            )
+            reconciled += 1
+    return {"subscriptions_reconciled": reconciled}
 
 
 def _enqueue_motion_watch_looks(

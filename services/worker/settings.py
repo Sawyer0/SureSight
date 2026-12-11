@@ -71,3 +71,11 @@ class Settings(BaseSettings):
     def load(cls) -> Settings:
         """Load and validate required worker settings from the process environment."""
         return cls()  # pyright: ignore[reportCallIssue]  # BaseSettings reads required fields from env.
+
+
+class SloBudgetSettings(BaseSettings):
+    """Required database configuration for the rolling SLO deploy gate."""
+
+    model_config = SettingsConfigDict(env_prefix="SURESIGHT_SLO_")
+
+    database_url: str = Field(min_length=1)

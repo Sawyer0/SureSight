@@ -112,6 +112,31 @@ class RingSubscriptionsResponse(BaseModel):
             if reference.type == "location"
         )
 
+    def home_status_for_location(self, location_id: str) -> Literal["trialing", "active", "lapsed"]:
+        """Resolve one linked Ring location from the authoritative snapshot.
+
+        Paid coverage takes precedence if a Ring account returns overlapping
+        active trial and paid resources. Ring's inactive status maps to the
+        user-approved fail-closed ``lapsed`` state. A missing location is also
+        lapsed because the snapshot is authoritative for current coverage.
+        """
+        matching = [
+            subscription
+            for subscription in self.data
+            if any(
+                reference.type == "location" and reference.id == location_id
+                for reference in subscription.relationships.locations.data
+            )
+        ]
+        active = [
+            subscription for subscription in matching if subscription.attributes.status == "active"
+        ]
+        if any(subscription.attributes.sub_type == "paid" for subscription in active):
+            return "active"
+        if active:
+            return "trialing"
+        return "lapsed"
+
 
 def fetch_ring_subscriptions(client: RingClient) -> RingSubscriptionsResponse:
     """Read and validate Ring's authoritative current subscription snapshot."""

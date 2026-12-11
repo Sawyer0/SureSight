@@ -31,7 +31,7 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
     dsn = DatabaseSettings.load().database_url
     evaluation_date = date(2026, 12, 8)
     start = datetime(2026, 12, 8, tzinfo=UTC)
-    first_prompt_id, missing_prompt_id = uuid4(), uuid4()
+    first_prompt_id, missing_prompt_id, late_prompt_id = uuid4(), uuid4(), uuid4()
     first_emergency_id, missing_emergency_id = uuid4(), uuid4()
     now = datetime(2026, 12, 9, 0, 5, tzinfo=UTC)
 
@@ -41,17 +41,23 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
             """INSERT INTO app.check_ins
                    (id, home_id, short_ref, kind, scheduled_for, status, prompted_at)
                VALUES (%s, %s, %s, 'daily', %s, 'prompted', %s),
-                      (%s, %s, %s, 'daily', %s, 'missed', NULL)""",
+                      (%s, %s, %s, 'daily', %s, 'missed', NULL),
+                      (%s, %s, %s, 'daily', %s, 'prompted', %s)""",
             (
                 first_prompt_id,
                 home_id,
                 f"prompt-{first_prompt_id}",
                 start + timedelta(hours=9),
-                start + timedelta(hours=9),
+                start + timedelta(hours=9, seconds=300),
                 missing_prompt_id,
                 home_id,
                 f"prompt-{missing_prompt_id}",
                 start + timedelta(hours=10),
+                late_prompt_id,
+                home_id,
+                f"prompt-{late_prompt_id}",
+                start + timedelta(hours=10, minutes=1),
+                start + timedelta(hours=10, minutes=1, seconds=301),
             ),
         )
         member_row = connection.execute(
@@ -107,7 +113,7 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
         result = dispatch_slo_evaluation(connection, job, now, metrics)
         retry_result = dispatch_slo_evaluation(connection, job, now, metrics)
         rows = connection.execute(
-            """SELECT sli_name, outcome, latency_seconds
+            """SELECT subject_id, sli_name, outcome, latency_seconds
                FROM app.slo_evaluations
                WHERE home_id = %s AND window_date = %s
                ORDER BY sli_name, outcome""",
@@ -117,15 +123,70 @@ def test_eod_evaluations_record_missing_and_delivered_outcomes(
     assert result == {
         "status": "evaluated",
         "window_date": evaluation_date.isoformat(),
-        "check_in_prompts": 2,
+        "check_in_prompts": 3,
         "emergency_first_contacts": 2,
-        "missing": 2,
+        "missing": 3,
     }
     assert retry_result["check_in_prompts"] == 0
     assert retry_result["emergency_first_contacts"] == 0
-    assert rows == [
-        ("check_in_prompt", "good", None),
-        ("check_in_prompt", "missing", None),
+    assert {row[0]: (row[1], row[2], row[3]) for row in rows if row[1] == "check_in_prompt"} == {
+        first_prompt_id: ("check_in_prompt", "good", 300.0),
+        missing_prompt_id: ("check_in_prompt", "missing", None),
+        late_prompt_id: ("check_in_prompt", "missing", 301.0),
+    }
+    assert sorted(
+        (row[1], row[2], row[3]) for row in rows if row[1] == "emergency_first_contact"
+    ) == [
         ("emergency_first_contact", "good", 30.0),
         ("emergency_first_contact", "missing", None),
     ]
+
+
+def test_eod_evaluation_ignores_check_ins_when_consent_is_disabled(
+    camera_consented_home: tuple[UUID, UUID, UUID],
+) -> None:
+    """Stage 4 task 2.2: disabled check-ins do not enter the prompt SLI denominator."""
+    home_id, _, _ = camera_consented_home
+    dsn = DatabaseSettings.load().database_url
+    evaluation_date = date(2026, 12, 8)
+    start = datetime(2026, 12, 8, tzinfo=UTC)
+    check_in_id = uuid4()
+    now = datetime(2026, 12, 9, 0, 5, tzinfo=UTC)
+
+    with connect(dsn, autocommit=True, prepare_threshold=None) as connection:
+        connection.execute(
+            "UPDATE app.homes SET timezone = 'UTC', checkins_enabled = FALSE WHERE id = %s",
+            (home_id,),
+        )
+        connection.execute(
+            """INSERT INTO app.check_ins
+                   (id, home_id, short_ref, kind, scheduled_for, status, prompted_at)
+               VALUES (%s, %s, %s, 'daily', %s, 'prompted', %s)""",
+            (
+                check_in_id,
+                home_id,
+                f"prompt-{check_in_id}",
+                start + timedelta(hours=9),
+                start + timedelta(hours=9),
+            ),
+        )
+        job = WorkerJob(
+            id=1,
+            home_id=home_id,
+            kind="slo_evaluation",
+            payload={"evaluation_date": evaluation_date.isoformat()},
+            attempts=1,
+            max_attempts=3,
+            request_id=new_ulid(),
+            parent_job_id=None,
+            pending_children=0,
+        )
+        result = dispatch_slo_evaluation(connection, job, now, WorkerMetrics())
+        recorded = connection.execute(
+            """SELECT count(*) FROM app.slo_evaluations
+               WHERE home_id = %s AND sli_name = 'check_in_prompt' AND subject_id = %s""",
+            (home_id, check_in_id),
+        ).fetchone()
+
+    assert result["check_in_prompts"] == 0
+    assert recorded == (0,)

@@ -23,7 +23,11 @@ def reconcile_slo_evaluations(connection: Connection[tuple[object, ...]], now: d
     for home_id, timezone_name in homes:
         if not isinstance(home_id, UUID) or not isinstance(timezone_name, str):
             raise RuntimeError("Postgres returned an invalid SLO evaluation home")
-        evaluation_date = now.astimezone(ZoneInfo(timezone_name)).date() - timedelta(days=1)
+        local_now = now.astimezone(ZoneInfo(timezone_name))
+        local_midnight = datetime.combine(local_now.date(), time.min, tzinfo=local_now.tzinfo)
+        if local_now < local_midnight + timedelta(seconds=300):
+            continue
+        evaluation_date = local_now.date() - timedelta(days=1)
         with connection.transaction():
             connection.execute("SELECT id FROM app.homes WHERE id = %s FOR SHARE", (home_id,))
             row = connection.execute(
@@ -97,29 +101,42 @@ def _evaluate_check_in_prompts(
 ) -> list[tuple[str, float | None]]:
     """Persist prompted or missing outcomes for expected daily check-ins."""
     check_ins = connection.execute(
-        """SELECT id,
-                  prompted_at IS NOT NULL AND prompted_at >= %s AND prompted_at < %s
-           FROM app.check_ins
-           WHERE home_id = %s AND kind = 'daily' AND status <> 'canceled'
-             AND scheduled_for >= %s AND scheduled_for < %s
-           ORDER BY id""",
-        (window_start, window_end, home_id, window_start, window_end),
+        """SELECT check_in.id, check_in.scheduled_for, check_in.prompted_at
+           FROM app.check_ins AS check_in
+           JOIN app.homes AS home ON home.id = check_in.home_id
+           WHERE check_in.home_id = %s AND home.checkins_enabled = TRUE
+             AND check_in.kind = 'daily' AND check_in.status <> 'canceled'
+             AND check_in.scheduled_for >= %s AND check_in.scheduled_for < %s
+           ORDER BY check_in.id""",
+        (home_id, window_start, window_end),
     ).fetchall()
     outcomes: list[tuple[str, float | None]] = []
-    for check_in_id, was_prompted in check_ins:
-        if not isinstance(check_in_id, UUID) or type(was_prompted) is not bool:
+    for check_in_id, scheduled_for, prompted_at in check_ins:
+        if (
+            not isinstance(check_in_id, UUID)
+            or not isinstance(scheduled_for, datetime)
+            or (prompted_at is not None and not isinstance(prompted_at, datetime))
+        ):
             raise RuntimeError("Postgres returned an invalid check-in SLI row")
-        outcome = "good" if was_prompted else "missing"
+        latency_seconds = (
+            (prompted_at - scheduled_for).total_seconds()
+            if isinstance(prompted_at, datetime)
+            else None
+        )
+        if latency_seconds is not None and latency_seconds < 0:
+            raise RuntimeError("Check-in prompt predates its scheduled timestamp")
+        outcome = "good" if latency_seconds is not None and latency_seconds <= 300 else "missing"
         recorded = connection.execute(
             """INSERT INTO app.slo_evaluations
-                   (home_id, sli_name, window_date, subject_id, outcome, evaluated_at)
-               VALUES (%s, 'check_in_prompt', %s, %s, %s, %s)
+                   (home_id, sli_name, window_date, subject_id, outcome,
+                    latency_seconds, evaluated_at)
+               VALUES (%s, 'check_in_prompt', %s, %s, %s, %s, %s)
                ON CONFLICT (home_id, sli_name, window_date, subject_id) DO NOTHING
-               RETURNING outcome""",
-            (home_id, evaluation_date, check_in_id, outcome, now),
+               RETURNING outcome, latency_seconds""",
+            (home_id, evaluation_date, check_in_id, outcome, latency_seconds, now),
         ).fetchone()
         if recorded is not None:
-            outcomes.append((outcome, None))
+            outcomes.append((outcome, latency_seconds))
     return outcomes
 
 
@@ -140,12 +157,13 @@ def _evaluate_emergency_contacts(
                FROM app.deliveries AS delivery
                WHERE delivery.kind = 'emergency' AND delivery.ref_id = emergency.id
                  AND delivery.status = 'sent' AND delivery.sent_at IS NOT NULL
-                 AND delivery.sent_at >= emergency.created_at AND delivery.sent_at < %s
+                 AND delivery.sent_at >= emergency.created_at
+                 AND delivery.sent_at <= %s
            ) AS first_contact ON TRUE
            WHERE emergency.home_id = %s
              AND emergency.created_at >= %s AND emergency.created_at < %s
            ORDER BY emergency.id""",
-        (window_end, home_id, window_start, window_end),
+        (now, home_id, window_start, window_end),
     ).fetchall()
     outcomes: list[tuple[str, float | None]] = []
     for emergency_id, opened_at, first_contact_at in emergencies:
@@ -162,7 +180,7 @@ def _evaluate_emergency_contacts(
         )
         if latency_seconds is not None and latency_seconds < 0:
             raise RuntimeError("Emergency delivery predates its opening timestamp")
-        outcome = "good" if latency_seconds is not None else "missing"
+        outcome = "good" if latency_seconds is not None and latency_seconds <= 60 else "missing"
         recorded = connection.execute(
             """INSERT INTO app.slo_evaluations
                    (home_id, sli_name, window_date, subject_id, outcome,

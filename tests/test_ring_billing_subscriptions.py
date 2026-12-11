@@ -65,6 +65,10 @@ def test_stage4_task_1_1_reads_location_scoped_paid_and_trial_subscriptions() ->
     assert result.active_location_ids() == frozenset({"location-a", "location-b"})
     assert result.lapsed_location_ids() == frozenset({"location-c"})
     assert result.data[2].attributes.home_status == "lapsed"
+    assert result.home_status_for_location("location-a") == "active"
+    assert result.home_status_for_location("location-b") == "trialing"
+    assert result.home_status_for_location("location-c") == "lapsed"
+    assert result.home_status_for_location("location-missing") == "lapsed"
 
 
 def test_stage4_task_1_1_accepts_empty_snapshot_and_rejects_unknown_status() -> None:

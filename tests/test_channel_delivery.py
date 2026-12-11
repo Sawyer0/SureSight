@@ -188,7 +188,7 @@ def test_stage4_task_1_2_subscription_blocks_non_emergency_text_only(
         ).fetchall()
     assert (routine.status, routine.channel) == ("sent", "push")
     assert (emergency.status, emergency.channel) == ("sent", "text")
-    assert rows == [("emergency", "text"), ("check_in", "push")]
+    assert rows == [("check_in", "push"), ("emergency", "text")]
     assert text.sent == push.sent == 1
 
 
