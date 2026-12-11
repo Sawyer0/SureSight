@@ -49,9 +49,7 @@ class FixtureFrameSource:
         self._recorded = recorded
         self._live = live
 
-    async def latest_in_range(
-        self, device_id: str, start: datetime, end: datetime
-    ) -> bytes | None:
+    async def latest_in_range(self, device_id: str, start: datetime, end: datetime) -> bytes | None:
         del device_id, start, end
         return self._latest
 
@@ -95,9 +93,7 @@ class RingSandboxState:
         """Return an immutable snapshot of all behavior evidence tags."""
         return dict(self._behaviors)
 
-    def tag_behavior(
-        self, name: str, tag: RingVerificationTag, description: str
-    ) -> None:
+    def tag_behavior(self, name: str, tag: RingVerificationTag, description: str) -> None:
         """Record an explicit evidence tag for a sandboxed Ring behavior."""
         if not name.strip():
             raise ValueError("A Ring behavior name is required")

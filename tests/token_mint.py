@@ -17,9 +17,7 @@ class TokenMintSettings(BaseSettings):
 
     app_env: str = Field(validation_alias="APP_ENV")
     database_url_direct: str = Field(validation_alias="DATABASE_URL_DIRECT")
-    production_database_host: str = Field(
-        validation_alias="SURESIGHT_PRODUCTION_DATABASE_HOST"
-    )
+    production_database_host: str = Field(validation_alias="SURESIGHT_PRODUCTION_DATABASE_HOST")
     session_signing_key: SecretStr = Field(validation_alias="SURESIGHT_MCP_SESSION_SIGNING_KEY")
 
     @classmethod

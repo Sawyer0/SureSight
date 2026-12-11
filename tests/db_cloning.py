@@ -413,9 +413,7 @@ def tier1b_role_connections(suresight_database_name: str) -> Any:
             for role, base_url in role_urls.items():
                 connection_url = build_database_url(base_url, suresight_database_name)
                 _require_current_user(connection_url, role)
-                connections[role] = stack.enter_context(
-                    connect(connection_url, autocommit=True)
-                )
+                connections[role] = stack.enter_context(connect(connection_url, autocommit=True))
             yield connections
     finally:
         _truncate_worker_database(suresight_database_name)
