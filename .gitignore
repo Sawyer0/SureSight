@@ -7,8 +7,6 @@
 .aws/
 .agents/
 .uv-cache/
-openwiki/.last-update.json
-
 # Documentation, specs & agent instructions
 docs/
 openspec/
