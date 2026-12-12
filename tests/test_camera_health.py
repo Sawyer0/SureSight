@@ -1,3 +1,4 @@
+# pyright: reportPrivateUsage=false
 """OpenSpec task 3.4: every camera observation updates health idempotently."""
 
 from collections.abc import Callable
@@ -7,8 +8,11 @@ from uuid import uuid4
 
 import pytest
 from psycopg import Connection
+from services.mcp import camera_check_tool
+from services.worker import camera_dark, event_visual_checks, package_watch_jobs, watch_jobs
 
 from suresight_core.alexa import camera_health
+from suresight_core.jobs.job_records import WorkerJob
 
 
 class _Cursor:
@@ -99,6 +103,91 @@ def test_bad_camera_observations_increment_strikes_and_dedupe(
     assert duplicate is None
     assert connection.strikes == 1
     assert len(refreshes) == 1
+
+
+def test_one_bad_frame_remains_below_unhealthy_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec task 3.4: one poor frame cannot reach the two-strike threshold."""
+    monkeypatch.setattr(camera_health, "refresh_camera_watching", _refresh_recorder([]))
+    connection = _Connection(strikes=0)
+
+    strikes = camera_health.record_camera_quality_observation(
+        cast(Connection[tuple[object, ...]], connection),
+        uuid4(),
+        uuid4(),
+        "frame:single-poor-frame",
+        "CAMERA_CANT_SEE",
+        datetime(2026, 12, 12, tzinfo=UTC),
+    )
+
+    assert strikes == 1
+    assert connection.strikes == 1
+
+
+def test_observation_paths_share_one_health_evaluator() -> None:
+    """OpenSpec task 3.4: nightly, watch, event, and MCP paths share one evaluator."""
+    assert camera_dark.record_camera_quality_observation is (
+        camera_health.record_camera_quality_observation
+    )
+    assert watch_jobs.apply_quality_observation is camera_dark.apply_quality_observation
+    assert event_visual_checks.apply_quality_observation is camera_dark.apply_quality_observation
+    assert camera_check_tool.record_camera_quality_observation is (
+        camera_health.record_camera_quality_observation
+    )
+
+
+def test_package_crop_uses_shared_health_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """OpenSpec task 3.4: package crop quality passes through the shared adapter."""
+    camera = package_watch_jobs._PackageCamera(
+        id=uuid4(),
+        home_id=uuid4(),
+        ring_device_id="opaque-camera",
+        power_source="wired",
+        is_online=True,
+        encryption_mode="none",
+        enabled=True,
+        crop_bbox=None,
+        baseline_signature=None,
+        crop_digest=None,
+        package_present=False,
+        consecutive_clear=0,
+        last_confirmed_at=None,
+        last_motion_look_at=None,
+        last_look_outcome=None,
+        watch_enabled_at=None,
+        last_look_at=None,
+        timezone="UTC",
+    )
+    job = WorkerJob(
+        id=12,
+        home_id=camera.home_id,
+        kind="package_watch",
+        payload={"device_id": str(camera.id), "event_id": "event-12"},
+        attempts=1,
+        max_attempts=3,
+        request_id="request-12",
+        parent_job_id=None,
+        pending_children=0,
+    )
+    observations: list[tuple[object, ...]] = []
+
+    def observe(*args: object) -> int | None:
+        observations.append(args)
+        return 1
+
+    monkeypatch.setattr(camera_dark, "apply_quality_observation", observe)
+    package_watch_jobs._observe_package_quality(
+        cast(Connection[tuple[object, ...]], object()),
+        camera,
+        package_watch_jobs.PackageCropResult("CAMERA_CANT_SEE", "digest-12", None),
+        job,
+        datetime(2026, 12, 12, tzinfo=UTC),
+    )
+
+    assert len(observations) == 1
+    assert observations[0][3] == "frame:digest-12"
+    assert observations[0][4] == "CAMERA_CANT_SEE"
 
 
 def test_clear_observation_resets_health_and_invalid_outcome_is_ignored(
