@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from time import sleep
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,8 +15,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg import Connection, connect
 from pydantic import SecretStr
-from services.api.routes.auth import COOKIE_NAME, register_auth_routes
+from services.api.routes import auth as auth_routes
+from services.api.routes.auth import (
+    COOKIE_NAME,
+    WebSessionAuthenticationMiddleware,
+    register_auth_routes,
+)
 from services.api.settings import Settings
+from starlette.types import Message, Receive, Scope, Send
 
 from database_settings import DatabaseSettings
 from support_keys import SureSightTestKeys
@@ -151,3 +162,97 @@ def test_phone_challenge_requires_correct_single_use_code(
 def _wrong_code(code: str | None) -> str:
     """Choose a deterministic six-digit value that differs from the captured test code."""
     return "000000" if code != "000000" else "000001"
+
+
+def test_invalid_cookie_does_not_authenticate(
+    auth_client: tuple[TestClient, CaptureEmailCode, CaptureSmsCode, UUID, str],
+) -> None:
+    client, _, _, _, _ = auth_client
+    client.cookies.set(COOKIE_NAME, "invalid-cookie")
+
+    assert client.get("/auth/me").status_code == 401
+
+
+def test_expired_cookie_does_not_authenticate(
+    auth_client: tuple[TestClient, CaptureEmailCode, CaptureSmsCode, UUID, str],
+) -> None:
+    client, email_sender, _, user_id, email = auth_client
+    assert email_sender.code is not None
+    verified = client.post("/auth/verify", json={"email": email, "code": email_sender.code})
+    assert verified.status_code == 200
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute(
+            "UPDATE app.web_sessions SET expires_at = %s WHERE user_id = %s",
+            (datetime.now(UTC) - timedelta(seconds=1), user_id),
+        )
+
+    assert client.get("/auth/me").status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_slow_cookie_database_lookup_does_not_block_other_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unrelated requests complete while cookie database verification is pending."""
+    lookup_started = threading.Event()
+    lookup_finished = threading.Event()
+
+    def slow_lookup(*_args: object) -> UUID | None:
+        lookup_started.set()
+        sleep(0.75)
+        lookup_finished.set()
+        return None
+
+    monkeypatch.setattr(auth_routes, "_authenticate_cookie_from_database", slow_lookup)
+
+    async def downstream(scope: Scope, receive: Receive, send: Send) -> None:
+        del scope, receive
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    middleware = WebSessionAuthenticationMiddleware(
+        downstream, "unused-by-the-test", b"test-key-material-that-is-not-a-secret"
+    )
+
+    async def request(cookie: str | None) -> int:
+        headers = [] if cookie is None else [(b"cookie", f"{COOKIE_NAME}={cookie}".encode())]
+        scope = cast(
+            Scope,
+            {
+                "type": "http",
+                "method": "GET",
+                "path": "/ping",
+                "headers": headers,
+                "query_string": b"",
+                "server": ("testserver", 80),
+                "client": ("testclient", 12345),
+                "scheme": "http",
+                "http_version": "1.1",
+                "state": {},
+            },
+        )
+        messages: list[Message] = []
+
+        async def receive() -> Message:
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message: Message) -> None:
+            messages.append(message)
+
+        await middleware(scope, receive, send)
+        return cast(int, messages[0]["status"])
+
+    slow_request = asyncio.create_task(request("signed-cookie"))
+    lookup_deadline = asyncio.get_running_loop().time() + 1
+    while not lookup_started.is_set() and asyncio.get_running_loop().time() < lookup_deadline:
+        await asyncio.sleep(0.01)
+    assert lookup_started.is_set()
+    fast_status = await asyncio.wait_for(request(None), timeout=0.5)
+    assert fast_status == 200
+    assert not lookup_finished.is_set()
+    slow_request.cancel()
+    await asyncio.gather(slow_request, return_exceptions=True)
+    lookup_deadline = asyncio.get_running_loop().time() + 1
+    while not lookup_finished.is_set() and asyncio.get_running_loop().time() < lookup_deadline:
+        await asyncio.sleep(0.01)
+    assert lookup_finished.is_set()
