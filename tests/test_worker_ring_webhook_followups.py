@@ -532,9 +532,7 @@ def test_motion_subtype_labels_are_durably_queryable_and_bounded(
             for record in caplog.records
             if record.getMessage() == "worker_ring_webhook_unknown_subtype"
         ]
-        logged_labels = [
-            record.__dict__.get("event_subtype") for record in unknown_records
-        ]
+        logged_labels = [record.__dict__.get("event_subtype") for record in unknown_records]
         assert all(isinstance(label, str) for label in logged_labels)
         assert sorted(cast(list[str], logged_labels)) == sorted(unknown_labels)
         assert metrics.snapshot()["ring_unknown_subtypes_total"] == len(unknown_labels)
@@ -638,8 +636,16 @@ def test_motion_subtypes_reach_watch_package_and_visual_routes(
                 by_event.setdefault(raw_event_id, []).append((kind, subtype, feature))
                 if kind == "package_watch" and subtype in {"other_motion", "vehicle"}:
                     names = (
-                        "kind", "payload", "id", "home_id", "attempts", "max_attempts",
-                        "request_id", "parent_job_id", "pending_children", "traceparent",
+                        "kind",
+                        "payload",
+                        "id",
+                        "home_id",
+                        "attempts",
+                        "max_attempts",
+                        "request_id",
+                        "parent_job_id",
+                        "pending_children",
+                        "traceparent",
                     )
                     package_jobs_to_skip.append(
                         worker_job_from_row(
@@ -652,9 +658,11 @@ def test_motion_subtypes_reach_watch_package_and_visual_routes(
             event_rows = by_event[str(event_id)]
             assert ("watch", subtype, None) in event_rows
             assert ("package_watch", subtype, None) in event_rows
-            expected_visual = [("camera_event_check", subtype, subtype)] if subtype in {
-                "human", "vehicle"
-            } else []
+            expected_visual = (
+                [("camera_event_check", subtype, subtype)]
+                if subtype in {"human", "vehicle"}
+                else []
+            )
             assert [row for row in event_rows if row[0] == "camera_event_check"] == expected_visual
 
         class NoPackageCapture:

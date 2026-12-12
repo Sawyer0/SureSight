@@ -22,9 +22,7 @@ class WorkerMetrics:
         self._otel_ring_token_refresh_failures = create_counter(
             "suresight_ring_token_refresh_failures_total"
         )
-        self._otel_unknown_ring_subtypes = create_counter(
-            "suresight_ring_unknown_subtypes_total"
-        )
+        self._otel_unknown_ring_subtypes = create_counter("suresight_ring_unknown_subtypes_total")
         self._otel_prompt_latency = create_histogram(
             "suresight_worker_prompt_latency_seconds", unit="s"
         )

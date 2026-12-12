@@ -18,7 +18,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Remove event check settings and their notification reference guard."""
     op.execute(
-        Path(__file__).with_name("035_camera_event_checks_downgrade.sql").read_text(
-            encoding="utf-8"
-        )
+        Path(__file__)
+        .with_name("035_camera_event_checks_downgrade.sql")
+        .read_text(encoding="utf-8")
     )

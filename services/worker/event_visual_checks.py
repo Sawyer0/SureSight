@@ -22,12 +22,10 @@ from suresight_core.vision.encryption_modes import metadata_only_media_status
 
 _EVENT_QUESTIONS = {
     "human": (
-        "Is a person visible in this camera view? "
-        "Answer exactly PRESENT, NOT_PRESENT, or UNCLEAR."
+        "Is a person visible in this camera view? Answer exactly PRESENT, NOT_PRESENT, or UNCLEAR."
     ),
     "vehicle": (
-        "Is a vehicle visible in this camera view? "
-        "Answer exactly PRESENT, NOT_PRESENT, or UNCLEAR."
+        "Is a vehicle visible in this camera view? Answer exactly PRESENT, NOT_PRESENT, or UNCLEAR."
     ),
 }
 
@@ -83,9 +81,7 @@ def dispatch_camera_event_check(
             event_timestamp=timestamp,
         )
     )
-    observation_key = (
-        f"frame:{result.crop_digest}" if result.crop_digest else f"event:{event_id}"
-    )
+    observation_key = f"frame:{result.crop_digest}" if result.crop_digest else f"event:{event_id}"
     apply_quality_observation(
         connection,
         job.home_id,

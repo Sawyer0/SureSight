@@ -116,9 +116,7 @@ def dispatch_package_watch(
     )
     crop = executor.capture_package_crop(request)
     _observe_package_quality(connection, camera, crop, job, now)
-    classification, status = _classify_package_crop(
-        connection, camera, crop, now, detector
-    )
+    classification, status = _classify_package_crop(connection, camera, crop, now, detector)
     if classification is None:
         return {"status": status}
     package_present, clear_count = _persist_classification(

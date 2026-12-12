@@ -71,9 +71,7 @@ def test_new_motion_subtype_logs_exact_label_without_metric_cardinality(
     event = RingWebhookEvent(
         event_type="motion_detected",
         ring_account_id="opaque-account",
-        payload={
-            "data": {"type": "motion_detected", "attributes": {"sub_type": subtype}}
-        },
+        payload={"data": {"type": "motion_detected", "attributes": {"sub_type": subtype}}},
         received_at=datetime(2026, 12, 12, tzinfo=UTC),
     )
 

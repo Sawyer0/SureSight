@@ -14,9 +14,7 @@ def test_package_watch_schema_has_a_validated_24_hour_enablement_anchor() -> Non
     worker = (Path(__file__).parents[1] / "services/worker/package_watch_jobs.py").read_text(
         encoding="utf-8"
     )
-    package_refs = (migration_dir / "033_package_crop_references.sql").read_text(
-        encoding="utf-8"
-    )
+    package_refs = (migration_dir / "033_package_crop_references.sql").read_text(encoding="utf-8")
 
     assert "package_watch_enabled_at TIMESTAMPTZ," in upgrade
     assert "CURRENT_TIMESTAMP" not in upgrade

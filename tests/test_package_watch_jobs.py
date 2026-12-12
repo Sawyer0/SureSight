@@ -461,6 +461,7 @@ def test_ring_event_cooldown_has_exact_boundary_and_does_not_defer_work(
         PackageCropResult("clear", "frame-digest", b"frame", _localized_crop_signature())
     )
     job = _worker_job(camera)
+
     def load_camera(*_args: object) -> _PackageCamera:
         return camera
 
