@@ -132,6 +132,26 @@ def test_event_visual_check_uses_only_the_event_associated_frame() -> None:
 
 
 @ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_event_visual_check_returns_unclear_when_associated_frame_is_absent() -> None:
+    """OpenSpec task 3.2: a missing event frame cannot fall back to a later image."""
+    event_time = datetime(2026, 12, 1, tzinfo=UTC)
+    source = FixtureFrameSource(_jpeg(), event_frame=None)
+    executor = RingCameraLookExecutor(
+        "postgresql://test.invalid/suresight",
+        _ring_settings(),
+        VisionSettings(stream_protocol=None),
+        frame_source_factory=lambda request: source,
+    )
+
+    result = executor.look(replace(_request(), event_timestamp=event_time))
+
+    assert result.outcome == "UNCLEAR"
+    assert "No frame associated" in result.summary
+    assert source.requested_timestamps == [int(event_time.timestamp() * 1000)]
+    assert not source.latest_called
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
 def test_package_capture_uses_only_the_event_associated_timestamp() -> None:
     """Assumed: Ring event media can be requested at its provider timestamp."""
     event_time = datetime(2026, 12, 1, tzinfo=UTC)
