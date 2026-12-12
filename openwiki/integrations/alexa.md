@@ -5,7 +5,7 @@ description: Covers the custom Alexa skill and Smart Home relay paths, consent-g
 tags: [alexa, integration, check-ins, virtual-sensors]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T18:50:29.981Z
+    at: 2026-12-12T15:04:47.104Z
 sources:
   - id: openwiki-source-e6b3b56e5b1251e492e7de7a
     resource: repo://packages/suresight_core/alexa/reminders.py
@@ -19,7 +19,7 @@ sources:
     resource: repo://services/worker/checkin_jobs.py
   - id: openwiki-source-992b64cef0d92e4583a4fe97
     resource: repo://tests/test_alexa_smart_home_triggers.py
-generated: { by: "codex", at: "2026-12-11T18:50:29.981Z" }
+generated: { by: "codex", at: "2026-12-12T14:31:18.269Z" }
 ---
 
 # Alexa Integrations
@@ -43,6 +43,15 @@ store creates and reads per-home sensor records; camera and package workflows
 update those records when their state changes. The sensor represents an
 operational state such as camera health, low light, package waiting, or a
 check-in trigger. It is not an identity or security-event feed.
+
+Each actual state change is also appended to
+`app.alexa_virtual_sensor_transitions` with its previous state, new state, and
+timestamp. Repeated updates that leave the state unchanged do not create a
+transition. ChangeReport jobs are debounced by ten seconds per sensor, and
+updates are not queued for homes without an active Alexa Smart Home link.
+Alexa-linked check-in actions resolve an accepted membership marked
+`is_person_at_home`, independent of its access level; the role remains part of
+the approval and audit context for voice changes.
 
 State changes enqueue durable `alexa_change_report` jobs. The worker dispatches
 the event through the Alexa Smart Home client, which refreshes LWA credentials

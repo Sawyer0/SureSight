@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fc9adce2c3f1bbe66e80388e9eeff4e660193ef2c25efd5ea37005eb39d199d8",
+  "pageVersion": "sha256:0e9e9aa651ecd4f316430dd355205b30b0ba5be3abf008934ce310049c2a33eb",
   "claims": [
     {
       "id": "claim_d3b47278e4c94491bb870eaf62f97ed8",
@@ -8,21 +8,25 @@
       "evidence": [
         {
           "resource": "repo://services/worker/checkin_schedules.py",
-          "version": "repo-file-v1:sha256:e828c2034781b642b89d2a578b871c1ca7d7b49f9d8e923f814173b1baff6624"
+          "version": "repo-file-v1:sha256:ca5efe6df097dc27bb70b2afd0d27feef069abd7e6df45c330705f60670d2769"
         }
       ]
     },
     {
       "id": "claim_20805802ea23474d90a28cfcdb5f5d51",
-      "statement": "Only a verified person-at-home member can answer through app, SMS, or Alexa; a later answer is one-time, schedules a prompt 30 minutes later, and does not confirm the check-in.",
+      "statement": "Only an accepted member with is_person_at_home true can answer app, SMS, or Alexa check-ins; the membership also has one separate holder, manager, or circle_member access level. A later answer is one-time, schedules the prompt 30 minutes later, and does not confirm the check-in.",
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/checkins/actions.py",
-          "version": "repo-file-v1:sha256:36a993a3a102fc9f7b0664c0c93d14e63e8b7fedd715712c2e2ce754314d4bd7"
+          "version": "repo-file-v1:sha256:42d9d607ed89f63c401c8182042005214579bde6e68e8bcbe980952d0e76ed15"
+        },
+        {
+          "resource": "repo://services/worker/checkin_jobs.py",
+          "version": "repo-file-v1:sha256:d3cdd500cc035b3d1efc9e660614f61b345cc8c41578554f984b9325f8bad045"
         },
         {
           "resource": "repo://tests/test_checkin_actions.py",
-          "version": "repo-file-v1:sha256:689009e83f37a6acbb681697daa43eef615fcd808c220eaec60555619eab4946"
+          "version": "repo-file-v1:sha256:5f8bc4477caf80a4b404fd915ce84ad48ddf9891598219902de2266af9dc722e"
         }
       ]
     },
@@ -32,7 +36,7 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/emergencies/actions.py",
-          "version": "repo-file-v1:sha256:1820a58a5034b9276eebf254a23cbcb1c6cd422c848cee67ce3632b856d66b73"
+          "version": "repo-file-v1:sha256:2719ace3604f4fc8335794cf4e3449a01c719ddb71dfc0baaed2c7bf829f4a0a"
         },
         {
           "resource": "repo://services/worker/emergency_jobs.py",
@@ -53,6 +57,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T15:04:47.104Z"
   }
 }

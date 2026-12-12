@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4e1012110e4f016c778eabdb6c1e6b7d69fd453e08c2ace9e5124e269cd76b7c",
+  "pageVersion": "sha256:4452ecb4e8d94bdf424af5e7d2b5a277bd599aa81542e8f492807849ed221c2c",
   "claims": [
     {
       "id": "claim_624cedd7af424e14bd4aa981f665ac45",
@@ -21,8 +21,8 @@
       "statement": "Bedrock vision is feature-gated and uses a prompt that limits answers to visible non-identifying details while prohibiting identity, routine, intruder, security, and emergency claims.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py#L1-L90",
-          "version": "repo-lines-v1:sha256:6cf909db375b0d0d216b0f6d57feed729bbf924cbb8150fb5ebbabbcf4db6b6b:eyJzZWxlY3RlZExpbmVDb3VudCI6OTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4MjE5ZWZkY2Y4ZTY0OWNlODVhNTM5ZTcyOTRhNzU0MDNlNDFjODE5ZTliYTczODgyYTFmOTMzZjRkZDBkNWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNiYzgwMzdlZTI0YTY3MGIyYjgyNGJhMzgxM2IxZjA5NmVlNzlmY2ZhNGI1YzRiODhlNTdmNDI0MWU4NWJjMDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwMDU3MGUxZTUxYjE5OTc2Y2I2MmFkMTFiMjMzZGYyNjk0NmVlNGM3NWIwZmMwNTQ2OWQ0NzlkOTM3OWRiMTkifQ"
+          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py#L1-L103",
+          "version": "repo-lines-v1:sha256:9c7ff404816957b4f683bf66a56a8c7bff0e454dfcdffa6d6617fbebce8eacd5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyODIxOWVmZGNmOGU2NDljZTg1YTUzOWU3Mjk0YTc1NDAzZTQxYzgxOWU5YmE3Mzg4MmExZjkzM2Y0ZGQwZDViIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIzYmM4MDM3ZWUyNGE2NzBiMmI4MjRiYTM4MTNiMWYwOTZlZTc5ZmNmYTRiNWM0Yjg4ZTU3ZjQyNDFlODViYzAzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0MDA1NzBlMWU1MWIxOTk3NmNiNjJhZDExYjIzM2RmMjY5NDZlZTRjNzViMGZjMDU0NjlkNDc5ZDkzNzlkYjE5In0"
         }
       ]
     },
@@ -36,7 +36,7 @@
         },
         {
           "resource": "repo://tests/test_vision_delivery.py",
-          "version": "repo-file-v1:sha256:8023f0ee54bdf7e60b2189591ddbd5db7b7a99780d02fb9d68a8ae126d645754"
+          "version": "repo-file-v1:sha256:aeeebd121a22500523a4539578760559a1767fd028b8cefe4d833d8454ea16a1"
         }
       ]
     },
@@ -46,13 +46,51 @@
       "evidence": [
         {
           "resource": "repo://services/worker/camera_executor.py",
-          "version": "repo-file-v1:sha256:41911aa6003f4762bf0225ce12ac2c8cd5cd2748fd380b438b37f60a7a4b1d48"
+          "version": "repo-file-v1:sha256:ec74803541277aa57bbc7f8a4845465f9b1b82227a3bd50f6c831a395ad40f1d"
+        }
+      ]
+    },
+    {
+      "id": "claim_eee30c8a2e1743cdbaeaec057e562e37",
+      "statement": "Event-triggered camera checks request a frame at the provider event timestamp and return unclear when that associated frame is unavailable, without falling back to a later frame.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/camera_executor.py",
+          "version": "repo-file-v1:sha256:ec74803541277aa57bbc7f8a4845465f9b1b82227a3bd50f6c831a395ad40f1d"
+        },
+        {
+          "resource": "repo://tests/test_worker_camera_executor.py",
+          "version": "repo-file-v1:sha256:d49bbf41e6b72d2e0647569c8ffd19010f4b0b6db096c696bc9a31c3c76846c1"
+        }
+      ]
+    },
+    {
+      "id": "claim_e61b401ac1c44147aa8bafe959e6c0c6",
+      "statement": "Configured human and vehicle checks use fixed questions and accept only PRESENT, NOT_PRESENT, or UNCLEAR responses, with unsafe claims converted to UNCLEAR.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py",
+          "version": "repo-file-v1:sha256:b2b027c9a60f7c1cb7f71778844916f5b1713a31c5032ebeecbdf4972eaed413"
+        },
+        {
+          "resource": "repo://services/worker/event_visual_checks.py",
+          "version": "repo-file-v1:sha256:7a0923de1cfa4adf13539fca1dea3e0afc47ff66d1adaa765f436932ef048d2a"
+        }
+      ]
+    },
+    {
+      "id": "claim_70f5bf07dbab4546b3d7343e16ea2ea7",
+      "statement": "Per-camera event checks revalidate feature enablement, look-in consent, media eligibility, and permitted notification recipients before analysis and delivery.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/event_visual_checks.py",
+          "version": "repo-file-v1:sha256:7a0923de1cfa4adf13539fca1dea3e0afc47ff66d1adaa765f436932ef048d2a"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T15:04:47.104Z"
   }
 }

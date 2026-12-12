@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:663497459c5191d9d117f5e3d137309cb67c937e9f9b6bea8e291ded1c9d056d",
+  "pageVersion": "sha256:bcdcdb0e8ca9080bfc54b4e6caebe0b96ac42d4ec7aff46a5f9b8e92a7b3fbec",
   "claims": [
     {
       "id": "claim_85a60b146f4840ba9956805d3f686a0f",
@@ -41,14 +41,42 @@
       "statement": "The worker processes Ring webhook follow-up jobs through the shared Ring core in a polling loop.",
       "evidence": [
         {
-          "resource": "repo://services/worker/ring_webhook_followups.py#L1-L77",
-          "version": "repo-lines-v1:sha256:b9dbb2c8e1e72ba31440ff73bd2befcaa8b5f4b359b01d6982491cd97581c8cc:eyJzZWxlY3RlZExpbmVDb3VudCI6NzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlMDYyMzcyODQwN2QxYmNlOGJmZTViYWFhZTY3ZWM3YmQ2Mzg2YmQxMTkyNWVlMDlmYzZlYjg2NTc3MGY1NzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://services/worker/ring_webhook_followups.py#L1-L78",
+          "version": "repo-lines-v1:sha256:3de1cf23587f708d1d053ef0a3712135c7f24cc17d3b94ddf578b5e4a815197b:eyJzZWxlY3RlZExpbmVDb3VudCI6NzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlMDYyMzcyODQwN2QxYmNlOGJmZTViYWFhZTY3ZWM3YmQ2Mzg2YmQxMTkyNWVlMDlmYzZlYjg2NTc3MGY1NzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8b729b9fbf57499eae5b78a2852e87e2",
+      "statement": "Ring webhook follow-up projects exact event type and subtype context, then carries it through durable motion jobs for downstream feature routing.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/home_activity.py",
+          "version": "repo-file-v1:sha256:196f4276b13d2b02487db0d56d04ad3c1c72b423fda4d5e845e2b0475fa1a49f"
+        },
+        {
+          "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
+          "version": "repo-file-v1:sha256:cf47d67ee99870d8c5fea5f94fd5b06d47ad753c8b2bd852c41200a02aa8db51"
+        }
+      ]
+    },
+    {
+      "id": "claim_92d2d0ae001c424a91067243fd04f737",
+      "statement": "Unknown Ring motion subtypes are logged with their exact label while contributing only to a bounded aggregate metric.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
+          "version": "repo-file-v1:sha256:cf47d67ee99870d8c5fea5f94fd5b06d47ad753c8b2bd852c41200a02aa8db51"
+        },
+        {
+          "resource": "repo://services/worker/worker_metrics.py",
+          "version": "repo-file-v1:sha256:f3cf8bc14bd4d209524b05e253a5d95ed475634477ef36a45c6e4ddb5189e263"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T15:04:47.104Z"
   }
 }

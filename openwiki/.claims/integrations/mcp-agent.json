@@ -1,28 +1,32 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:48be662fb9aa27f840e4f49395a7f739275cb3439e7f88bfc94d70ed57529569",
+  "pageVersion": "sha256:cef9e7476612af8d58d7974e4ec7854b7fa62cf35ab90b346c2bfd1e34147ced",
   "claims": [
     {
       "id": "claim_a6165df3c950475c950e02f128161846",
       "statement": "MCP middleware authenticates tool listing and calls, rejects caller-supplied identity fields, revalidates current membership, and places verified claims and a tool-specific database pool in the request context.",
       "evidence": [
         {
-          "resource": "repo://services/mcp/authentication.py#L1-L133",
-          "version": "repo-lines-v1:sha256:2e6c4e150f969dd8dcc058d8e3dd5d2a46c87a1677c06ade86fb2dfe67bd71a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3Y2JiNGQyZDg0ZGJiOTViNTRlZTE0Njg3YjhmNDg3M2Y2YTM1NGZhMWJjYTQyZTcwZjJiZDA2ZGQwM2FkNWJmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkNjM3MDNiOTU5NjIyMjY2YzYzOWQzY2RmNWUwMGYxZmMyYjUzYmI4MTY1ZDNlNDIwOTM2ZDQ4MGQxMzNlMTdmIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+          "resource": "repo://services/mcp/authentication.py#L1-L142",
+          "version": "repo-lines-v1:sha256:d6474cb7b4a52c1c78277c0d703dbf9b5a00b9e75f044371dc10f8ac96b63695:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3Y2JiNGQyZDg0ZGJiOTViNTRlZTE0Njg3YjhmNDg3M2Y2YTM1NGZhMWJjYTQyZTcwZjJiZDA2ZGQwM2FkNWJmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkNjM3MDNiOTU5NjIyMjY2YzYzOWQzY2RmNWUwMGYxZmMyYjUzYmI4MTY1ZDNlNDIwOTM2ZDQ4MGQxMzNlMTdmIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
         }
       ]
     },
     {
       "id": "claim_c6208d47bd59432abfce14d037201986",
-      "statement": "The MCP catalog exposes a stable seven-tool set and filters the available tools by role and look-in permission; its generated contract is compared with the checked-in JSON artifact.",
+      "statement": "The MCP catalog exposes a stable seven-tool set and filters tools using access level, look-in permission, and the independent person-at-home flag; its generated contract is checked against role and resident profiles.",
       "evidence": [
         {
-          "resource": "repo://services/mcp/tool_catalog.py#L1-L162",
-          "version": "repo-lines-v1:sha256:97c88804e78126de696ecce1c3acdf61c8a33a7f03d8c98356759cdb0c91244f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwZDUwMDE0NzBhZmFiY2VjOTQ2NmI1NDE3ZDY4Mzg1MzA4MmQyMTBmMDQ2NWEzMTNlODM4MjU3NGE3MzcxNjJjIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIzMGMxZjE4OGYxNDJlZDdhODI0NjgwYjIwNzE3MmM1NTE5YmM2MTRhNDhmZGE3Y2YxNjdlZGI4ZGRmNzk5NTZjIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+          "resource": "repo://evals/mcp_tool_matrix.py",
+          "version": "repo-file-v1:sha256:16c27c48c1caf8648c1fff25c3759a1a80481f5eda4463bf82e863ab0d2b1574"
         },
         {
-          "resource": "repo://tests/test_mcp_tool_contract.py#L1-L123",
-          "version": "repo-lines-v1:sha256:099fb03fc361788a61a91eb4b26f548b36c5ed359df294b43baccc4999bbf5d7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMzk2M2UyZTFiZmE0ODVkYmVkOGM2YTFlOTBkYmQ0ZjdmNjljYzY4NWI1NzI1MTdiYjAwMWNlY2UxZWIwOGU3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI5NjMwZDg3YWE5Zjc5ZTMzZmFkOTA4ZmQwYjdmNWM1Mzk4Y2ExNmU2ZGQ3Njc2MWRmZWQ0NTE2NDVkZjc0ZTQ5IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+          "resource": "repo://services/mcp/tool_catalog.py",
+          "version": "repo-file-v1:sha256:ad90757763fcbee2d4d1dd96782b5b71fc464d0a8301af22ca2d37b446b2c361"
+        },
+        {
+          "resource": "repo://tests/test_mcp_tool_contract.py",
+          "version": "repo-file-v1:sha256:8fbd3854ec47623e2e8ca95d7ba47674cf568286d8d65ac236e6e16d227c2684"
         }
       ]
     },
@@ -31,8 +35,8 @@
       "statement": "The agent graph applies model and tool call limits, retries transient failures, trims conversation history, and removes image blocks before messages are retained.",
       "evidence": [
         {
-          "resource": "repo://services/agent/graph.py#L1-L182",
-          "version": "repo-lines-v1:sha256:b32905794e9b81f05752605e79d278b4461d39b5de7f41953da11544f0c0c977:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzNTE2OGVjMTFkYzNjOWE2NWIwMGU2ZTY4ZTQ0M2ZhOWZlNTkyNTU1YmE1N2E5Mzc2Zjk3OWMyOWViZjRhODM2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwNGZmYjRkMDZiNTA0ZjAzM2ZkMTlmYTQwMjVmZjQyMDUyZGRjZmVlYjI3MWQ1OWIyMjNlM2QwNTcyYmIyYjJlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+          "resource": "repo://services/agent/graph.py#L1-L190",
+          "version": "repo-lines-v1:sha256:e0cce0e62f86071a135ad2e9a3cf43db02674b148fda1e1b6a6bb2591b33690e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzNTE2OGVjMTFkYzNjOWE2NWIwMGU2ZTY4ZTQ0M2ZhOWZlNTkyNTU1YmE1N2E5Mzc2Zjk3OWMyOWViZjRhODM2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwNGZmYjRkMDZiNTA0ZjAzM2ZkMTlmYTQwMjVmZjQyMDUyZGRjZmVlYjI3MWQ1OWIyMjNlM2QwNTcyYmIyYjJlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
         }
       ]
     },
@@ -41,14 +45,56 @@
       "statement": "The private resume route validates confirmation status against the requested action, requires an internal credential, mints a fresh session token, and resumes the checkpointed graph.",
       "evidence": [
         {
-          "resource": "repo://services/agent/resume.py#L1-L189",
-          "version": "repo-lines-v1:sha256:83bda1656368daa6ce444feff744981c2586c79c2c4bb2ab61946295aaaf7223:eyJzZWxlY3RlZExpbmVDb3VudCI6MTg5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0ZDA1OTUwODVmOGVhMzlhMGU5Zjk4MTQ2NTM3MTEzOTY4YWJkMWI0OWE4YjQ0NmY3MGExNmViNGFiYjU4YjAyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIxMjIxNjFjMzhjOTM4ZDE3YTFmMjQzY2U1NDNhNGZhYTAzMzc5YjRkNDIzMTBjMWFkZTFhNjQxY2I4ODY2MWQxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+          "resource": "repo://services/agent/resume.py#L1-L192",
+          "version": "repo-lines-v1:sha256:428e7ea19ece0046171f048d52025a9d9cd18c9fad1f73657a34b469591e6343:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0ZDA1OTUwODVmOGVhMzlhMGU5Zjk4MTQ2NTM3MTEzOTY4YWJkMWI0OWE4YjQ0NmY3MGExNmViNGFiYjU4YjAyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIxMjIxNjFjMzhjOTM4ZDE3YTFmMjQzY2U1NDNhNGZhYTAzMzc5YjRkNDIzMTBjMWFkZTFhNjQxY2I4ODY2MWQxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_c3f892bc664f4916be7d565a6ec66f27",
+      "statement": "The home activity view combines provider reports, sensor transitions, and camera job records while omitting provider identifiers and media.",
+      "evidence": [
+        {
+          "resource": "repo://services/mcp/home_read_views.py",
+          "version": "repo-file-v1:sha256:f0770ea877211a1a15b8ee637b8008cb47e8057f04d82709d4806f2b4f20f43a"
+        },
+        {
+          "resource": "repo://tests/test_mcp_home_read.py",
+          "version": "repo-file-v1:sha256:5012739ce632e960e3fdc8981a71755f8d6203db2ee0e20eba0a39a6d76f1a82"
+        }
+      ]
+    },
+    {
+      "id": "claim_c7414f85bcff425daccad0679941905c",
+      "statement": "Agent activity guidance keeps Ring reports, sensor transitions, and visual checks distinct and prohibits cross-camera identity or occupancy inferences.",
+      "evidence": [
+        {
+          "resource": "repo://services/agent/graph.py",
+          "version": "repo-file-v1:sha256:e0cce0e62f86071a135ad2e9a3cf43db02674b148fda1e1b6a6bb2591b33690e"
+        },
+        {
+          "resource": "repo://tests/test_agent_graph.py",
+          "version": "repo-file-v1:sha256:5c6d0c1cc8516a5400dfd9b3d3d9e8cec46a7f1b6d9574223309940080e9d197"
+        }
+      ]
+    },
+    {
+      "id": "claim_4d9e6e7c6e424d2abe5b27aa5bcce2ec",
+      "statement": "The stable seven-tool MCP catalog now includes an approval-gated setting for per-camera human and vehicle event checks.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/changes/contracts.py",
+          "version": "repo-file-v1:sha256:22a4e021b34ea3da35a3b70c67ff606cf9dfeeb9b07cf519f4b537ac6a22e1ba"
+        },
+        {
+          "resource": "repo://services/mcp/tool_catalog.py",
+          "version": "repo-file-v1:sha256:ad90757763fcbee2d4d1dd96782b5b71fc464d0a8301af22ca2d37b446b2c361"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T15:04:47.104Z"
   }
 }

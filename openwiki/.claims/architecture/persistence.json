@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6ff987275eee14662df305bf390b2838082219b63c6276aa2cdd935d7c47dd64",
+  "pageVersion": "sha256:90b40afc0d6032e0edcf5f49b69b849a24582417b4aab6cd16b3500a8052d128",
   "claims": [
     {
       "id": "claim_4359debdf8e34cf889738cbc6a0c264a",
@@ -32,19 +32,19 @@
     },
     {
       "id": "claim_be4990790a2c4470885bcba3010d5afb",
-      "statement": "MCP member authorization verifies a short-lived signed token and then rechecks that the member remains accepted with the same user, home, role, and look-in permission in PostgreSQL.",
+      "statement": "MCP validates a short-lived signed member token and rechecks current accepted membership, including access level, person-at-home flag, and look-in permission, against PostgreSQL.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/authz/membership.py#L1-L49",
-          "version": "repo-lines-v1:sha256:e4dd743f886969c50b23199ed0ec7591946c5aef3734517d5a502d89b85f0da3:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjN2Y1MWE4MWQ5NzBmN2UyMzQwMzE2NzBiZDZmMmZlNGNlY2QyZGRkYWYxNzhhYjUxMzlmNjU4YTg3MzEyY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4NzU4OTJjOGUxMGYyNDk2ZDMzMTJmMmJjNmFiNWZiMTk3MWM5N2JlMmE5Y2JiZWJiZThkMWZkNmIwMzllNmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyMDcwODFkNWIxNjA2M2FlNTJmNjdkY2NkYzdkMjAxZmRkYWYwMmJiMjI0MTBlYmZlMTEwZmFkZTg5Njk1NTIifQ"
+          "resource": "repo://packages/suresight_core/authz/membership.py",
+          "version": "repo-file-v1:sha256:a4899710e2211916d084892232fbed4fe0eb1701a7a50484f48c0d7a2294318c"
         },
         {
-          "resource": "repo://packages/suresight_core/authz/session_tokens.py#L1-L92",
-          "version": "repo-lines-v1:sha256:f56a18df1867e69798a34fb3a17331d1b052229b7b2b4ab83b34f6f4d580c74d:eyJzZWxlY3RlZExpbmVDb3VudCI6OTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExY2M3ZTkzZDY4Yzk3YjA5NGViNWZlOWM3Y2FjMmU4MTEwNjY1OGIzMmEyMjY4NDAyMzE3NGM2Y2E3MmQ4YzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ3ZTQxZWI3ZGNjOTQzYjQ5NTQ5ZDIxYTcyZjk5NjBlNzU4YTAxZTkzNjEyMGYxYjE3MWZjNTU0ODEzMzM4ODcifQ"
+          "resource": "repo://packages/suresight_core/authz/session_tokens.py",
+          "version": "repo-file-v1:sha256:829f3daa501c4ff9384ddc9764488670eeeb76b864b013ce54898882962509ea"
         },
         {
           "resource": "repo://services/mcp/authentication.py",
-          "version": "repo-file-v1:sha256:2e6c4e150f969dd8dcc058d8e3dd5d2a46c87a1677c06ade86fb2dfe67bd71a7"
+          "version": "repo-file-v1:sha256:d6474cb7b4a52c1c78277c0d703dbf9b5a00b9e75f044371dc10f8ac96b63695"
         }
       ]
     },
@@ -57,10 +57,66 @@
           "version": "repo-lines-v1:sha256:8efa4d000748f39505371a407a1b1525bc8257f141ed52c209959b35c064c3c7:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI0OWE5OWRlMjU3MjEyMDI1NDFjOGE4MjRiOTljMzBlMGExMWRjYzQ2MTRkNTVjMzgzOGU4MmUzNWQyYjRlNmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
+    },
+    {
+      "id": "claim_e4e4a80fee0b42d2a0aef39cfea18ffa",
+      "statement": "Each Ring webhook event is projected at most once into home activity with its event type, exact subtype, linked scope, opaque provider identifiers, and timestamps.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/alembic/versions/031_ring_home_activity_event.sql",
+          "version": "repo-file-v1:sha256:ec70550d00668718864890a5cd55aecce6fd8289ebf3856faa1937882d6a5fa3"
+        },
+        {
+          "resource": "repo://packages/suresight_core/ring/home_activity.py",
+          "version": "repo-file-v1:sha256:196f4276b13d2b02487db0d56d04ad3c1c72b423fda4d5e845e2b0475fa1a49f"
+        }
+      ]
+    },
+    {
+      "id": "claim_9c65031cf630438ab05c22c293ab1b22",
+      "statement": "Alexa virtual sensor state changes are persisted as transitions, and duplicate request identifiers do not create duplicate transition rows.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/alembic/versions/032_alexa_sensor_transitions.sql",
+          "version": "repo-file-v1:sha256:7edcbcdbf3eaa925e839a7ac0bb23e3d57c1d90c54854f348890c88bf638adf4"
+        },
+        {
+          "resource": "repo://packages/suresight_core/alexa/smart_home_store.py",
+          "version": "repo-file-v1:sha256:59391d195363b659c05e1bc51d2a02298839f99b594c192077caf23926c539b5"
+        }
+      ]
+    },
+    {
+      "id": "claim_541806c427524aa0b5b3e115e4adfd4c",
+      "statement": "Package Waiting stores compact package-crop signatures on camera records and compares qualifying crops before model classification.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/alembic/versions/033_package_crop_references.sql",
+          "version": "repo-file-v1:sha256:455903d2cc89edfb119cd8bce4e8c3b1dea0bb5a96d37d1cbae9b757c4374510"
+        },
+        {
+          "resource": "repo://services/worker/package_watch_jobs.py",
+          "version": "repo-file-v1:sha256:3c166d5f917c797efd1de24b46b2af286b53a3477700abe577040ddefeb283dd"
+        }
+      ]
+    },
+    {
+      "id": "claim_af43c6a5afe84f1d94244e9c3292b195",
+      "statement": "Camera quality observations use an idempotency key so a repeated observation cannot add another camera failure strike.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/alembic/versions/034_camera_observation_health.sql",
+          "version": "repo-file-v1:sha256:13d26778b49ffd5b32578b5487feeef63e5ffad3639732b854ff2c3afd0a6267"
+        },
+        {
+          "resource": "repo://packages/suresight_core/alexa/camera_health.py",
+          "version": "repo-file-v1:sha256:66a4d83872a17f2f2d439732bfbcc1ca5da423ec2a23765e5bde8e573f96735a"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T15:04:47.104Z"
   }
 }

@@ -5,7 +5,7 @@ description: Maps repository test and CI gates, disposable migration verificatio
 tags: [testing, ci, operations, migrations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T18:50:29.981Z
+    at: 2026-12-12T15:04:47.104Z
 sources:
   - id: openwiki-source-1bf8fe1675aaa5b52be51aeb
     resource: repo://.github/workflows/tier1-pr.yml
@@ -17,13 +17,23 @@ sources:
     resource: repo://scripts/run_migration_cycle.py
   - id: openwiki-source-54a09d7da5032f2092c43445
     resource: repo://scripts/run_tier1_gate.py
+  - id: openwiki-source-5e56b22d4acdc248417512b2
+    resource: repo://services/mcp/tool_catalog.py
+  - id: openwiki-source-ba35cf09294c42833e6b72a4
+    resource: repo://tests/test_alexa_smart_home_transitions.py
+  - id: openwiki-source-93f1a70c2b5503b003d7fc91
+    resource: repo://tests/test_camera_health.py
   - id: openwiki-source-ec91951fe94503e4488ace91
     resource: repo://tests/test_migration_cycle.py
+  - id: openwiki-source-76aac06b8fdf4a0cc8a934ff
+    resource: repo://tests/test_package_detection.py
+  - id: openwiki-source-a5ac8b27657a56e98c7963a7
+    resource: repo://tests/test_ring_event_visual_routing.py
   - id: openwiki-source-96f961ffa9272f1eff25594e
     resource: repo://tests/test_staging_inspector.py
   - id: openwiki-source-e18e678f31d0d030c1ccc6d0
     resource: repo://tests/test_tier1_gate.py
-generated: { by: "codex", at: "2026-12-11T18:50:29.981Z" }
+generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
 ---
 
 # Testing and Operations
@@ -55,10 +65,12 @@ recent run artifacts. The matching `tier1-pr.yml` uploads the duration record.
 The migration-cycle script retargets validated admin and migrator URLs to the
 dedicated `test_migrations` database, verifies its owner and connecting role,
 then runs upgrade, one-step downgrade, and upgrade-to-head. The staging MCP
-inspector checks `tools/list` against the checked-in role contract for every
-role and look-in profile using strict schema validation. Its scheduled workflow
-runs on the private staging runner and requires configured URL and profile
-tokens.
+inspector checks `tools/list` against the checked-in contract for every
+access-level, look-in, and person-at-home profile using strict schema
+validation. The contract covers twelve human combinations (three access levels
+times two look-in states times two resident states) plus the system-agent
+profile. Its scheduled workflow runs on the private staging runner and requires
+configured URL and profile tokens.
 
 ## Focused test map
 
@@ -70,6 +82,16 @@ tokens.
   `tests/test_mcp_tool_eval_matrix.py` cover tool schemas and role profiles.
 - `tests/test_migration_cycle.py`, `tests/test_tier1_gate.py`, and
   `tests/test_staging_inspector.py` verify the corresponding gate scripts.
+- `tests/test_ring_event_observability.py`,
+  `tests/test_ring_event_visual_routing.py`, and
+  `tests/test_worker_ring_webhook_followups.py` cover Ring event preservation,
+  routing, and bounded unknown-subtype observability.
+- `tests/test_package_detection.py`, `tests/test_package_watch_jobs.py`,
+  `tests/test_camera_health.py`, and `tests/test_event_visual_checks.py` cover
+  package crop policy, shared quality evaluation, and configured visual checks.
+- `tests/test_alexa_smart_home_transitions.py` and
+  `tests/test_mcp_home_read.py` cover sensor history and the bounded activity
+  view; database-backed cases require the configured test database.
 - Service and workflow-focused tests exercise Postgres state transitions,
   provider boundaries, and durable job behavior.
 

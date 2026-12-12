@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3cf42ade0f51ca36c4cad55beaacb16a5007a739c6b80507408a38622e748466",
+  "pageVersion": "sha256:4d4a98970d518f8608879a6290ec3c7769be1d4601ba5a602b26fe5e1b08c2f1",
   "claims": [
     {
       "id": "claim_5af42249b0264dc4a63e1db37413f706",
@@ -49,10 +49,34 @@
           "version": "repo-file-v1:sha256:d0b67f10b32d38b9794a47717e4c71c7ed857469e1407443a70e6c7b2174f385"
         }
       ]
+    },
+    {
+      "id": "claim_7aa86474027c433b893c473b5042d861",
+      "statement": "Ring webhook follow-up persists an idempotent home-activity projection and carries exact event type and subtype values into durable camera follow-ups.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/home_activity.py",
+          "version": "repo-file-v1:sha256:196f4276b13d2b02487db0d56d04ad3c1c72b423fda4d5e845e2b0475fa1a49f"
+        },
+        {
+          "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
+          "version": "repo-file-v1:sha256:cf47d67ee99870d8c5fea5f94fd5b06d47ad753c8b2bd852c41200a02aa8db51"
+        }
+      ]
+    },
+    {
+      "id": "claim_47e595fa92e84cba8a1939f8acc6bc2c",
+      "statement": "Alexa virtual-sensor transition insertion is idempotent for repeated writes with the same request identifier.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/alexa/smart_home_store.py",
+          "version": "repo-file-v1:sha256:59391d195363b659c05e1bc51d2a02298839f99b594c192077caf23926c539b5"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T15:04:47.104Z"
   }
 }

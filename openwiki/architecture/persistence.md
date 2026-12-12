@@ -5,12 +5,24 @@ description: Explains how SureSight separates application state from agent check
 tags: [persistence, authorization, postgres, security]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T18:50:29.981Z
+    at: 2026-12-12T15:04:47.104Z
 sources:
   - id: openwiki-source-b79fbbd921df689b4bbdc82f
     resource: repo://docker-compose.yml
   - id: openwiki-source-b69434e7b081e23103bf6f81
     resource: repo://packages/suresight_core/alembic/env.py
+  - id: openwiki-source-77daa5f20abde070488606a0
+    resource: repo://packages/suresight_core/alembic/versions/031_ring_home_activity_event.sql
+  - id: openwiki-source-1b062425b27756c193ff20ca
+    resource: repo://packages/suresight_core/alembic/versions/032_alexa_sensor_transitions.sql
+  - id: openwiki-source-a07f7974194ea36020434eeb
+    resource: repo://packages/suresight_core/alembic/versions/033_package_crop_references.sql
+  - id: openwiki-source-75ff33b75a97c72ff1bd183b
+    resource: repo://packages/suresight_core/alembic/versions/034_camera_observation_health.sql
+  - id: openwiki-source-f924e0d8c2feb3771a15324b
+    resource: repo://packages/suresight_core/alexa/camera_health.py
+  - id: openwiki-source-3e1854aeff5322618d913af7
+    resource: repo://packages/suresight_core/alexa/smart_home_store.py
   - id: openwiki-source-8e9a402dd516bbf600a37081
     resource: repo://packages/suresight_core/authz/membership.py
   - id: openwiki-source-ab45a10d6472c0bde8ab8fc0
@@ -19,11 +31,15 @@ sources:
     resource: repo://packages/suresight_core/db/pools.py
   - id: openwiki-source-bb4f649a0f751aa1c742b42a
     resource: repo://packages/suresight_core/db/readiness.py
+  - id: openwiki-source-9380354b377a170b55bb380e
+    resource: repo://packages/suresight_core/ring/home_activity.py
   - id: openwiki-source-3e527b7da39d998004367347
     resource: repo://services/mcp/authentication.py
+  - id: openwiki-source-c217dd4aca4c6b85156280b9
+    resource: repo://services/worker/package_watch_jobs.py
   - id: openwiki-source-c7daeffe317777757e921c55
     resource: repo://tests/test_import_boundaries.py
-generated: { by: "codex", at: "2026-12-11T18:50:29.981Z" }
+generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
 ---
 
 # Persistence and Authorization
@@ -34,6 +50,22 @@ separate `langgraph` schema. Alembic revisions in
 `packages/suresight_core/alembic/versions/` define the application schema, with
 the migration environment targeting the direct database endpoint and storing
 its revision marker in `app.alembic_version`.
+
+## Home activity and camera state
+
+Ring webhook records are projected once into `app.home_activity_events`, which
+stores the linked home and camera, event type and exact subtype, opaque provider
+identifiers, provider timestamp, and receipt time. Alexa virtual-sensor state
+changes are appended to `app.alexa_virtual_sensor_transitions`; repeated writes
+for the same request do not create another transition. The activity view reads
+these records without exposing provider identifiers or media.
+
+Package Waiting keeps compact crop signatures on the camera device row so a new
+event can be compared with the previous package-area view without retaining a
+frame. Camera quality outcomes are stored in an idempotency ledger keyed by
+observation source; repeated processing of the same frame or event cannot add
+another failure strike. Per-camera event-check configuration is stored with
+camera settings, while frame bytes remain in memory unless delivered to a user.
 
 ## Database roles and connections
 
@@ -57,13 +89,21 @@ permission, channel, and optional thread or confirmation context. Verification
 checks the signature, strict claim shape, issuer and audience, ULID identifiers,
 and a lifetime capped at 120 seconds.
 
-For member sessions, authorization then rechecks the member row in PostgreSQL:
-the membership must still be accepted, the user and home must match, and the
-current role and camera look-in permission must equal the signed claims. A
-`system_agent` session is the explicit non-member case. Caller identity comes
-from the verified token, never from tool arguments. This means revoking or
-changing membership invalidates an otherwise unexpired session at the MCP
-boundary.
+Household membership stores one access level (`holder`, `manager`, or
+`circle_member`) plus an independent `is_person_at_home` flag. The database
+enforces one membership per user and home, exactly one accepted holder matching
+the home owner, and at most one accepted person-at-home membership. This lets a
+holder or circle member also receive person-at-home permissions without
+combining multiple access-level roles. Approval and change-audit records retain
+both the access level and person-at-home context of the actor.
+
+For member sessions, authorization rechecks the current membership in
+PostgreSQL: it must still be accepted, the user and home must match, and the
+access level, person-at-home flag, and camera look-in permission must equal the
+signed claims. A `system_agent` session is the explicit non-member case. Caller
+identity comes from the verified token, never from tool arguments. This means
+revoking or changing membership invalidates an otherwise unexpired session at
+the MCP boundary.
 
 Browser live-camera sessions use a separate signed ticket bound to the user,
 member, home, camera, role, and optional delivered snapshot URL. Tickets expire

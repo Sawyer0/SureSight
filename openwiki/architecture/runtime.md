@@ -5,23 +5,33 @@ description: Maps SureSight's web companion and four Python services, their runt
 tags: [architecture, runtime, services, boundaries]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T18:50:29.981Z
+    at: 2026-12-12T15:04:47.104Z
 sources:
   - id: openwiki-source-b79fbbd921df689b4bbdc82f
     resource: repo://docker-compose.yml
   - id: openwiki-source-115b2dad781e2a2c5b5a980d
     resource: repo://docs/architecture.md
+  - id: openwiki-source-f924e0d8c2feb3771a15324b
+    resource: repo://packages/suresight_core/alexa/camera_health.py
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
   - id: openwiki-source-80dc280232bf8233ed0a9dbc
     resource: repo://services/agent/main.py
   - id: openwiki-source-40889fd86aa33436d200cc60
     resource: repo://services/api/main.py
+  - id: openwiki-source-89c4f03f92480cc03d9bd847
+    resource: repo://services/mcp/camera_check_tool.py
   - id: openwiki-source-84034c839f0cd2913fc23ace
     resource: repo://services/mcp/main.py
+  - id: openwiki-source-5b97424a0debdd6e339d5d95
+    resource: repo://services/worker/camera_dark.py
+  - id: openwiki-source-08a9e0d98405a4dab1258d04
+    resource: repo://services/worker/job_dispatch.py
   - id: openwiki-source-0bf8f3d5f0ae1b8f0631ee7b
     resource: repo://services/worker/main.py
-generated: { by: "codex", at: "2026-12-11T18:50:29.981Z" }
+  - id: openwiki-source-c23960ef61b22102d81c3551
+    resource: repo://services/worker/runner.py
+generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
 ---
 
 # Runtime Architecture
@@ -54,6 +64,15 @@ API, then the agent, then the signed MCP boundary, then core behavior and
 Postgres. The worker processes queued work independently of a request and uses
 the same core contracts. Ring webhooks enter through the API; external provider
 calls are routed through core integrations.
+
+Ring package and enabled visual-check events become durable camera feature
+jobs. The worker checks the home's paid-feature entitlement before dispatching
+them, then revalidates the relevant camera settings and consent in the owning
+handler. Package checks compare eligible event-associated crops before model
+classification; visual checks use the event-associated frame and return a
+bounded visible-scene result. Camera quality observations from these paths,
+nightly sweeps, watches, and authorized camera checks feed the same per-camera
+health evaluator.
 
 ## Local runtime
 

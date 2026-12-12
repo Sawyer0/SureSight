@@ -5,17 +5,21 @@ description: Maps the Next.js companion views to the authenticated API operation
 tags: [web, nextjs, ui, api]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T18:50:29.981Z
+    at: 2026-12-12T15:04:47.104Z
 sources:
   - id: openwiki-source-24482296911ab2a07271592a
     resource: repo://apps/web/src/components/ConfirmationView.tsx
   - id: openwiki-source-1cb513d6550aa420690a8d0e
     resource: repo://apps/web/src/components/LiveCameraView.tsx
+  - id: openwiki-source-05f5675e9bc48a25a75cbcb5
+    resource: repo://apps/web/src/components/VirtualSensorConsent.tsx
   - id: openwiki-source-ac9b852a2fa621958d429bb8
     resource: repo://apps/web/src/lib/api.ts
   - id: openwiki-source-46a42bcd85e5a5342c14d8d1
     resource: repo://services/api/routes/chat.py
-generated: { by: "codex", at: "2026-12-11T18:50:29.981Z" }
+  - id: openwiki-source-0dd8715cac5772b2a7ab0034
+    resource: repo://services/api/routes/email_auth.py
+generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
 ---
 
 # Web Companion
@@ -51,6 +55,11 @@ snapshot URL can be rendered separately when the ticket includes one.
 Camera setup and consent views call dedicated API routes. Requested changes to
 camera sensor configuration enter the confirmation flow; the client does not
 apply those settings directly.
+
+The virtual-sensor consent panel checks the membership's independent
+`is_person_at_home` field. The `/auth/me` response includes that flag alongside
+the access-level role, so a resident who is a `holder`, `manager`, or
+`circle_member` can be recognized without inventing a separate role value.
 
 ## UI verification
 
