@@ -24,7 +24,7 @@ from support_keys import SureSightTestKeys
 def _settings(keys: SureSightTestKeys) -> Settings:
     return Settings(
         database_url="postgresql://local/test",
-        app_alembic_head="027_package_watch_and_solar",
+        app_alembic_head="030_membership_audit_context",
         weather_user_agent="SureSight/test",
         agent_internal_url="http://agent",
         agent_internal_token=keys.secret("worker-agent-internal"),
