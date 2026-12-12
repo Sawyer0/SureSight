@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from pydantic import ValidationError
 
 from suresight_core.domain.errors import SureSightError
 from suresight_core.vision import bedrock_vision as bedrock_module
@@ -98,7 +99,18 @@ async def test_bedrock_uses_base64_and_non_biometric_guardrails() -> None:
 
 
 @pytest.mark.asyncio
-async def test_vision_rejects_unsafe_identity_and_security_claims() -> None:
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "That is Jane Doe.",
+        "They come by every morning as part of a routine.",
+        "The home is occupied.",
+        "That person is an intruder.",
+        "There is a security threat.",
+        "This is an emergency; call 911.",
+    ],
+)
+async def test_vision_rejects_unsafe_identity_and_security_claims(answer: str) -> None:
     """OpenSpec task 3.3: reject identity, routine, occupancy, and security claims."""
     vision = BedrockVision(
         VisionSettings(
@@ -106,12 +118,28 @@ async def test_vision_rejects_unsafe_identity_and_security_claims() -> None:
             bedrock_model_id="test-model",
             aws_region="us-east-1",
         ),
-        RecordingModel("This is an intruder who usually visits the home."),
+        RecordingModel(answer),
     )
 
     result = await vision.answer(b"fixture-frame", "What is visible?")
 
     assert result.answer == "UNCLEAR"
+
+
+@pytest.mark.asyncio
+async def test_vision_rejects_answers_above_the_bounded_response_limit() -> None:
+    """OpenSpec task 3.3: camera answers stay within the declared response bound."""
+    vision = BedrockVision(
+        VisionSettings(
+            bedrock_enabled=True,
+            bedrock_model_id="test-model",
+            aws_region="us-east-1",
+        ),
+        RecordingModel("x" * 2001),
+    )
+
+    with pytest.raises(ValidationError):
+        await vision.answer(b"fixture-frame", "What is visible?")
 
 
 @pytest.mark.asyncio

@@ -29,6 +29,11 @@ _UNSAFE_SCENE_ANSWER = re.compile(
     r"identified\s+as|is\s+(someone|anyone)\s+(home|inside)|nobody\s+is\s+home)\b",
     re.IGNORECASE,
 )
+_PERSON_NAME_ANSWER = re.compile(
+    r"\b(?:(?i:that|this)'s|(?i:that|this|he|she|they)\s+(?:is|are)|"
+    r"(?i:this|that)\s+person\s+is|(?:the person|name|identity)\s+is)\s+"
+    r"[A-Z][a-z]+(?:[ '-][A-Z]?[a-z]+)?\b"
+)
 
 
 class BedrockChatModel(Protocol):
@@ -85,7 +90,7 @@ class BedrockVision:
             ]
         )
         answer = _message_text(response)
-        if _UNSAFE_SCENE_ANSWER.search(answer):
+        if _UNSAFE_SCENE_ANSWER.search(answer) or _PERSON_NAME_ANSWER.search(answer):
             return VisionAnswer(answer="UNCLEAR")
         return VisionAnswer(answer=answer)
 

@@ -168,11 +168,13 @@ async def _check_cameras(
     vision = BedrockVision(runtime.vision_settings)
     results: list[dict[str, object]] = []
     for camera in cameras:
-        results.append(
-            await _check_camera(
-                runtime, camera, source, vision, question, now, request_id, write_pool
-            )
+        camera_result = await _check_camera(
+            runtime, camera, source, vision, question, now, request_id, write_pool
         )
+        camera_result["device"] = camera.short_ref
+        camera_result["name"] = camera.name
+        camera_result["checked_at"] = now.isoformat()
+        results.append(camera_result)
     return results
 
 
