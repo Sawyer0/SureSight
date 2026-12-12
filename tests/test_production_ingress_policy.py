@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
-from yaml.constructor import SafeConstructor
 
 
 class CloudFormationLoader(yaml.SafeLoader):
@@ -88,8 +87,42 @@ def test_rate_rule_matches_ordinary_paths_and_excludes_only_callbacks() -> None:
 
 def test_callback_paths_still_route_to_api_and_app_authentication_remains_present() -> None:
     template = _load_template()
-    patterns = template["Parameters"]["ApiPathPatterns"]["Default"].split(",")
-    assert EXCLUDED_CALLBACKS <= set(patterns)
+    patterns = [
+        path
+        for name, parameter in template["Parameters"].items()
+        if name.startswith("ApiPathPatterns")
+        for path in parameter["Default"].split(",")
+    ]
+    assert set(patterns) >= EXCLUDED_CALLBACKS
+    assert {
+        "/auth/*",
+        "/homes/*",
+        "/v1/*",
+        "/account",
+        "/chat",
+        "/confirm/*",
+        "/home/status",
+        "/link",
+        "/push/subscriptions",
+        "/ring/token-exchange",
+        "/sms/inbound",
+        "/webhooks/*",
+    } <= set(patterns)
+    listener_rules = [
+        resource
+        for resource in template["Resources"].values()
+        if resource["Type"] == "AWS::ElasticLoadBalancingV2::ListenerRule"
+    ]
+    assert len(listener_rules) == 4
+    assert all(
+        len(
+            template["Parameters"][
+                rule["Properties"]["Conditions"][0]["PathPatternConfig"]["Values"]["Ref"]
+            ]["Default"].split(",")
+        )
+        <= 5
+        for rule in listener_rules
+    )
 
     source_root = Path(__file__).parents[1] / "services" / "api" / "routes"
     assert "verify_ring_signature" in (source_root / "ring_webhooks.py").read_text()
@@ -105,5 +138,12 @@ def test_target_groups_are_health_checked_and_required_inputs_have_no_defaults()
         assert properties["HealthCheckEnabled"] is True
         assert properties["HealthCheckPath"]["Ref"]
         assert properties["Targets"]
-    for parameter in ("CertificateArn", "WebTargetIp", "WebTargetPort", "ApiTargetIp", "ApiTargetPort"):
+    required_parameters = (
+        "CertificateArn",
+        "WebTargetIp",
+        "WebTargetPort",
+        "ApiTargetIp",
+        "ApiTargetPort",
+    )
+    for parameter in required_parameters:
         assert "Default" not in template["Parameters"][parameter]

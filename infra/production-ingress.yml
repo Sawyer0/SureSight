@@ -42,8 +42,20 @@ Parameters:
     Description: API target health-check path.
   ApiPathPatterns:
     Type: CommaDelimitedList
-    Default: /api/*,/webhooks/ring,/alexa,/alexa/smart-home
+    Default: /api/*,/auth/*,/homes/*,/v1/*,/webhooks/*
     Description: ALB path patterns routed to the API target group.
+  ApiPathPatterns2:
+    Type: CommaDelimitedList
+    Default: /account,/alexa,/alexa/smart-home,/chat,/confirm/*
+    Description: Additional ALB path patterns routed to the API target group.
+  ApiPathPatterns3:
+    Type: CommaDelimitedList
+    Default: /healthz,/home/status,/link,/metrics,/push/subscriptions
+    Description: Additional ALB path patterns routed to the API target group.
+  ApiPathPatterns4:
+    Type: CommaDelimitedList
+    Default: /readyz,/ring/token-exchange,/sms/inbound,/webhooks/ring
+    Description: Additional ALB path patterns routed to the API target group.
   RateLimitRequests:
     Type: Number
     Default: 2000
@@ -138,6 +150,45 @@ Resources:
         - Field: path-pattern
           PathPatternConfig:
             Values: !Ref ApiPathPatterns
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  ApiPathListenerRule2:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 11
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns2
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  ApiPathListenerRule3:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 12
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns3
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  ApiPathListenerRule4:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 13
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns4
       Actions:
         - Type: forward
           TargetGroupArn: !Ref ApiTargetGroup
