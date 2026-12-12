@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:660c14803d34ab063fa915792f23395a76af74132216187498a219784aca0301",
+  "pageVersion": "sha256:3e05fb59fac88a434f4f585dfd21bbc4ec40c7c6d62f848754a7eba6cde84934",
   "claims": [
     {
       "id": "claim_9e6d424d7a304223a9cef23b9446e071",
       "statement": "The repository treats the active OpenSpec change and its scenarios as behavioral requirements, while implemented behavior is established from source and tests.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L23-L31",
+          "resource": "repo://AGENTS.md#L27-L35",
           "version": "repo-lines-v1:sha256:adf786c4e8fb45662769f70bf103fdf6d2af9ef6b53d5a56d89a92699f7b7be4:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTBiYjhmOTViNTg0YzE2ZGQ0NDgwYTc1YjVkZjJjMDQyMzY0ZDNiNzU1MmIxODhlOGViZTg5OTZjMzJhZmNiOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDJmODIwZmI2YzE5ODRlZDdhZThjMDNhMjZlYmY5MjhkNTM3OWFjNjNhOTRiZTc1NDc3YmUxN2ZlNjRlZDllOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDVlZDBmOTVkNzFlY2ZhYzQ0YWU3YWU4ZTFlYzY1MmE5MDhiMTNiNDJhZmI0YjlmYjAyMzU1ZGIwYWYwYzEzOSJ9"
         }
       ]
@@ -28,25 +28,25 @@
     },
     {
       "id": "claim_19bdc643baf04a498a5ec9541dc145a3",
-      "statement": "The change-approval implementation currently allows ordinary caller-only requests to be approved by the requesting member, conflicting with the repository rule against self-approval.",
+      "statement": "The repository and change-approval implementation allow a person at home to confirm their own consent and caller-controlled settings, while requiring an independent eligible approver for access-granting or third-party permission changes and media sharing.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L15-L16",
-          "version": "repo-lines-v1:sha256:4e49c852f7bbded7e750d5b734cd91107515721d17207975a05c7618e4dee633:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzRmYzQxN2U2M2Q4ZWMzMTc2NzRlNjkwMjZmMWE5OGU0YTg4YzMzYWE0NjAyMTYwMjU1NjI1MWYxN2Y4OWI5ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDhhNjk2MmQ0Y2YzNTZhMmFhZDRlYzQ3MDc1NDFiNzRhNWIxN2RjODRjNTRmOWI2MmM2NDVkOGRmYTYzNjAwNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODc5MDQyOWI0ODAyNzZkYWYxNzgwZGQ5MDNlOGE4ODFhZTUyODEyNzk3YWQyZTIwODgwOTk3OGIxNzQ1Y2JhNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDRiZGRhODc3ZTliMTc1YjJiMTg3NDcxZTdhZWNjNGM5NWY5MzA2ZGMzYmM3ZjE5MmY5MmE1N2JiMmI5OWQxNyJ9"
+          "resource": "repo://AGENTS.md#L12-L21",
+          "version": "repo-lines-v1:sha256:383c41bf8cd75228ddf991671768dd0fbe170b6fad43200a0b06bc46c51c5f08:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzMmU5NmJiYzY4ODU5MWZkM2U0MzdiZjg3MjI2YzY3NDU2YjBmODEzNGRiY2RlODM3ZGExNjU3NTA1ZTJiMDEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwMmE3MmRmNmY5NzY3ZGY2MGE1YmM5YmZkMjkyNDhjMjRjY2M2NmRlYTljM2FjMjQwYzUxYzMzOGIzNjIyYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE3NTk4YjMwYjRhY2ViYjI4M2NkZTBmZTk3NzEzYjk4MjVmMzc0NzZiOWNlZWRmNGMyM2FkMjM5Y2MyNjg3MTQifQ"
         },
         {
-          "resource": "repo://packages/suresight_core/changes/confirmation_policy.py#L68-L92",
-          "version": "repo-lines-v1:sha256:0c936c1bbe7e0272c2153772179fddd3877ebe48d77fab1d73970cf6c729dd81:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlYTZlNWFlYTg1NzI0Yjg1YzVmMGJhMDM3YzM2N2QxOWJmYmUwOGE1MjZhODhiYWJjN2IwM2Y1M2FmMmFiOTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwNDc4NmE3ZDAwZWUzOWExN2RlMGI2ZjI1MmM2ODJjYTIxNTE5ZDVjMjRlMWExZmE2MTEyNmFkOGZkOWVmOGYifQ"
+          "resource": "repo://packages/suresight_core/changes/confirmation_policy.py",
+          "version": "repo-file-v1:sha256:b79e59ac41db2851157771d34ac5ae58987095777eedca119872e9902a9fc689"
         },
         {
-          "resource": "repo://services/mcp/change_tool.py#L175-L278",
-          "version": "repo-lines-v1:sha256:826af4dc196d050b6452365f94f0f567281598d5cbb26886ccebcf176202a3b7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhNDYzNmUyOGQ1NzRiM2IzYzZjNGQ3MzM5Y2QwMDAzYmRiODU4NDA2ODkzNjZkYzBlZThiNzk3ZGU0YzdjMGQ2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJlYjA4ZTM4ZDVkMWM5NjlmMWJlY2ZmZTY0Nzg1OThkNWU2ZjcwNTY0ZTQ2MzM1ZTM0OTIyOTU4MDU1NjMwZDQ4IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI5YWUzODgxNDA0NGRmZDQ5NWY0ZGFiNTBiNmUwM2I2MGZkY2RjYzg5ZDY4M2I3ZjU0NzFjMDJhZmFkYmVkZTFjIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1YjcyZDBlNTkyNzg5MTk3ZGE5MzhiYjVkNzk3OWM5NDk4ZDc2MzljY2QwNGUyNzJmODY2OWYyMzMyNmM1ZGZmIn0"
+          "resource": "repo://services/mcp/change_tool.py",
+          "version": "repo-file-v1:sha256:5da7da272f80a91f952e0c9d893d94f0b9e077cd389a7e4250a00a9e2cc299a6"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T15:04:47.104Z"
+    "at": "2026-12-12T15:21:50.494Z"
   }
 }

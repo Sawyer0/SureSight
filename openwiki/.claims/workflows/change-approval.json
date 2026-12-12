@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:330ade6fde04981599f2855d2254367903f447aad57372c3b112064df9f2e3c9",
+  "pageVersion": "sha256:9be0f96a07bef8b62302fd542188971ee7c0f861ffdcd403caafba1c824886fd",
   "claims": [
     {
       "id": "claim_733b02dff90940caad0f17f52d0d514e",
-      "statement": "The repository safety rule forbids a person from approving their own requested change.",
+      "statement": "The repository safety rule permits a person at home to confirm their own consent and caller-controlled settings, while access-granting or third-party permission changes require a different accepted holder or manager and media sharing requires a different accepted person at home.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L12-L21",
-          "version": "repo-lines-v1:sha256:7c5b6e706b315e8fe09396a6cf648d0d0958bd48627c02bd8f91de9969b75da6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwMmE3MmRmNmY5NzY3ZGY2MGE1YmM5YmZkMjkyNDhjMjRjY2M2NmRlYTljM2FjMjQwYzUxYzMzOGIzNjIyYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk2MjQ1N2IwNWM2MjZjOTMxMDhkZTBlMTYyMDQ3YmNhMDE0NmRhMTkzZDdiMDA2NjM5NTU0NzdiZjljOGY1YTkifQ"
+          "resource": "repo://AGENTS.md#L12-L25",
+          "version": "repo-lines-v1:sha256:3ccbdd40be9d9449b51852698214ed1abec5c793cc9747a2cc4dbcb4354d2c85:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwMmE3MmRmNmY5NzY3ZGY2MGE1YmM5YmZkMjkyNDhjMjRjY2M2NmRlYTljM2FjMjQwYzUxYzMzOGIzNjIyYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk2MjQ1N2IwNWM2MjZjOTMxMDhkZTBlMTYyMDQ3YmNhMDE0NmRhMTkzZDdiMDA2NjM5NTU0NzdiZjljOGY1YTkifQ"
         }
       ]
     },
@@ -28,11 +28,11 @@
     },
     {
       "id": "claim_b6570231fd15483781aac4fb54e3179a",
-      "statement": "The implementation allows a verified requester to confirm ordinary caller-controlled changes, while requiring a different member for access-granting changes and media-sharing approval; the broader blanket self-approval sentence in AGENTS.md remains inconsistent with this behavior.",
+      "statement": "The repository approval policy and implementation use action-specific rules: caller-only confirmation for ordinary caller-controlled settings, an independent accepted holder or manager for access and third-party permission changes, and an independent accepted resident for media sharing.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md",
-          "version": "repo-file-v1:sha256:6394f8b85f3dfadf04e431ef3b0c054baea975a626630c12b6dde9a24f19f060"
+          "resource": "repo://AGENTS.md#L12-L21",
+          "version": "repo-lines-v1:sha256:383c41bf8cd75228ddf991671768dd0fbe170b6fad43200a0b06bc46c51c5f08:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzMmU5NmJiYzY4ODU5MWZkM2U0MzdiZjg3MjI2YzY3NDU2YjBmODEzNGRiY2RlODM3ZGExNjU3NTA1ZTJiMDEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwMmE3MmRmNmY5NzY3ZGY2MGE1YmM5YmZkMjkyNDhjMjRjY2M2NmRlYTljM2FjMjQwYzUxYzMzOGIzNjIyYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE3NTk4YjMwYjRhY2ViYjI4M2NkZTBmZTk3NzEzYjk4MjVmMzc0NzZiOWNlZWRmNGMyM2FkMjM5Y2MyNjg3MTQifQ"
         },
         {
           "resource": "repo://packages/suresight_core/changes/confirmation_policy.py",
@@ -85,6 +85,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T15:04:47.104Z"
+    "at": "2026-12-12T15:21:50.494Z"
   }
 }

@@ -5,7 +5,7 @@ description: Routes developers and maintainers to SureSight's architecture, safe
 tags: [navigation, quickstart, repository]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T15:21:50.494Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -17,7 +17,7 @@ sources:
     resource: repo://README.md
   - id: openwiki-source-55b55d389579e40a5e147029
     resource: repo://services/mcp/change_tool.py
-generated: { by: "codex", at: "2026-12-12T14:31:18.269Z" }
+generated: { by: "codex", at: "2026-12-12T15:21:50.494Z" }
 ---
 
 # Repository Quickstart
@@ -32,7 +32,7 @@ focused tests show what is implemented.
 
 - **Understand the processes and request flow:** [Runtime Architecture](architecture/runtime.md)
 - **Trace database roles, identity, or authorization:** [Persistence and Authorization](architecture/persistence.md)
-- **Understand a proposed setting or membership change:** [Change Requests and Approval](workflows/change-approval.md). Ordinary caller-controlled settings use the requester's verified consent; access grants and media-sharing changes require a different eligible approver. The broad self-approval sentence in `AGENTS.md` has not yet been aligned with those action-specific rules.
+- **Understand a proposed setting or membership change:** [Change Requests and Approval](workflows/change-approval.md). The requester can confirm their own consent and caller-controlled settings. Changes that grant access or alter another person's permissions need a different accepted holder or manager; media-sharing changes need a different accepted person at home.
 - **Follow a daily check-in or escalation:** [Check-ins and Escalation](workflows/check-ins.md)
 - **Trace a camera question, live view, or scheduled watch:** [Camera and Vision Workflows](workflows/camera-vision.md)
 - **Understand queue leases, retries, or worker health:** [Durable Jobs and Scheduling](workflows/durable-jobs.md)

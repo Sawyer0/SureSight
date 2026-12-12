@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:9c95455ea9de5391134bec187c1c62580b57d2d3540f8f447b09be0b39bcb870",
+  "pageVersion": "sha256:7a18bb79d800226936009222023c464d4ab942fcb1e6f3631a276393d02d45b9",
   "claims": [
     {
       "id": "claim_2f91d0e170cf49d38d2435bf1054feb0",
@@ -32,7 +32,7 @@
         },
         {
           "resource": "repo://tests/test_package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:47dcbd590f74976e71cc5ace2ec4c9693f60254501c5b6234579d4eb2c6b3280"
+          "version": "repo-file-v1:sha256:88b51da9427c6758b9523a431dc023811ce0d48ac5d746b436d5a99355b28b6a"
         }
       ]
     },
@@ -67,6 +67,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T15:04:47.104Z"
+    "at": "2026-12-12T15:21:50.494Z"
   }
 }

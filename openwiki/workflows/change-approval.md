@@ -5,7 +5,7 @@ description: Traces change validation, pending confirmation records, verified ap
 tags: [changes, confirmation, approval, safety]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T15:21:50.494Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -21,7 +21,7 @@ sources:
     resource: repo://tests/test_camera_settings_confirmation_policy.py
   - id: openwiki-source-be8a5e1a76d569630d74c09b
     resource: repo://tests/test_change_application.py
-generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
+generated: { by: "codex", at: "2026-12-12T15:21:50.494Z" }
 ---
 
 # Change Requests and Approval
@@ -47,11 +47,11 @@ application path; it revalidates the approved batch and actor state, records
 the change log, and uses confirmation-scoped idempotency. Access-granting
 changes (including invitations, manager or resident assignment, look-in
 access, camera virtual-sensor settings, and camera event-check settings)
-require a different accepted holder or manager. Media-sharing changes require approval by a different
-accepted person-at-home member. If the requester holds the role or resident
-flag too, the independent approver still must be a different member and
-user. The audit context records both the actor's access level and
-person-at-home flag.
+require a different accepted holder or manager. Media-sharing changes require
+approval by a different accepted person-at-home member. If the requester holds
+the role or resident flag too, the independent approver still must be a
+different member and user. The audit context records both the actor's access
+level and person-at-home flag.
 
 For caller-only app confirmations, the API resumes the LangGraph conversation
 after recording the response. The agent resumes with fresh signed claims and
@@ -61,16 +61,12 @@ changes.
 
 ## Approval checks in practice
 
-Ordinary caller-controlled settings use the requester's verified response as
-their consent. Self-approval is blocked where the action grants access or
-changes another person's permissions: those requests require a different
-accepted holder or manager. Media sharing requires a different accepted
-person-at-home member. A person may hold an access level and the person-at-home
-flag together; audit rows record both contexts. The implementation follows
-these action-specific approval checks, while `AGENTS.md` still contains a
-broader sentence prohibiting all requester self-approval. That repository
-policy wording remains inconsistent with caller-only resident consent and needs
-to be aligned separately.
+People at home can confirm their own consent and caller-controlled settings.
+Actions that grant access or change another person's permissions require a
+different accepted holder or manager; media sharing requires a different
+accepted person at home. Camera event-check settings use the independent
+holder-or-manager rule. A person may hold an access level and the
+person-at-home flag together; audit rows record both contexts.
 
 Focused tests include `tests/test_change_application.py` and
 `tests/test_api_confirmations.py`. They cover atomic/idempotent application,
