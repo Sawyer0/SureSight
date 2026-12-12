@@ -13,13 +13,19 @@ security group on their configured ports. Set `WebHealthCheckPath` and
 `ApiHealthCheckPath` to endpoints that return a successful HTTP status without
 interactive authentication. The defaults are `/healthz` and `/readyz`.
 
-`ApiPathPatterns` defaults to `/api/*`, `/webhooks/ring`, `/alexa`, and
-`/alexa/smart-home`. Add any other API endpoint patterns used by this
-deployment. Those callback paths route to the API target group and are the
-only paths excluded from the WAF rate rule, and only for POST requests.
-`RateLimitRequests` sets the per-source-IP request threshold in each WAF
-five-minute evaluation window. `AllowedIngressCidr` defaults to all IPv4
-clients; provide a narrower CIDR when the deployment has a known client range.
+The `ApiPathPatterns` parameters default to the direct API route families in
+this repository. Their path values are split across six parameters because an
+ALB path-pattern condition supports at most three comparison values. Add any
+deployment-specific API patterns to those parameters while keeping each
+parameter at three values or fewer. Ring, Alexa, and Alexa Smart Home callback
+paths route to the API target group and are the only paths excluded from the
+WAF rate rule, and only for POST requests.
+
+Set `RateLimitRequests` explicitly for each deployment; the template has no
+threshold default. It accepts values from 100 through 2,000,000,000 requests
+per source IP in each WAF five-minute evaluation window. `AllowedIngressCidr`
+defaults to all IPv4 clients; provide a narrower CIDR when the deployment has
+a known client range.
 
 ## Staged rollout
 

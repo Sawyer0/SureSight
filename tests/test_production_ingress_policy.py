@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import yaml
@@ -93,7 +94,10 @@ def test_callback_paths_still_route_to_api_and_app_authentication_remains_presen
         if name.startswith("ApiPathPatterns")
         for path in parameter["Default"].split(",")
     ]
-    assert set(patterns) >= EXCLUDED_CALLBACKS
+    assert all(
+        any(fnmatchcase(path, pattern) for pattern in patterns)
+        for path in EXCLUDED_CALLBACKS
+    )
     assert {
         "/auth/*",
         "/homes/*",
@@ -113,16 +117,13 @@ def test_callback_paths_still_route_to_api_and_app_authentication_remains_presen
         for resource in template["Resources"].values()
         if resource["Type"] == "AWS::ElasticLoadBalancingV2::ListenerRule"
     ]
-    assert len(listener_rules) == 4
-    assert all(
-        len(
-            template["Parameters"][
-                rule["Properties"]["Conditions"][0]["PathPatternConfig"]["Values"]["Ref"]
-            ]["Default"].split(",")
-        )
-        <= 5
-        for rule in listener_rules
-    )
+    assert len(listener_rules) == 6
+    for rule in listener_rules:
+        path_patterns = template["Parameters"][
+            rule["Properties"]["Conditions"][0]["PathPatternConfig"]["Values"]["Ref"]
+        ]["Default"].split(",")
+        assert len(path_patterns) <= 3
+        assert sum(pattern.count("*") + pattern.count("?") for pattern in path_patterns) <= 5
 
     source_root = Path(__file__).parents[1] / "services" / "api" / "routes"
     assert "verify_ring_signature" in (source_root / "ring_webhooks.py").read_text()
@@ -144,6 +145,7 @@ def test_target_groups_are_health_checked_and_required_inputs_have_no_defaults()
         "WebTargetPort",
         "ApiTargetIp",
         "ApiTargetPort",
+        "RateLimitRequests",
     )
     for parameter in required_parameters:
         assert "Default" not in template["Parameters"][parameter]

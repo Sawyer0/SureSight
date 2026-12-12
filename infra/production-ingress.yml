@@ -42,23 +42,30 @@ Parameters:
     Description: API target health-check path.
   ApiPathPatterns:
     Type: CommaDelimitedList
-    Default: /api/*,/auth/*,/homes/*,/v1/*,/webhooks/*
+    Default: /api/*,/auth/*,/homes/*
     Description: ALB path patterns routed to the API target group.
   ApiPathPatterns2:
     Type: CommaDelimitedList
-    Default: /account,/alexa,/alexa/smart-home,/chat,/confirm/*
+    Default: /v1/*,/webhooks/*,/account
     Description: Additional ALB path patterns routed to the API target group.
   ApiPathPatterns3:
     Type: CommaDelimitedList
-    Default: /healthz,/home/status,/link,/metrics,/push/subscriptions
+    Default: /alexa,/alexa/smart-home,/chat
     Description: Additional ALB path patterns routed to the API target group.
   ApiPathPatterns4:
     Type: CommaDelimitedList
-    Default: /readyz,/ring/token-exchange,/sms/inbound,/webhooks/ring
+    Default: /confirm/*,/healthz,/home/status
+    Description: Additional ALB path patterns routed to the API target group.
+  ApiPathPatterns5:
+    Type: CommaDelimitedList
+    Default: /link,/metrics,/push/subscriptions
+    Description: Additional ALB path patterns routed to the API target group.
+  ApiPathPatterns6:
+    Type: CommaDelimitedList
+    Default: /readyz,/ring/token-exchange,/sms/inbound
     Description: Additional ALB path patterns routed to the API target group.
   RateLimitRequests:
     Type: Number
-    Default: 2000
     MinValue: 100
     MaxValue: 2000000000
     Description: Requests per five-minute window per source IP for the WAF rate rule.
@@ -189,6 +196,32 @@ Resources:
         - Field: path-pattern
           PathPatternConfig:
             Values: !Ref ApiPathPatterns4
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  ApiPathListenerRule5:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 14
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns5
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  ApiPathListenerRule6:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 15
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns6
       Actions:
         - Type: forward
           TargetGroupArn: !Ref ApiTargetGroup
