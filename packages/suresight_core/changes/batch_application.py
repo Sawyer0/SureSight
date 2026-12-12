@@ -123,6 +123,12 @@ def _require_paid_entitlement_for_enabled_features(
         ):
             needs_entitlement = True
             break
+        if kind == "set_camera_event_checks" and (
+            params.get("human_event_check_enabled") is True
+            or params.get("vehicle_event_check_enabled") is True
+        ):
+            needs_entitlement = True
+            break
         if (
             kind in {"set_camera_checks", "set_nightly_sweep", "set_storm_check"}
             and params.get("enabled") is True
@@ -156,6 +162,7 @@ def _require_distinct_camera_settings_approval(
         "set_person_at_home",
         "set_look_in_access",
         "set_camera_virtual_sensors",
+        "set_camera_event_checks",
     }
     needs_independent_approval = any(
         change.get("type") in access_change_types | {"set_media_sharing"}
@@ -210,6 +217,10 @@ def _undo_reenables_paid_automation(
     enabled_fields = {
         "set_camera_checks": ("checks_enabled",),
         "set_camera_virtual_sensors": ("package_watch_enabled", "is_solar"),
+        "set_camera_event_checks": (
+            "human_event_check_enabled",
+            "vehicle_event_check_enabled",
+        ),
         "set_nightly_sweep": ("nightly_sweep_enabled",),
         "set_storm_check": ("storm_check_enabled",),
     }.get(row[0])

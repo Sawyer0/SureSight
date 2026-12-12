@@ -11,7 +11,7 @@ describe("VirtualSensorConsent", () => {
   it("explains Alexa sharing and lets the resident grant and withdraw consent", async () => {
     apiMocks.me.mockResolvedValue({
       user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "resident@example.test",
-      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "person_at_home" }],
+      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "circle_member", is_person_at_home: true }],
       phone_e164: null, phone_verified_at: null,
     });
     apiMocks.virtualSensorConsent.mockResolvedValue({ accepted: false });
@@ -32,7 +32,7 @@ describe("VirtualSensorConsent", () => {
   it("does not expose a consent control to a user without a resident membership", async () => {
     apiMocks.me.mockResolvedValue({
       user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "holder@example.test",
-      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder" }],
+      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder", is_person_at_home: false }],
       phone_e164: null, phone_verified_at: null,
     });
     render(<VirtualSensorConsent homeId="4c0e73c9-d714-4cca-8179-d4df8c039338" />);

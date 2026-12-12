@@ -18,9 +18,11 @@ class WorkerMetrics:
         self.prompt_latencies: list[float] = []
         self.ring_webhook_ages: list[float] = []
         self.ring_token_refresh_failures = 0
+        self.unknown_ring_subtypes = 0
         self._otel_ring_token_refresh_failures = create_counter(
             "suresight_ring_token_refresh_failures_total"
         )
+        self._otel_unknown_ring_subtypes = create_counter("suresight_ring_unknown_subtypes_total")
         self._otel_prompt_latency = create_histogram(
             "suresight_worker_prompt_latency_seconds", unit="s"
         )
@@ -39,6 +41,11 @@ class WorkerMetrics:
     def observe_ring_token_refresh_failure(self) -> None:
         self.ring_token_refresh_failures += 1
         self._otel_ring_token_refresh_failures.add(1, {"service_name": "worker"})
+
+    def observe_unknown_ring_subtype(self) -> None:
+        """Count unknown labels without adding provider strings as metric labels."""
+        self.unknown_ring_subtypes += 1
+        self._otel_unknown_ring_subtypes.add(1, {"service_name": "worker"})
 
     def observe_prompt(self, latency_seconds: float) -> None:
         if latency_seconds < 0:
@@ -73,5 +80,6 @@ class WorkerMetrics:
             "check_in_prompt_latency_seconds": tuple(self.prompt_latencies[-1000:]),
             "ring_webhook_age_seconds": tuple(self.ring_webhook_ages[-1000:]),
             "ring_token_refresh_failures_total": self.ring_token_refresh_failures,
+            "ring_unknown_subtypes_total": self.unknown_ring_subtypes,
             **self.delivery.snapshot(),
         }

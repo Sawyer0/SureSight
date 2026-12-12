@@ -19,7 +19,17 @@ from database_settings import DatabaseSettings
 _BASE_REVISION = "025_slo_evaluations"
 _TARGET_REVISION = "026_alexa_smart_home_sensors"
 _PACKAGE_REVISION = "027_package_watch_and_solar"
-_HEAD_REVISION = "030_membership_audit_context"
+_POST_PACKAGE_REVISIONS = {
+    "028_membership_preflight",
+    "029_household_role_model",
+    "030_membership_audit_context",
+    "031_ring_home_activity_event",
+    "032_alexa_sensor_transitions",
+    "033_package_crop_references",
+    "034_camera_observation_health",
+    "035_camera_event_checks",
+}
+_HEAD_REVISION = "035_camera_event_checks"
 
 
 def _alembic_config() -> Config:
@@ -50,11 +60,13 @@ def test_smart_home_migration_upgrade_downgrade_and_token_role_isolation(
     monkeypatch.setenv("DATABASE_URL_DIRECT", migration_url.render_as_string(hide_password=False))
     config = _alembic_config()
     revision = _current_revision(database_url)
-    if revision not in {_BASE_REVISION, _TARGET_REVISION, _PACKAGE_REVISION, _HEAD_REVISION}:
-        raise AssertionError(
-            f"Expected {_BASE_REVISION}, {_TARGET_REVISION}, {_PACKAGE_REVISION}, "
-            f"or {_HEAD_REVISION}, got {revision}"
-        )
+    if revision not in {
+        _BASE_REVISION,
+        _TARGET_REVISION,
+        _PACKAGE_REVISION,
+        *_POST_PACKAGE_REVISIONS,
+    }:
+        raise AssertionError(f"Expected one of the supported revisions, got {revision}")
     if revision != _BASE_REVISION:
         command.downgrade(config, _BASE_REVISION)
         assert _current_revision(database_url) == _BASE_REVISION

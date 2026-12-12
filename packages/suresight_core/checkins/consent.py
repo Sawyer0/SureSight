@@ -186,3 +186,20 @@ def virtual_sensor_consent_active(
     if row is None or type(row[0]) is not bool:
         raise RuntimeError("Postgres returned an invalid virtual-sensor consent state")
     return row[0]
+
+
+def look_in_consent_active(connection: Connection[tuple[object, ...]], home_id: UUID) -> bool:
+    """Return whether an accepted resident enabled look-in and it is not paused."""
+    row = connection.execute(
+        """SELECT NOT home.look_in_paused AND EXISTS (
+               SELECT 1 FROM app.home_consents AS consent
+               JOIN app.members AS resident ON resident.id = consent.member_id
+               WHERE consent.home_id = home.id AND consent.purpose = 'look_in'
+                 AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
+                 AND resident.invite_status = 'accepted'
+           ) FROM app.homes AS home WHERE home.id = %s""",
+        (home_id,),
+    ).fetchone()
+    if row is None or type(row[0]) is not bool:
+        raise RuntimeError("Postgres returned an invalid look-in consent state")
+    return row[0]

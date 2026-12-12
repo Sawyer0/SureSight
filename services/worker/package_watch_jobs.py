@@ -9,7 +9,6 @@ from uuid import UUID
 
 from psycopg import Connection
 from services.worker.camera_contracts import CameraLookRequest
-from services.worker.camera_job_queue import enqueue_once
 from services.worker.settings import Settings
 from services.worker.watch_state import (
     WatchLimitReached,
@@ -23,45 +22,15 @@ from suresight_core.alexa.smart_home_store import update_virtual_sensor
 from suresight_core.checkins.consent import virtual_sensor_consent_active
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.vision.encryption_modes import metadata_only_media_status
-from suresight_core.vision.package_detection import PackageClassification, PackageDetector
+from suresight_core.vision.package_detection import (
+    PackageClassification,
+    PackageDetector,
+    package_change_qualifies,
+)
 
 _MOTION_COOLDOWN = timedelta(seconds=60)
 _UNCONFIRMED_LIMIT = timedelta(hours=24)
 _QUALITY_FAILURES = frozenset({"CAMERA_CANT_SEE", "CAMERA_MOVED"})
-
-
-def reconcile_package_watch_jobs(connection: Connection[tuple[object, ...]], now: datetime) -> int:
-    """Schedule consented, configured wired camera crops every 15 minutes."""
-    _require_utc(now)
-    rows = connection.execute(
-        """SELECT device.id, device.home_id
-           FROM app.devices AS device
-           WHERE device.package_watch_enabled IS TRUE
-             AND device.package_crop_bbox IS NOT NULL
-             AND device.power_source = 'wired'
-             AND device.is_online IS TRUE
-           ORDER BY device.home_id, device.id"""
-    ).fetchall()
-    bucket = int(now.timestamp()) // 900
-    inserted = 0
-    consent_by_home: dict[UUID, bool] = {}
-    for device_id, home_id in rows:
-        if not isinstance(device_id, UUID) or not isinstance(home_id, UUID):
-            raise RuntimeError("Postgres returned an invalid scheduled package camera")
-        if home_id not in consent_by_home:
-            consent_by_home[home_id] = virtual_sensor_consent_active(connection, home_id)
-        has_consent = consent_by_home[home_id]
-        if not has_consent:
-            continue
-        inserted += enqueue_once(
-            connection,
-            kind="package_watch",
-            home_id=home_id,
-            payload={"device_id": str(device_id), "trigger": "scheduled"},
-            run_at=now,
-            idempotency_key=f"package-schedule:{device_id}:{bucket}",
-        )
-    return inserted
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +40,7 @@ class PackageCropResult:
     outcome: str
     crop_digest: str | None
     frame: bytes | None
+    crop_signature: bytes | None = None
 
 
 class PackageSnapshotExecutor(Protocol):
@@ -101,6 +71,8 @@ class _PackageCamera:
     watch_enabled_at: datetime | None
     last_look_at: datetime | None
     timezone: str
+    baseline_crop_signature: bytes | None = None
+    present_signature: bytes | None = None
 
 
 def dispatch_package_watch(
@@ -117,9 +89,15 @@ def dispatch_package_watch(
         raise ValueError("Package watch job has no home")
     device_id = _payload_device_id(job)
     trigger = _trigger(job)
+    if is_package_delivery_event(job):
+        return dispatch_package_delivery(connection, job, now)
     if not virtual_sensor_consent_active(connection, job.home_id):
         return {"status": "skipped_consent_revoked"}
-    camera, skipped = _prepare_package_camera(connection, device_id, job.home_id, trigger, now)
+    if trigger == "ring_event":
+        event_skip = _ring_package_event_skip_status(job)
+        if event_skip is not None:
+            return {"status": event_skip}
+    camera, skipped = _prepare_package_camera(connection, device_id, job.home_id, now)
     if skipped is not None:
         return {"status": skipped}
     if camera is None:
@@ -134,11 +112,11 @@ def dispatch_package_watch(
         baseline_signature=camera.baseline_signature,
         previous_crop_digest=camera.crop_digest,
         request_id=job.request_id,
+        event_timestamp=_event_timestamp(job),
     )
     crop = executor.capture_package_crop(request)
-    classification, status = _classify_package_crop(
-        connection, camera, crop, trigger, now, detector
-    )
+    _observe_package_quality(connection, camera, crop, job, now)
+    classification, status = _classify_package_crop(connection, camera, crop, now, detector)
     if classification is None:
         return {"status": status}
     package_present, clear_count = _persist_classification(
@@ -155,17 +133,53 @@ def dispatch_package_watch(
     }
 
 
+def dispatch_package_delivery(
+    connection: Connection[tuple[object, ...]], job: WorkerJob, now: datetime
+) -> dict[str, object]:
+    """Open Package Waiting from a delivery event without camera or model access."""
+    _require_utc(now)
+    if job.home_id is None:
+        raise ValueError("Package delivery job has no home")
+    if not is_package_delivery_event(job):
+        raise ValueError("Package delivery dispatcher requires a Ring package_delivery subtype")
+    if not virtual_sensor_consent_active(connection, job.home_id):
+        return {"status": "skipped_consent_revoked"}
+    return _open_package_waiting(connection, _payload_device_id(job), job.home_id, job, now)
+
+
+def is_package_delivery_event(job: WorkerJob) -> bool:
+    """Identify an exact Ring package-delivery motion subtype."""
+    return (
+        job.payload.get("trigger") == "ring_event"
+        and job.payload.get("event_type") == "motion_detected"
+        and _event_subtype(job) == "package_delivery"
+    )
+
+
+def package_subtype_eligible(event_subtype: str | None) -> bool:
+    """Return whether Ring's exact subtype may start Package Waiting work."""
+    return event_subtype not in {"other_motion", "vehicle"}
+
+
+def _ring_package_event_skip_status(job: WorkerJob) -> str | None:
+    """Validate event type and apply the package-only subtype skip list."""
+    if not package_subtype_eligible(_event_subtype(job)):
+        return "skipped_package_subtype"
+    if job.payload.get("event_type") != "motion_detected":
+        return "skipped_unsupported_event_type"
+    return None
+
+
 def _prepare_package_camera(
     connection: Connection[tuple[object, ...]],
     device_id: UUID,
     home_id: UUID,
-    trigger: str,
     now: datetime,
 ) -> tuple[_PackageCamera | None, str | None]:
     """Check eligibility and reserve motion/battery limits before capturing."""
     with connection.transaction():
         camera = _load_package_camera(connection, device_id, home_id)
-        skipped = _eligibility_status(camera, trigger)
+        skipped = _eligibility_status(camera)
         if skipped is not None:
             if camera.enabled:
                 _mark_unconfirmed_if_due(connection, camera, now)
@@ -173,8 +187,7 @@ def _prepare_package_camera(
                 _clear_stale_quality_failure(connection, camera, now)
             return None, skipped
         if (
-            trigger == "motion"
-            and camera.last_motion_look_at is not None
+            camera.last_motion_look_at is not None
             and now < camera.last_motion_look_at + _MOTION_COOLDOWN
         ):
             return None, "skipped_motion_cooldown"
@@ -184,12 +197,11 @@ def _prepare_package_camera(
             except WatchLimitReached:
                 _mark_unconfirmed_if_due(connection, camera, now)
                 return None, "skipped_battery_cap"
-        if trigger == "motion":
-            connection.execute(
-                """UPDATE app.devices SET package_last_motion_look_at = %s, updated_at = %s
-                   WHERE id = %s AND home_id = %s""",
-                (now, now, camera.id, camera.home_id),
-            )
+        connection.execute(
+            """UPDATE app.devices SET package_last_motion_look_at = %s, updated_at = %s
+               WHERE id = %s AND home_id = %s""",
+            (now, now, camera.id, camera.home_id),
+        )
         return camera, None
 
 
@@ -197,29 +209,45 @@ def _classify_package_crop(
     connection: Connection[tuple[object, ...]],
     camera: _PackageCamera,
     crop: PackageCropResult,
-    trigger: str,
     now: datetime,
     detector: PackageDetector,
 ) -> tuple[PackageClassification | None, str]:
-    """Apply OpenCV gates before Rekognition and Nova Lite classification."""
+    """Apply quality and localized package-change gates before Nova Lite."""
     if crop.outcome in _QUALITY_FAILURES:
         _record_look_result(connection, camera, now, crop, crop.outcome)
         return None, crop.outcome.lower()
-    unchanged = crop.outcome == "clear_no_change" or (
-        crop.crop_digest is not None and crop.crop_digest == camera.crop_digest
+    reference = (
+        camera.present_signature
+        if camera.package_present and camera.present_signature is not None
+        else camera.baseline_crop_signature
     )
-    if unchanged:
+    if crop.outcome == "clear_no_change" or (
+        crop.crop_signature is not None
+        and reference is not None
+        and not package_change_qualifies(crop.crop_signature, reference)
+    ):
         _record_look_result(connection, camera, now, crop, "UNCHANGED")
         return None, "skipped_unchanged_crop"
-    if crop.outcome != "clear" or crop.frame is None or crop.crop_digest is None:
+    if (
+        crop.outcome != "clear"
+        or crop.frame is None
+        or crop.crop_digest is None
+        or crop.crop_signature is None
+    ):
         _record_look_result(connection, camera, now, crop, "UNCLEAR")
         _mark_unconfirmed_if_due(connection, camera, now)
         return None, "held_unclear"
-    try:
-        classification = detector.classify(
-            crop.frame,
-            package_delivery=trigger == "package_delivery",
+    if reference is None:
+        connection.execute(
+            """UPDATE app.devices SET package_baseline_signature = %s,
+                      package_last_crop_digest = %s, package_last_look_at = %s,
+                      package_last_look_outcome = 'BASELINE', updated_at = %s
+               WHERE id = %s AND home_id = %s""",
+            (crop.crop_signature, crop.crop_digest, now, now, camera.id, camera.home_id),
         )
+        return None, "seeded_package_baseline"
+    try:
+        classification = detector.classify(crop.frame)
     except Exception:
         _record_look_result(connection, camera, now, crop, "ERROR")
         _mark_unconfirmed_if_due(connection, camera, now)
@@ -242,7 +270,8 @@ def _load_package_camera(
                   device.package_last_crop_digest, device.package_present,
                   device.package_consecutive_clear, device.package_last_confirmed_at,
                   device.package_last_motion_look_at, device.package_last_look_outcome,
-                  device.package_watch_enabled_at, device.package_last_look_at, home.timezone
+                  device.package_watch_enabled_at, device.package_last_look_at, home.timezone,
+                  device.package_baseline_signature, device.package_present_signature
            FROM app.devices AS device JOIN app.homes AS home ON home.id = device.home_id
            WHERE device.id = %s AND device.home_id = %s FOR UPDATE OF device""",
         (device_id, home_id),
@@ -289,10 +318,12 @@ def _load_package_camera(
         watch_enabled_at=watch_enabled_at,
         last_look_at=last_look_at,
         timezone=row[17],
+        baseline_crop_signature=_optional_signature(row[18], "package_baseline_signature"),
+        present_signature=_optional_signature(row[19], "package_present_signature"),
     )
 
 
-def _eligibility_status(camera: _PackageCamera, trigger: str) -> str | None:
+def _eligibility_status(camera: _PackageCamera) -> str | None:
     """Return a bounded skip reason for an ineligible package snapshot."""
     if not camera.enabled:
         return "skipped_package_watch_disabled"
@@ -304,8 +335,6 @@ def _eligibility_status(camera: _PackageCamera, trigger: str) -> str | None:
         return "skipped_last_look_quality_failure"
     if metadata_only_media_status(camera.encryption_mode) is not None:
         return "skipped_metadata_only"
-    if trigger == "scheduled" and camera.power_source == "battery":
-        return "skipped_battery_schedule"
     return None
 
 
@@ -322,14 +351,18 @@ def _persist_classification(
     if classification is PackageClassification.PACKAGE_PRESENT:
         current_present = True
         clear_count = 0
+        present_signature = crop.crop_signature
     else:
         clear_count += 1
         if clear_count >= 2:
             current_present = False
+        present_signature = None if not current_present else camera.present_signature
     connection.execute(
         """UPDATE app.devices SET package_present = %s, package_consecutive_clear = %s,
                   package_last_confirmed_at = %s, package_last_crop_digest = %s,
-                  package_last_look_at = %s, package_last_look_outcome = %s, updated_at = %s
+                  package_last_look_at = %s, package_last_look_outcome = %s,
+                  package_baseline_signature = %s, package_present_signature = %s,
+                  updated_at = %s
            WHERE id = %s AND home_id = %s""",
         (
             current_present,
@@ -338,6 +371,8 @@ def _persist_classification(
             crop.crop_digest,
             now,
             classification.value,
+            crop.crop_signature,
+            present_signature,
             now,
             camera.id,
             camera.home_id,
@@ -360,9 +395,22 @@ def _record_look_result(
                   package_last_confirmed_at = CASE WHEN %s = 'UNCHANGED'
                                                    THEN %s
                                                    ELSE package_last_confirmed_at END,
+                  package_consecutive_clear = CASE WHEN %s = 'UNCLEAR'
+                                                   THEN 0
+                                                   ELSE package_consecutive_clear END,
                   updated_at = %s
            WHERE id = %s AND home_id = %s""",
-        (crop.crop_digest, now, outcome, outcome, now, now, camera.id, camera.home_id),
+        (
+            crop.crop_digest,
+            now,
+            outcome,
+            outcome,
+            now,
+            outcome,
+            now,
+            camera.id,
+            camera.home_id,
+        ),
     )
 
 
@@ -418,6 +466,31 @@ def _update_home_sensor(
     )
 
 
+def _open_package_waiting(
+    connection: Connection[tuple[object, ...]],
+    device_id: UUID,
+    home_id: UUID,
+    job: WorkerJob,
+    now: datetime,
+) -> dict[str, object]:
+    """Open per-camera Package Waiting directly from Ring's delivery subtype."""
+    with connection.transaction():
+        camera = _load_package_camera(connection, device_id, home_id)
+        if not camera.enabled:
+            return {"status": "skipped_package_watch_disabled"}
+        connection.execute(
+            """UPDATE app.devices SET package_present = TRUE,
+                      package_consecutive_clear = 0, package_last_confirmed_at = %s,
+                      package_last_look_at = %s, package_last_look_outcome = 'PACKAGE_PRESENT',
+                      updated_at = %s
+               WHERE id = %s AND home_id = %s""",
+            (now, now, now, camera.id, camera.home_id),
+        )
+        if virtual_sensor_consent_active(connection, home_id):
+            _update_home_sensor(connection, home_id, now, job.request_id)
+    return {"status": "package_waiting_opened", "camera_package_present": True}
+
+
 def _payload_device_id(job: WorkerJob) -> UUID:
     raw_value = job.payload.get("device_id")
     if not isinstance(raw_value, str):
@@ -430,9 +503,31 @@ def _payload_device_id(job: WorkerJob) -> UUID:
 
 def _trigger(job: WorkerJob) -> str:
     raw_trigger = job.payload.get("trigger")
-    if raw_trigger not in {"scheduled", "motion", "package_delivery"}:
+    if raw_trigger != "ring_event":
         raise ValueError("Package watch job has an invalid trigger")
     return cast(str, raw_trigger)
+
+
+def _event_subtype(job: WorkerJob) -> str | None:
+    raw_subtype = job.payload.get("event_subtype")
+    if raw_subtype is not None and not isinstance(raw_subtype, str):
+        raise ValueError("Ring event subtype must be a string when present")
+    return raw_subtype
+
+
+def _event_timestamp(job: WorkerJob) -> datetime | None:
+    raw_timestamp = job.payload.get("provider_timestamp")
+    if raw_timestamp is None:
+        return None
+    if not isinstance(raw_timestamp, str):
+        raise ValueError("Ring provider timestamp must be a string when present")
+    try:
+        parsed = datetime.fromisoformat(raw_timestamp.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError("Ring provider timestamp must be a valid ISO timestamp") from None
+    if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+        raise ValueError("Ring provider timestamp must be timezone-aware UTC")
+    return parsed
 
 
 def _optional_datetime(value: object, field: str) -> datetime | None:
@@ -449,6 +544,45 @@ def _optional_string(value: object, field: str) -> str | None:
     if not isinstance(value, str):
         raise RuntimeError(f"Postgres returned invalid {field}")
     return value
+
+
+def _optional_signature(value: object, field: str) -> bytes | None:
+    if value is None:
+        return None
+    if not isinstance(value, bytes) or len(value) != 4096:
+        raise RuntimeError(f"Postgres returned invalid {field}")
+    return value
+
+
+def _observe_package_quality(
+    connection: Connection[tuple[object, ...]],
+    camera: _PackageCamera,
+    crop: PackageCropResult,
+    job: WorkerJob,
+    now: datetime,
+) -> None:
+    """Feed deterministic capture quality into the shared per-camera evaluator."""
+    from services.worker.camera_dark import apply_quality_observation
+
+    if crop.outcome not in {"clear", "clear_no_change", *_QUALITY_FAILURES}:
+        return
+    if crop.crop_digest is not None:
+        observation_key = f"frame:{crop.crop_digest}"
+    else:
+        event_id = job.payload.get("event_id")
+        if isinstance(event_id, str) and event_id:
+            observation_key = f"package_event:{event_id}"
+        else:
+            observation_key = f"package_request:{job.request_id}"
+    apply_quality_observation(
+        connection,
+        camera.home_id,
+        camera.id,
+        observation_key,
+        crop.outcome,
+        now,
+        job.request_id,
+    )
 
 
 def _require_utc(now: datetime) -> None:

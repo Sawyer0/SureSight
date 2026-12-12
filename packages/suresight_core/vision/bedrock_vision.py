@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 from collections.abc import Mapping
 from typing import Protocol, cast
 
@@ -16,8 +17,22 @@ from suresight_core.vision.settings import VisionSettings
 NON_BIOMETRIC_SYSTEM_PROMPT = (
     "Describe only visible, non-identifying scene details relevant to the user's "
     "question. Never identify or describe a person's identity, infer who someone is, "
-    "label anyone as an intruder, infer routines, or make security or emergency claims. "
+    "label anyone as an intruder, infer occupancy or routines, link people or vehicles "
+    "across cameras, or make security or emergency claims. Ring event subtypes are "
+    "routing hints, not visual evidence. For a configured person or vehicle visibility "
+    "check, answer with exactly one of PRESENT, NOT_PRESENT, or UNCLEAR. "
     "If the image is unclear, say that it is unclear."
+)
+_UNSAFE_SCENE_ANSWER = re.compile(
+    r"\b(intruder|trespasser|security\s+threat|emergency|call\s+911|routine|usually|"
+    r"regularly|occupancy|occupied|unoccupied|same\s+(person|vehicle)|identity|"
+    r"identified\s+as|is\s+(someone|anyone)\s+(home|inside)|nobody\s+is\s+home)\b",
+    re.IGNORECASE,
+)
+_PERSON_NAME_ANSWER = re.compile(
+    r"\b(?:(?i:that|this)'s|(?i:that|this|he|she|they)\s+(?:is|are)|"
+    r"(?i:this|that)\s+person\s+is|(?:the person|name|identity)\s+is)\s+"
+    r"[A-Z][a-z]+(?:[ '-][A-Z]?[a-z]+)?\b"
 )
 
 
@@ -74,7 +89,10 @@ class BedrockVision:
                 ),
             ]
         )
-        return VisionAnswer(answer=_message_text(response))
+        answer = _message_text(response)
+        if _UNSAFE_SCENE_ANSWER.search(answer) or _PERSON_NAME_ANSWER.search(answer):
+            return VisionAnswer(answer="UNCLEAR")
+        return VisionAnswer(answer=answer)
 
 
 def _create_chat_model(settings: VisionSettings) -> BedrockChatModel | None:

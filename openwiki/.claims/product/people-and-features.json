@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:c34ada3911493a369770495e0a6ab8d84d4b42bdefdbad3d4e90fe125f1bc031",
+  "claims": [
+    {
+      "id": "claim_2f91d0e170cf49d38d2435bf1054feb0",
+      "statement": "Household membership has one access level (holder, manager, or circle_member) and a separate is_person_at_home flag, with database constraints for a single accepted holder, at most one accepted person at home, and one membership per user and home.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/alembic/versions/029_household_role_model.sql",
+          "version": "repo-file-v1:sha256:acbd6cbb10de6f4a8281c058a735af5665e2e2b5a336b91f0edff6b58e642fef"
+        }
+      ]
+    },
+    {
+      "id": "claim_7a37c8fb5e804ce4841d4c0f40c34f2f",
+      "statement": "Manager change permissions exclude assigning managers, changing look-in access or pause, and deleting all data; person-at-home permissions can be layered on any access level.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/changes/contracts.py",
+          "version": "repo-file-v1:sha256:22a4e021b34ea3da35a3b70c67ff606cf9dfeeb9b07cf519f4b537ac6a22e1ba"
+        }
+      ]
+    },
+    {
+      "id": "claim_b6c4dbffb6704508b10454cc9f4346d1",
+      "statement": "Ring package_delivery events open per-camera Package Waiting without capture or model analysis, while later eligible event checks are gated by subtype, cooldown, quality, crop change, and battery budget.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/package_watch_jobs.py",
+          "version": "repo-file-v1:sha256:fc2cf62f04afe4ad8679d223ffac8071e1967c7e2d48c90ba60cab306fa1616b"
+        },
+        {
+          "resource": "repo://tests/test_package_watch_jobs.py",
+          "version": "repo-file-v1:sha256:57542fc725da720e825ad36d0000e5cd37d315721dfef2304d79362550a4feb9"
+        }
+      ]
+    },
+    {
+      "id": "claim_1201d895b8ce4b31b84e7c35aae0359e",
+      "statement": "Per-camera human and vehicle visual checks require opt-in configuration, active look-in consent, and an event-associated frame, and return bounded non-identifying results.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py",
+          "version": "repo-file-v1:sha256:3090336877c8722a950ebaee1de4b47e9fb4a391cde8c2e1cc686b4dd9764019"
+        },
+        {
+          "resource": "repo://services/worker/event_visual_checks.py",
+          "version": "repo-file-v1:sha256:7a0923de1cfa4adf13539fca1dea3e0afc47ff66d1adaa765f436932ef048d2a"
+        }
+      ]
+    },
+    {
+      "id": "claim_b21abf6fe9c84a04bdab6deb599d5eb0",
+      "statement": "The bounded home activity view presents Ring reports, virtual-sensor transitions, and camera jobs without provider identifiers or media.",
+      "evidence": [
+        {
+          "resource": "repo://services/mcp/home_read_views.py",
+          "version": "repo-file-v1:sha256:f0770ea877211a1a15b8ee637b8008cb47e8057f04d82709d4806f2b4f20f43a"
+        },
+        {
+          "resource": "repo://tests/test_mcp_home_read.py",
+          "version": "repo-file-v1:sha256:5012739ce632e960e3fdc8981a71755f8d6203db2ee0e20eba0a39a6d76f1a82"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-12T16:36:57.048Z"
+  }
+}

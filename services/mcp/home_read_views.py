@@ -56,18 +56,38 @@ def view_rows(
         cursor.execute(
             "WITH events AS ("
             "SELECT short_ref AS event_ref, kind AS event_type, status, "
-            "scheduled_for AS occurred_at, "
-            "id::text AS event_id FROM app.check_ins WHERE home_id = %s "
-            "UNION ALL SELECT short_ref, reason, status, created_at, id::text "
-            "FROM app.emergencies WHERE home_id = %s "
-            "UNION ALL SELECT 'job-' || id::text, kind, status, created_at, id::text "
+            "scheduled_for AS occurred_at, 'check_in:' || id::text AS page_id, "
+            "'check_in'::text AS source_type, NULL::text AS event_subtype "
+            "FROM app.check_ins WHERE home_id = %s "
+            "UNION ALL SELECT short_ref, reason, status, created_at, 'emergency:' || id::text, "
+            "'emergency'::text, NULL::text FROM app.emergencies WHERE home_id = %s "
+            "UNION ALL SELECT 'job-' || id::text, kind, status, created_at, 'job:' || id::text, "
+            "CASE WHEN kind IN ('camera_look', 'nightly_sweep') THEN 'camera_job' "
+            "ELSE 'worker_job' END::text, NULL::text "
             "FROM app.worker_jobs WHERE home_id = %s AND kind IN "
-            "('camera_look', 'nightly_sweep', 'storm_check')) "
-            "SELECT event_ref, event_type, status, occurred_at, event_id AS page_id FROM events "
+            "('camera_look', 'nightly_sweep', 'storm_check') "
+            "UNION ALL SELECT COALESCE(device.short_ref, 'ring-event'), activity.event_type, "
+            "'reported'::text, activity.occurred_at, 'ring:' || activity.id::text, "
+            "activity.source_type, activity.event_subtype "
+            "FROM app.home_activity_events AS activity LEFT JOIN app.devices AS device "
+            "ON device.id = activity.device_id AND device.home_id = activity.home_id "
+            "WHERE activity.home_id = %s "
+            "UNION ALL SELECT COALESCE(device.short_ref, sensor.sensor_kind), "
+            "sensor.sensor_kind, transition.from_state || ' -> ' || transition.to_state, "
+            "transition.occurred_at, 'sensor:' || transition.id::text, "
+            "'sensor_transition'::text, NULL::text "
+            "FROM app.alexa_virtual_sensor_transitions AS transition "
+            "JOIN app.alexa_virtual_sensors AS sensor ON sensor.id = transition.sensor_id "
+            "LEFT JOIN app.devices AS device ON device.id = sensor.device_id "
+            "AND device.home_id = sensor.home_id WHERE transition.home_id = %s) "
+            "SELECT event_ref, event_type, status, occurred_at, page_id, source_type, "
+            "event_subtype FROM events "
             "WHERE (%s::timestamptz IS NULL OR occurred_at >= %s) "
-            "AND (%s::timestamptz IS NULL OR (occurred_at, event_id) < (%s, %s)) "
-            "ORDER BY occurred_at DESC, event_id DESC LIMIT %s",
+            "AND (%s::timestamptz IS NULL OR (occurred_at, page_id) < (%s, %s)) "
+            "ORDER BY occurred_at DESC, page_id DESC LIMIT %s",
             (
+                home_id,
+                home_id,
                 home_id,
                 home_id,
                 home_id,
@@ -153,16 +173,32 @@ def render_view(
             for row in rows
         ]
     else:
-        lines = [
-            f"{row['event_type']} ({row['status']}) at {row['occurred_at']} [{row['event_ref']}]"
-            for row in rows
-        ]
+        lines = [_render_activity_row(row) for row in rows]
     if not lines:
         return f"{name}: no {view} entries found."
-    if detail == "full":
+    if detail == "full" and view != "events":
         return "\n".join(lines)
     rendered = "\n".join(lines)
     return f"{rendered}\nnext_cursor: {next_cursor}" if next_cursor else rendered
+
+
+def _render_activity_row(row: dict[str, object]) -> str:
+    """Keep provider reports, sensor changes, and camera jobs distinct."""
+    source_type = row.get("source_type")
+    event_ref = row["event_ref"]
+    occurred_at = row["occurred_at"]
+    event_type = row["event_type"]
+    if source_type == "ring_event":
+        subtype = row.get("event_subtype")
+        subtype_text = (
+            f" subtype {subtype}" if isinstance(subtype, str) else " (subtype unavailable)"
+        )
+        return f"Ring reported {event_type}{subtype_text} at {occurred_at} [{event_ref}]."
+    if source_type == "sensor_transition":
+        return f"Sensor {event_ref} ({event_type}) changed {row['status']} at {occurred_at}."
+    if source_type == "camera_job":
+        return f"Camera job {event_type} ({row['status']}) recorded at {occurred_at} [{event_ref}]."
+    return f"{event_type} ({row['status']}) at {occurred_at} [{event_ref}]"
 
 
 def available_home_names(

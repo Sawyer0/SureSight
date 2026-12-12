@@ -5,7 +5,7 @@ description: Explains consented daily check-in scheduling, resident answer actio
 tags: [check-ins, consent, escalation, notifications]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T18:50:29.981Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-3c833cdd6af7b8d14cdb5294
     resource: repo://docs/concepts_brief.md
@@ -13,13 +13,15 @@ sources:
     resource: repo://packages/suresight_core/checkins/actions.py
   - id: openwiki-source-23e1e58b856a60827be7285c
     resource: repo://packages/suresight_core/emergencies/actions.py
+  - id: openwiki-source-ce4303bc15d910452d15d50f
+    resource: repo://services/worker/checkin_jobs.py
   - id: openwiki-source-b2595f4878f34afbf6768aff
     resource: repo://services/worker/checkin_schedules.py
   - id: openwiki-source-b93d10886492499327b910e0
     resource: repo://services/worker/emergency_jobs.py
   - id: openwiki-source-d8bab25d172dfdff1698c2e8
     resource: repo://tests/test_checkin_actions.py
-generated: { by: "codex", at: "2026-12-11T18:50:29.981Z" }
+generated: { by: "codex", at: "2026-12-12T14:31:18.269Z" }
 ---
 
 # Check-ins and Escalation
@@ -39,8 +41,9 @@ sensor reset after opening the check-in trigger. When a check-in is prompted,
 the worker also schedules its missed-response timeout using the home's
 configured wait interval.
 
-Only the verified person-at-home member can answer through an accepted app,
-SMS, or Alexa channel. The answer is serialized against the check-in row. An
+Only the accepted member marked `is_person_at_home` can answer through an
+app, SMS, or Alexa channel; the member's access level remains holder, manager,
+or circle member. The answer is serialized against the check-in row. An
 `okay` response confirms it; `help` opens a help emergency; `away` records an
 away response. The `later` answer may be used once, moves the prompt 30 minutes
 later, and reschedules the missed-response timeout. It does not count as
@@ -52,7 +55,8 @@ If the response window expires without an answer, the system agent marks the
 check-in missed and opens an emergency. The worker sends emergency waves to
 accepted circle members in configured escalation-rank order. The first wave
 is queued with the emergency record; subsequent waves are scheduled after the
-configured response window. Circle members can claim or close an emergency.
+configured response window. Any accepted home member (holder, manager, or
+circle member), including the person at home, can claim or close an emergency.
 SureSight does not dispatch emergency services automatically.
 
 ## Tests and related behavior

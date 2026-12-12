@@ -480,6 +480,18 @@ def _update_one_sensor(
     current_state = _string(row[1], "current_state")
     if current_state not in {"DETECTED", "NOT_DETECTED"}:
         raise RuntimeError("Postgres returned an invalid virtual sensor state")
+    if request_id is not None:
+        prior_transition = connection.execute(
+            """SELECT EXISTS (
+                   SELECT 1 FROM app.alexa_virtual_sensor_transitions
+                   WHERE sensor_id = %s AND request_id = %s
+               )""",
+            (sensor_id, request_id),
+        ).fetchone()
+        if prior_transition is None or type(prior_transition[0]) is not bool:
+            raise RuntimeError("Postgres returned an invalid sensor transition idempotency state")
+        if prior_transition[0]:
+            return False
     if current_state == state:
         return False
     reported_at = _optional_datetime(row[2], "last_reported_at")
@@ -487,6 +499,12 @@ def _update_one_sensor(
         """UPDATE app.alexa_virtual_sensors
            SET current_state = %s, last_changed_at = %s WHERE id = %s""",
         (state, now, sensor_id),
+    )
+    connection.execute(
+        """INSERT INTO app.alexa_virtual_sensor_transitions (
+               id, home_id, sensor_id, request_id, from_state, to_state, occurred_at
+           ) VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+        (uuid4(), home_id, sensor_id, request_id, current_state, state, now),
     )
     if enqueue_report:
         run_at = max(now, reported_at + _DEBOUNCE) if reported_at is not None else now

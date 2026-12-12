@@ -45,9 +45,14 @@ _INTERMEDIATE_REVISIONS = {
     "028_membership_preflight",
     "029_household_role_model",
     "030_membership_audit_context",
+    "031_ring_home_activity_event",
+    "032_alexa_sensor_transitions",
+    "033_package_crop_references",
+    "034_camera_observation_health",
+    "035_camera_event_checks",
 }
 _TARGET_REVISION = "005_confirmation_notice"
-_HEAD_REVISION = "030_membership_audit_context"
+_HEAD_REVISION = "035_camera_event_checks"
 
 
 def _alembic_config() -> Config:
@@ -83,7 +88,8 @@ def test_confirmation_targets_upgrade_downgrade_and_constraints(
         command.downgrade(config, _BASE_REVISION)
     elif current_revision != _BASE_REVISION:
         raise AssertionError(
-            f"Expected {_BASE_REVISION} or {_TARGET_REVISION}, got {current_revision}"
+            f"Expected {_BASE_REVISION}, {_TARGET_REVISION}, or a known intermediate revision, "
+            f"got {current_revision}"
         )
 
     backfill_user_id, backfill_home_id, backfill_member_id, backfill_confirmation_id = (

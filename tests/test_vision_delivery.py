@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from pydantic import ValidationError
 
 from suresight_core.domain.errors import SureSightError
 from suresight_core.vision import bedrock_vision as bedrock_module
@@ -27,12 +28,13 @@ class Message:
 class RecordingModel:
     """Record requests and return a fixed safe answer."""
 
-    def __init__(self) -> None:
+    def __init__(self, answer: str = "The porch area is visible.") -> None:
         self.request: list[BaseMessage] | None = None
+        self.answer = answer
 
     async def ainvoke(self, input: list[BaseMessage]) -> object:
         self.request = input
-        return Message("The porch area is visible.")
+        return Message(self.answer)
 
 
 class RecordingS3:
@@ -82,6 +84,8 @@ async def test_bedrock_uses_base64_and_non_biometric_guardrails() -> None:
     assert model.request is not None
     assert isinstance(model.request[0], SystemMessage)
     assert "Never identify" in str(model.request[0].content)
+    assert "infer occupancy or routines" in str(model.request[0].content)
+    assert "PRESENT, NOT_PRESENT, or UNCLEAR" in str(model.request[0].content)
     assert isinstance(model.request[1], HumanMessage)
     image = model.request[1].content
     assert isinstance(image, list)
@@ -92,6 +96,50 @@ async def test_bedrock_uses_base64_and_non_biometric_guardrails() -> None:
     assert isinstance(source, dict)
     source_fields = cast(Mapping[str, object], source)
     assert source_fields.get("data") == base64.b64encode(b"fixture-frame").decode("ascii")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "That is Jane Doe.",
+        "They come by every morning as part of a routine.",
+        "The home is occupied.",
+        "That person is an intruder.",
+        "There is a security threat.",
+        "This is an emergency; call 911.",
+    ],
+)
+async def test_vision_rejects_unsafe_identity_and_security_claims(answer: str) -> None:
+    """OpenSpec task 3.3: reject identity, routine, occupancy, and security claims."""
+    vision = BedrockVision(
+        VisionSettings(
+            bedrock_enabled=True,
+            bedrock_model_id="test-model",
+            aws_region="us-east-1",
+        ),
+        RecordingModel(answer),
+    )
+
+    result = await vision.answer(b"fixture-frame", "What is visible?")
+
+    assert result.answer == "UNCLEAR"
+
+
+@pytest.mark.asyncio
+async def test_vision_rejects_answers_above_the_bounded_response_limit() -> None:
+    """OpenSpec task 3.3: camera answers stay within the declared response bound."""
+    vision = BedrockVision(
+        VisionSettings(
+            bedrock_enabled=True,
+            bedrock_model_id="test-model",
+            aws_region="us-east-1",
+        ),
+        RecordingModel("x" * 2001),
+    )
+
+    with pytest.raises(ValidationError):
+        await vision.answer(b"fixture-frame", "What is visible?")
 
 
 @pytest.mark.asyncio

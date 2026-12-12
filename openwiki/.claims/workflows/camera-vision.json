@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4e1012110e4f016c778eabdb6c1e6b7d69fd453e08c2ace9e5124e269cd76b7c",
+  "pageVersion": "sha256:0a84f3bbd1c8884fa823be037e5eae5f2cc7219234779fa18d005e6e0159b40d",
   "claims": [
     {
       "id": "claim_624cedd7af424e14bd4aa981f665ac45",
@@ -21,8 +21,8 @@
       "statement": "Bedrock vision is feature-gated and uses a prompt that limits answers to visible non-identifying details while prohibiting identity, routine, intruder, security, and emergency claims.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py#L1-L90",
-          "version": "repo-lines-v1:sha256:6cf909db375b0d0d216b0f6d57feed729bbf924cbb8150fb5ebbabbcf4db6b6b:eyJzZWxlY3RlZExpbmVDb3VudCI6OTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4MjE5ZWZkY2Y4ZTY0OWNlODVhNTM5ZTcyOTRhNzU0MDNlNDFjODE5ZTliYTczODgyYTFmOTMzZjRkZDBkNWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNiYzgwMzdlZTI0YTY3MGIyYjgyNGJhMzgxM2IxZjA5NmVlNzlmY2ZhNGI1YzRiODhlNTdmNDI0MWU4NWJjMDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwMDU3MGUxZTUxYjE5OTc2Y2I2MmFkMTFiMjMzZGYyNjk0NmVlNGM3NWIwZmMwNTQ2OWQ0NzlkOTM3OWRiMTkifQ"
+          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py#L1-L108",
+          "version": "repo-lines-v1:sha256:e764d45865c932fe29b9be74b302d9b69b763750b736cc6833dfaf118da28be9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyODIxOWVmZGNmOGU2NDljZTg1YTUzOWU3Mjk0YTc1NDAzZTQxYzgxOWU5YmE3Mzg4MmExZjkzM2Y0ZGQwZDViIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIzYmM4MDM3ZWUyNGE2NzBiMmI4MjRiYTM4MTNiMWYwOTZlZTc5ZmNmYTRiNWM0Yjg4ZTU3ZjQyNDFlODViYzAzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0MDA1NzBlMWU1MWIxOTk3NmNiNjJhZDExYjIzM2RmMjY5NDZlZTRjNzViMGZjMDU0NjlkNDc5ZDkzNzlkYjE5In0"
         }
       ]
     },
@@ -36,7 +36,7 @@
         },
         {
           "resource": "repo://tests/test_vision_delivery.py",
-          "version": "repo-file-v1:sha256:8023f0ee54bdf7e60b2189591ddbd5db7b7a99780d02fb9d68a8ae126d645754"
+          "version": "repo-file-v1:sha256:3fb757f27e476d68050e8338805f89d802ddbe2afc886cd560c8d2eb5aa3b938"
         }
       ]
     },
@@ -46,13 +46,83 @@
       "evidence": [
         {
           "resource": "repo://services/worker/camera_executor.py",
-          "version": "repo-file-v1:sha256:41911aa6003f4762bf0225ce12ac2c8cd5cd2748fd380b438b37f60a7a4b1d48"
+          "version": "repo-file-v1:sha256:ec74803541277aa57bbc7f8a4845465f9b1b82227a3bd50f6c831a395ad40f1d"
+        }
+      ]
+    },
+    {
+      "id": "claim_eee30c8a2e1743cdbaeaec057e562e37",
+      "statement": "Event-triggered camera checks request a frame at the provider event timestamp and return unclear when that associated frame is unavailable, without falling back to a later frame.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/camera_executor.py",
+          "version": "repo-file-v1:sha256:ec74803541277aa57bbc7f8a4845465f9b1b82227a3bd50f6c831a395ad40f1d"
+        },
+        {
+          "resource": "repo://tests/test_worker_camera_executor.py",
+          "version": "repo-file-v1:sha256:f160930a7efb917c5391088185f66e3ee358ceea479790c6a4a12c3bdcf8b13d"
+        }
+      ]
+    },
+    {
+      "id": "claim_e61b401ac1c44147aa8bafe959e6c0c6",
+      "statement": "Configured human and vehicle checks use fixed questions and accept only PRESENT, NOT_PRESENT, or UNCLEAR responses, with unsafe claims converted to UNCLEAR.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py",
+          "version": "repo-file-v1:sha256:3090336877c8722a950ebaee1de4b47e9fb4a391cde8c2e1cc686b4dd9764019"
+        },
+        {
+          "resource": "repo://services/worker/event_visual_checks.py",
+          "version": "repo-file-v1:sha256:7a0923de1cfa4adf13539fca1dea3e0afc47ff66d1adaa765f436932ef048d2a"
+        }
+      ]
+    },
+    {
+      "id": "claim_70f5bf07dbab4546b3d7343e16ea2ea7",
+      "statement": "Per-camera event checks revalidate feature enablement, look-in consent, media eligibility, and permitted notification recipients before analysis and delivery.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/event_visual_checks.py",
+          "version": "repo-file-v1:sha256:7a0923de1cfa4adf13539fca1dea3e0afc47ff66d1adaa765f436932ef048d2a"
+        }
+      ]
+    },
+    {
+      "id": "claim_863a65fb279f40c0ab4e0dfa3bd62494",
+      "statement": "Ring package checks skip other_motion and vehicle events, limit motion looks to one per camera per 60 seconds, and apply the battery daily look cap before capture.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/package_watch_jobs.py",
+          "version": "repo-file-v1:sha256:fc2cf62f04afe4ad8679d223ffac8071e1967c7e2d48c90ba60cab306fa1616b"
+        },
+        {
+          "resource": "repo://tests/test_package_watch_jobs.py",
+          "version": "repo-file-v1:sha256:57542fc725da720e825ad36d0000e5cd37d315721dfef2304d79362550a4feb9"
+        }
+      ]
+    },
+    {
+      "id": "claim_5611bccca9dd4173911a70eb499d72bf",
+      "statement": "Configured visual check results include the camera name and event time, while unsafe or identifying model answers are returned as UNCLEAR.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py",
+          "version": "repo-file-v1:sha256:3090336877c8722a950ebaee1de4b47e9fb4a391cde8c2e1cc686b4dd9764019"
+        },
+        {
+          "resource": "repo://services/mcp/camera_check_tool.py",
+          "version": "repo-file-v1:sha256:7202997607abd5e5080a86098f70e8dcf3fbcce8557601e855068868b50f856e"
+        },
+        {
+          "resource": "repo://tests/test_mcp_camera_tool_units.py",
+          "version": "repo-file-v1:sha256:170fd4495271561aed1e273b3d25aa950e3b2dc106903ce3100f7ac9a6ed9f5f"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

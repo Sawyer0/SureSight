@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e9d9004502ad166f99707b35646e856d12fd63e21094343cc0c2379cd7c55df3",
+  "pageVersion": "sha256:b220e1b43a6f3b55129ef7807827da818e385e26c30789fab231b5310ea62506",
   "claims": [
     {
       "id": "claim_9e6d424d7a304223a9cef23b9446e071",
       "statement": "The repository treats the active OpenSpec change and its scenarios as behavioral requirements, while implemented behavior is established from source and tests.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L23-L31",
+          "resource": "repo://AGENTS.md#L27-L35",
           "version": "repo-lines-v1:sha256:adf786c4e8fb45662769f70bf103fdf6d2af9ef6b53d5a56d89a92699f7b7be4:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTBiYjhmOTViNTg0YzE2ZGQ0NDgwYTc1YjVkZjJjMDQyMzY0ZDNiNzU1MmIxODhlOGViZTg5OTZjMzJhZmNiOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDJmODIwZmI2YzE5ODRlZDdhZThjMDNhMjZlYmY5MjhkNTM3OWFjNjNhOTRiZTc1NDc3YmUxN2ZlNjRlZDllOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDVlZDBmOTVkNzFlY2ZhYzQ0YWU3YWU4ZTFlYzY1MmE5MDhiMTNiNDJhZmI0YjlmYjAyMzU1ZGIwYWYwYzEzOSJ9"
         }
       ]
@@ -17,8 +17,8 @@
       "statement": "The root Python project requires Python 3.12 or later and uses uv for project management.",
       "evidence": [
         {
-          "resource": "repo://README.md#L34-L50",
-          "version": "repo-lines-v1:sha256:7ce14d53e92eb2094dc87aeded5ed500db90411a278e212b771f944b30a87255:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ODE3YWUzMDljYWVhNmY5YWIzYmJjMjkyMjVmZTc0NTIxMzcwMzQzYzQ0N2M4NTQ0OWE2MzhkZGQzODQ4NTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1MmQ3MTExMDNkNTBhNDM3ODMwYzZmYmNkMDRmYjRiYWI0OWEwZjgyZjZkMjZkMWM3OTFjNmU4NDg4ZGQwOTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmOWZlM2Q3ODJmMGFjY2ZhYjg4ODI3NmQyMTBjNDZjOGRmNjEwOTMzMjg3NDBkNDRkY2UwZTNiZGQxZTczZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBiNmFiNGEzN2ZlNTcwYzRhMTVmMDRmMmIzZTMzMzFiNzJiMGE5YmUyYjFjNTI1NTNjYWQ5M2ZjZTI3MzgxN2QifQ"
+          "resource": "repo://README.md#L34-L72",
+          "version": "repo-lines-v1:sha256:663e3dd53ba9b5556236189c4162279ce1bcd850426743f9bc30cf87c56f4d91:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ODE3YWUzMDljYWVhNmY5YWIzYmJjMjkyMjVmZTc0NTIxMzcwMzQzYzQ0N2M4NTQ0OWE2MzhkZGQzODQ4NTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1MmQ3MTExMDNkNTBhNDM3ODMwYzZmYmNkMDRmYjRiYWI0OWEwZjgyZjZkMjZkMWM3OTFjNmU4NDg4ZGQwOTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmOWZlM2Q3ODJmMGFjY2ZhYjg4ODI3NmQyMTBjNDZjOGRmNjEwOTMzMjg3NDBkNDRkY2UwZTNiZGQxZTczZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBiNmFiNGEzN2ZlNTcwYzRhMTVmMDRmMmIzZTMzMzFiNzJiMGE5YmUyYjFjNTI1NTNjYWQ5M2ZjZTI3MzgxN2QifQ"
         },
         {
           "resource": "repo://pyproject.toml#L1-L8",
@@ -28,25 +28,25 @@
     },
     {
       "id": "claim_19bdc643baf04a498a5ec9541dc145a3",
-      "statement": "The change-approval implementation currently allows ordinary caller-only requests to be approved by the requesting member, conflicting with the repository rule against self-approval.",
+      "statement": "The repository and change-approval implementation allow a person at home to confirm their own consent and caller-controlled settings, while requiring an independent eligible approver for access-granting or third-party permission changes and media sharing.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L15-L16",
-          "version": "repo-lines-v1:sha256:4e49c852f7bbded7e750d5b734cd91107515721d17207975a05c7618e4dee633:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzRmYzQxN2U2M2Q4ZWMzMTc2NzRlNjkwMjZmMWE5OGU0YTg4YzMzYWE0NjAyMTYwMjU1NjI1MWYxN2Y4OWI5ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDhhNjk2MmQ0Y2YzNTZhMmFhZDRlYzQ3MDc1NDFiNzRhNWIxN2RjODRjNTRmOWI2MmM2NDVkOGRmYTYzNjAwNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODc5MDQyOWI0ODAyNzZkYWYxNzgwZGQ5MDNlOGE4ODFhZTUyODEyNzk3YWQyZTIwODgwOTk3OGIxNzQ1Y2JhNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDRiZGRhODc3ZTliMTc1YjJiMTg3NDcxZTdhZWNjNGM5NWY5MzA2ZGMzYmM3ZjE5MmY5MmE1N2JiMmI5OWQxNyJ9"
+          "resource": "repo://AGENTS.md#L12-L21",
+          "version": "repo-lines-v1:sha256:383c41bf8cd75228ddf991671768dd0fbe170b6fad43200a0b06bc46c51c5f08:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzMmU5NmJiYzY4ODU5MWZkM2U0MzdiZjg3MjI2YzY3NDU2YjBmODEzNGRiY2RlODM3ZGExNjU3NTA1ZTJiMDEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwMmE3MmRmNmY5NzY3ZGY2MGE1YmM5YmZkMjkyNDhjMjRjY2M2NmRlYTljM2FjMjQwYzUxYzMzOGIzNjIyYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE3NTk4YjMwYjRhY2ViYjI4M2NkZTBmZTk3NzEzYjk4MjVmMzc0NzZiOWNlZWRmNGMyM2FkMjM5Y2MyNjg3MTQifQ"
         },
         {
-          "resource": "repo://packages/suresight_core/changes/confirmation_policy.py#L50-L75",
-          "version": "repo-lines-v1:sha256:d8ba506a14610ec8a6703cc5303bab2034d91b76fe471bd4d4a11169ef9dcfc1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlYTZlNWFlYTg1NzI0Yjg1YzVmMGJhMDM3YzM2N2QxOWJmYmUwOGE1MjZhODhiYWJjN2IwM2Y1M2FmMmFiOTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwNDc4NmE3ZDAwZWUzOWExN2RlMGI2ZjI1MmM2ODJjYTIxNTE5ZDVjMjRlMWExZmE2MTEyNmFkOGZkOWVmOGYifQ"
+          "resource": "repo://packages/suresight_core/changes/confirmation_policy.py",
+          "version": "repo-file-v1:sha256:b79e59ac41db2851157771d34ac5ae58987095777eedca119872e9902a9fc689"
         },
         {
-          "resource": "repo://services/mcp/change_tool.py#L169-L203",
-          "version": "repo-lines-v1:sha256:e5e9ffbc3e43c555ff8bce9736388565339d017dcb245e3df5570bdb113a3f56:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlNGFlMWU3NGM5YmFlYzZjMTg4NjY2NTEwNmZlNzIxYTZiM2M2YTM2ODg0YWU5YmQxNjdmYjJmYTc5MmY3MjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhZTM4ODE0MDQ0ZGZkNDk1ZjRkYWI1MGI2ZTAzYjYwZmRjZGNjODlkNjgzYjdmNTQ3MWMwMmFmYWRiZWRlMWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjViNzJkMGU1OTI3ODkxOTdkYTkzOGJiNWQ3OTc5Yzk0OThkNzYzOWNjZDA0ZTI3MmY4NjY5ZjIzMzI2YzVkZmYifQ"
+          "resource": "repo://services/mcp/change_tool.py",
+          "version": "repo-file-v1:sha256:5da7da272f80a91f952e0c9d893d94f0b9e077cd389a7e4250a00a9e2cc299a6"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

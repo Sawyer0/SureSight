@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3cf42ade0f51ca36c4cad55beaacb16a5007a739c6b80507408a38622e748466",
+  "pageVersion": "sha256:941edfe1f5de5d3a463c065cb3c4124487986ff8a1366272adb491a4073bc720",
   "claims": [
     {
       "id": "claim_5af42249b0264dc4a63e1db37413f706",
@@ -49,10 +49,48 @@
           "version": "repo-file-v1:sha256:d0b67f10b32d38b9794a47717e4c71c7ed857469e1407443a70e6c7b2174f385"
         }
       ]
+    },
+    {
+      "id": "claim_7aa86474027c433b893c473b5042d861",
+      "statement": "Ring webhook follow-up persists an idempotent home-activity projection and carries exact event type and subtype values into durable camera follow-ups.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/home_activity.py",
+          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
+        },
+        {
+          "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
+          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
+        }
+      ]
+    },
+    {
+      "id": "claim_47e595fa92e84cba8a1939f8acc6bc2c",
+      "statement": "Alexa virtual-sensor transition insertion is idempotent for repeated writes with the same request identifier.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/alexa/smart_home_store.py",
+          "version": "repo-file-v1:sha256:59391d195363b659c05e1bc51d2a02298839f99b594c192077caf23926c539b5"
+        }
+      ]
+    },
+    {
+      "id": "claim_85c83a07ede9407d8e20f834c916fa26",
+      "statement": "Ring button_press events are durably projected as doorbell activity and acknowledged without creating motion camera follow-up jobs.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
+          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
+        },
+        {
+          "resource": "repo://tests/test_worker_ring_webhook_followups.py",
+          "version": "repo-file-v1:sha256:27197901a0efa78d0b8d654ed1069e8e3de3896a2d0875af52bc0806a6753800"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

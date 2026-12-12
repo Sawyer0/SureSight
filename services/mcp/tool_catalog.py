@@ -164,6 +164,12 @@ def _build_tool(name: ToolName, role: SessionRole, is_person_at_home: bool) -> T
                     " set_camera_virtual_sensors requires approval from a different accepted "
                     "holder or manager."
                 )
+        if "set_camera_event_checks" in allowed_changes:
+            description += (
+                " set_camera_event_checks uses fixed person/vehicle scene questions, requires "
+                "active unpaused look-in consent, and needs approval from a different holder "
+                "or manager."
+            )
         independent_types = {
             "invite_person_at_home",
             "invite_member",

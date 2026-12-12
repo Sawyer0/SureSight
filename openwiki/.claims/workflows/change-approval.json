@@ -1,42 +1,46 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:30f4109d588a8e68bb8113cdef3f4a996eade2cc9a6979190fde539162f51eb9",
+  "pageVersion": "sha256:367c90de94eed2675c2fd2e79d9d6d76894cfb52fa4fe704705ac2c5416b7d48",
   "claims": [
     {
       "id": "claim_733b02dff90940caad0f17f52d0d514e",
-      "statement": "The repository safety rule forbids a person from approving their own requested change.",
+      "statement": "The repository safety rule permits a person at home to confirm their own consent and caller-controlled settings, while access-granting or third-party permission changes require a different accepted holder or manager and media sharing requires a different accepted person at home.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L12-L21",
-          "version": "repo-lines-v1:sha256:7c5b6e706b315e8fe09396a6cf648d0d0958bd48627c02bd8f91de9969b75da6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwMmE3MmRmNmY5NzY3ZGY2MGE1YmM5YmZkMjkyNDhjMjRjY2M2NmRlYTljM2FjMjQwYzUxYzMzOGIzNjIyYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk2MjQ1N2IwNWM2MjZjOTMxMDhkZTBlMTYyMDQ3YmNhMDE0NmRhMTkzZDdiMDA2NjM5NTU0NzdiZjljOGY1YTkifQ"
+          "resource": "repo://AGENTS.md#L12-L25",
+          "version": "repo-lines-v1:sha256:3ccbdd40be9d9449b51852698214ed1abec5c793cc9747a2cc4dbcb4354d2c85:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwMmE3MmRmNmY5NzY3ZGY2MGE1YmM5YmZkMjkyNDhjMjRjY2M2NmRlYTljM2FjMjQwYzUxYzMzOGIzNjIyYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk2MjQ1N2IwNWM2MjZjOTMxMDhkZTBlMTYyMDQ3YmNhMDE0NmRhMTkzZDdiMDA2NjM5NTU0NzdiZjljOGY1YTkifQ"
         }
       ]
     },
     {
       "id": "claim_5bc497bb6a2a4c5fb69c95f065893579",
-      "statement": "Ordinary MCP change requests default to the requesting member as the sole required approver with caller_only approval mode, while camera virtual-sensor settings require another holder or manager and media-sharing requests add the active person-at-home approver.",
+      "statement": "Ordinary MCP change requests use the caller as sole approver with caller_only mode; access-granting changes require a different accepted holder or manager, while media-sharing requests require a different accepted person-at-home member.",
       "evidence": [
         {
-          "resource": "repo://services/mcp/change_tool.py#L160-L203",
-          "version": "repo-lines-v1:sha256:510e5c2047b121807e3acad9ed00874f6bb3fe347bc47a4b685b9816993bc132:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyMzQ1NzA2ZmRiZWZkZWFjN2I5YTFhYjNkNDQ2NThjZTU2ZDU1MTg3NDA5MzY3Yjk4NGRhM2M5MjNkYzk1M2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE0NjQ1YzE0NGViNTVjMjVmNGViYjgxZDg2ZjFkNTE4MDkwZTA3Y2QyZmNiYWRkOGYwMDNkNmYwNGIzMmFkNjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjViNzJkMGU1OTI3ODkxOTdkYTkzOGJiNWQ3OTc5Yzk0OThkNzYzOWNjZDA0ZTI3MmY4NjY5ZjIzMzI2YzVkZmYifQ"
+          "resource": "repo://packages/suresight_core/changes/confirmation_policy.py",
+          "version": "repo-file-v1:sha256:b79e59ac41db2851157771d34ac5ae58987095777eedca119872e9902a9fc689"
+        },
+        {
+          "resource": "repo://services/mcp/change_tool.py",
+          "version": "repo-file-v1:sha256:5da7da272f80a91f952e0c9d893d94f0b9e077cd389a7e4250a00a9e2cc299a6"
         }
       ]
     },
     {
       "id": "claim_b6570231fd15483781aac4fb54e3179a",
-      "statement": "The confirmation policy requires the caller to be the approver for caller_only confirmations, so current ordinary caller-only requests permit requester self-approval despite the repository safety rule.",
+      "statement": "The repository approval policy and implementation use action-specific rules: caller-only confirmation for ordinary caller-controlled settings, an independent accepted holder or manager for access and third-party permission changes, and an independent accepted resident for media sharing.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L15-L16",
-          "version": "repo-lines-v1:sha256:4e49c852f7bbded7e750d5b734cd91107515721d17207975a05c7618e4dee633:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzRmYzQxN2U2M2Q4ZWMzMTc2NzRlNjkwMjZmMWE5OGU0YTg4YzMzYWE0NjAyMTYwMjU1NjI1MWYxN2Y4OWI5ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDhhNjk2MmQ0Y2YzNTZhMmFhZDRlYzQ3MDc1NDFiNzRhNWIxN2RjODRjNTRmOWI2MmM2NDVkOGRmYTYzNjAwNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODc5MDQyOWI0ODAyNzZkYWYxNzgwZGQ5MDNlOGE4ODFhZTUyODEyNzk3YWQyZTIwODgwOTk3OGIxNzQ1Y2JhNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDRiZGRhODc3ZTliMTc1YjJiMTg3NDcxZTdhZWNjNGM5NWY5MzA2ZGMzYmM3ZjE5MmY5MmE1N2JiMmI5OWQxNyJ9"
+          "resource": "repo://AGENTS.md#L12-L21",
+          "version": "repo-lines-v1:sha256:383c41bf8cd75228ddf991671768dd0fbe170b6fad43200a0b06bc46c51c5f08:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzMmU5NmJiYzY4ODU5MWZkM2U0MzdiZjg3MjI2YzY3NDU2YjBmODEzNGRiY2RlODM3ZGExNjU3NTA1ZTJiMDEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwMmE3MmRmNmY5NzY3ZGY2MGE1YmM5YmZkMjkyNDhjMjRjY2M2NmRlYTljM2FjMjQwYzUxYzMzOGIzNjIyYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE3NTk4YjMwYjRhY2ViYjI4M2NkZTBmZTk3NzEzYjk4MjVmMzc0NzZiOWNlZWRmNGMyM2FkMjM5Y2MyNjg3MTQifQ"
         },
         {
-          "resource": "repo://packages/suresight_core/changes/confirmation_policy.py#L50-L75",
-          "version": "repo-lines-v1:sha256:d8ba506a14610ec8a6703cc5303bab2034d91b76fe471bd4d4a11169ef9dcfc1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlYTZlNWFlYTg1NzI0Yjg1YzVmMGJhMDM3YzM2N2QxOWJmYmUwOGE1MjZhODhiYWJjN2IwM2Y1M2FmMmFiOTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwNDc4NmE3ZDAwZWUzOWExN2RlMGI2ZjI1MmM2ODJjYTIxNTE5ZDVjMjRlMWExZmE2MTEyNmFkOGZkOWVmOGYifQ"
+          "resource": "repo://packages/suresight_core/changes/confirmation_policy.py",
+          "version": "repo-file-v1:sha256:b79e59ac41db2851157771d34ac5ae58987095777eedca119872e9902a9fc689"
         },
         {
-          "resource": "repo://services/api/confirmations.py#L173-L190",
-          "version": "repo-lines-v1:sha256:07f7eece32e8b87027afc36625c78d9d5c2f5e28071192b2efa8d6daab9622a9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3MjE1YzE0YzE1MTg0NWU0ZWM5MzE1NWMzOWQyYmFiY2Q1NzhiYjA5ZGI5ZWJiMzI3ODI1MjljNjc2YjEwMjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBiMjFjMDVmMTEzM2JlNTcxNGIwM2NmOTc0YzcyZjdmZGRlOTZhOTc2N2UxNDc2ZGRmMWM1MTk5NzZkNjhjODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiMzVhZTA3OGRlNGY1N2RmYjljZjUzYjJlMzMxM2NjZDNmNWRkNDdjMjcwZWFiZWYxMjMyMDE3YjE0MjBlZTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlhZmE1OTcwODBlYWQ0ZGVlMGQyYjBmOGU5ODY0ZTEwMGQ3ZjdlYTdhYThkOGI4NTNkOWM1YTI1YWEzMzkyMDgifQ"
+          "resource": "repo://services/mcp/change_tool.py",
+          "version": "repo-file-v1:sha256:5da7da272f80a91f952e0c9d893d94f0b9e077cd389a7e4250a00a9e2cc299a6"
         }
       ]
     },
@@ -45,32 +49,42 @@
       "statement": "Confirmation creation revalidates current member state, stores a pending batch with a 15-minute expiry, and enforces deduplication on home, actor, and batch hash.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/changes/confirmations.py#L1-L120",
-          "version": "repo-lines-v1:sha256:c1d4afa1468d096e37af34a4121e41addc4a8364eda1650b37dcc65aeb4673e8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjMTZhZDdjYjFmMzYxYWQ1OWE1OTliNTRmY2YxYjA4YWVlYTQ3OTg1OTczMjI0MjFkZTRiYzM0MmRhYWZkYWMxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkZWExZjI4NWQ5OGNkMjhiN2UxOGRkODM2MDFlMTE4Nzg3ZTUyMTJlOTQxNmZmMTdjYjk5OGUzOWNlMWQ3YzRiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhMTJiODRjMTc1N2JkY2Q4YTY1ZDViYTQxZWE3ZjUzMTY1ZDc5MDlkNmJkMGVjODk0NDRjZTM0ZTA2MGMwZDVjIn0"
+          "resource": "repo://packages/suresight_core/changes/confirmations.py#L1-L123",
+          "version": "repo-lines-v1:sha256:d3f68551f366e3afa128b72fcc096aa6d2f86606d690f01f49f584cd44710f4b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjMTZhZDdjYjFmMzYxYWQ1OWE1OTliNTRmY2YxYjA4YWVlYTQ3OTg1OTczMjI0MjFkZTRiYzM0MmRhYWZkYWMxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkZWExZjI4NWQ5OGNkMjhiN2UxOGRkODM2MDFlMTE4Nzg3ZTUyMTJlOTQxNmZmMTdjYjk5OGUzOWNlMWQ3YzRiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhMTJiODRjMTc1N2JkY2Q4YTY1ZDViYTQxZWE3ZjUzMTY1ZDc5MDlkNmJkMGVjODk0NDRjZTM0ZTA2MGMwZDVjIn0"
         }
       ]
     },
     {
       "id": "claim_20482b12a71841d192cdba17e2914996",
-      "statement": "Tests exercise idempotent change application, rejection of mutation while a confirmation is pending, and caller-only approval response behavior.",
+      "statement": "Tests cover idempotent change application, rejection of mutation while a confirmation is pending, and caller-only approval response behavior.",
       "evidence": [
         {
-          "resource": "repo://tests/test_api_confirmations.py#L265-L305",
-          "version": "repo-lines-v1:sha256:2b982333466d782579295bf74c51037adba2002fbdc43d553387ffb32ff8f1b9:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ1NWJmNWIwYWViOGRiNDA5YzU0NGYyMjBkOGNhNDcyZWFjNGE1YTk1YWMxYmM0ZWY0MmFhZGI5NjI0ZDI3NjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjNWViNjNjM2ZhYzM4NDc2MGNkMzU0M2JjODk4ZjViYjkzZjdmMzgzMGRjMmUwOGE1NmM3ODQ4YzFkNWQyYmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM4MGNlODhiM2YwZDYzOTY4MjcyYmMyYTUwYTFiYTg1NzFkZjQzNjQ2YWI4N2E3ZjZiMmYxODY2MDIwOWNmNjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUyNjRiYjEzZDM4YWI2YzIwMDljYTQ5M2JhNjRmOTcwYzYwNmNhMzRlM2QxY2M1MzdlMWUyZTczZjhhOGExNzUifQ"
+          "resource": "repo://tests/test_api_confirmations.py",
+          "version": "repo-file-v1:sha256:484ad36fbaec82bd469072352b26b2aad0c41d37a202234d49fbe3b9072fd3ec"
         },
         {
-          "resource": "repo://tests/test_change_application.py#L120-L170",
-          "version": "repo-lines-v1:sha256:bd840457ef29361e074e9623a096b967ac90ead288ba34215f142c6119fea3de:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxOTlkOGVlMzI0ZjVjOWIwZmUyMmQ4MDhmNjhiZWM2ZWExZWUyMDRmZmNmZDMwYzZhNTA1YTU0YjA3OGQ5YjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzNTI3OWM2NzljZTAxYjBhNjc1YTU5ZjZkODllYjZiNWFjZjI3MGJlZWYwM2I3Yjk3MmEwMjVlODBiYjhhZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiMDE4NjhhOTgwNzc2NWY2MDQxMWUwMGE4N2I0YTU0Y2I4NWNmODU5OWIwMmI2ZWY1M2ViMjNmODY1MDA2ZTgifQ"
+          "resource": "repo://tests/test_change_application.py",
+          "version": "repo-file-v1:sha256:d2f757a39334d3cd3031412be6c41834abb9987f86c2f726bb142afc53d70a0a"
+        }
+      ]
+    },
+    {
+      "id": "claim_af7a055282a248ad944e172904efd5f3",
+      "statement": "Camera event-check setting changes require approval from a different accepted holder or manager.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/changes/confirmation_policy.py",
+          "version": "repo-file-v1:sha256:b79e59ac41db2851157771d34ac5ae58987095777eedca119872e9902a9fc689"
         },
         {
-          "resource": "repo://tests/test_change_application.py#L350-L385",
-          "version": "repo-lines-v1:sha256:ec179d004d0cee6f18cf79ce9a65297e050e70d788ca0e7dc91d232bffa0f90a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2Yjk3ZjRmNmZhMjczOTJlMTBiYzhmNmQ1NjY5MWM3NzBiYmVlYjJmZTIwMzVjNDA5NzFiYmI2OTE2OTcwZGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3Mjc2ZDUyN2MzZDkwNmFkYzlhNWVkNWJjMjE4ZjZhMDVjN2E5ZjgxMDk4MDA4ZjU1Y2FmY2MzZmZiMDRmYzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwNDQxODVkOTMyNjBmZDIzMWQxYWY2NjIyNTMxOWVkNzQ1NGIxZDI2MTRlOTAwZjFmNGM4ZGY5NmFkODE5ODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYwNDQxODVkOTMyNjBmZDIzMWQxYWY2NjIyNTMxOWVkNzQ1NGIxZDI2MTRlOTAwZjFmNGM4ZGY5NmFkODE5ODUifQ"
+          "resource": "repo://tests/test_camera_settings_confirmation_policy.py",
+          "version": "repo-file-v1:sha256:ae7704452619611cc0d310caad568044f2d8a4e6cfe0c7190cf36c4e1da69052"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

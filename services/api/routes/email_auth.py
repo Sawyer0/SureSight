@@ -206,7 +206,8 @@ def _me_endpoint(settings: Settings) -> Callable[[Request], dict[str, object]]:
                 """SELECT user_row.email, user_row.phone_e164, user_row.phone_verified_at,
                           COALESCE(jsonb_agg(jsonb_build_object(
                             'home_id', member_row.home_id, 'member_id', member_row.id,
-                            'role', member_row.role
+                            'role', member_row.role,
+                            'is_person_at_home', member_row.is_person_at_home
                           ) ORDER BY member_row.is_person_at_home DESC,
                                      member_row.home_id)
                             FILTER (WHERE member_row.id IS NOT NULL), '[]'::jsonb)

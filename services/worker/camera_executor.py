@@ -34,6 +34,7 @@ from suresight_core.vision.capture_contracts import (
     FrameSource,
 )
 from suresight_core.vision.lens_check import LensOutcome, LensResult, check_frame
+from suresight_core.vision.package_detection import package_crop_signature
 from suresight_core.vision.ring_media import RingMediaSource
 from suresight_core.vision.settings import VisionSettings
 
@@ -87,6 +88,17 @@ class RingCameraLookExecutor:
         now = datetime.now(UTC)
         power = CapturePower.WIRED if request.power_source == "wired" else CapturePower.BATTERY
         stream_protocol = self._vision_settings.stream_protocol
+        if request.event_timestamp is not None:
+            captured = self._capture_event_frame(source, request)
+            if captured is None:
+                return CameraLookResult(
+                    outcome="UNCLEAR",
+                    summary="No frame associated with this Ring event was available.",
+                    baseline_signature=None,
+                    crop_digest=None,
+                    first_frame_bbox=None,
+                )
+            return self._analyze(captured, request)
         capture_request = CaptureRequest(
             device_id=request.ring_device_id,
             since=now - timedelta(hours=24),
@@ -120,37 +132,73 @@ class RingCameraLookExecutor:
             raise
         return self._analyze(captured, request)
 
-    def capture_package_crop(self, request: CameraLookRequest) -> PackageCropResult:
-        """Return one quality-gated JPEG crop for in-memory package classification."""
-        source = self._frame_source_factory(request)
-        now = datetime.now(UTC)
-        power = CapturePower.WIRED if request.power_source == "wired" else CapturePower.BATTERY
-        capture_request = CaptureRequest(
-            device_id=request.ring_device_id,
-            since=now - timedelta(hours=24),
-            power=power,
-            stream_protocol=self._vision_settings.stream_protocol,
-            live_transport_verified=self._vision_settings.live_transport_verified,
-        )
+    def _capture_event_frame(
+        self, source: FrameSource, request: CameraLookRequest
+    ) -> CapturedFrames | None:
+        """Request only the frame at the provider event timestamp, without a fallback."""
+        event_timestamp = request.event_timestamp
+        if event_timestamp is None:
+            raise ValueError("Event timestamp is required for an event-associated capture")
+        if event_timestamp.tzinfo is None or event_timestamp.utcoffset() != timedelta(0):
+            raise ValueError("Ring event timestamp must be timezone-aware UTC")
+        timestamp_ms = int(event_timestamp.timestamp() * 1000)
         try:
             if self._whep_http_client is None or self._whep_event_loop is None:
-                captured = asyncio.run(capture_frames(source, capture_request))
+                frame = asyncio.run(source.at_timestamp(request.ring_device_id, timestamp_ms))
             else:
                 future = asyncio.run_coroutine_threadsafe(
-                    capture_frames(source, capture_request), self._whep_event_loop
+                    source.at_timestamp(request.ring_device_id, timestamp_ms),
+                    self._whep_event_loop,
                 )
                 try:
-                    captured = future.result(timeout=WIRED_CAPTURE_TIMEOUT_SECONDS + 5)
+                    frame = future.result(timeout=WIRED_CAPTURE_TIMEOUT_SECONDS + 5)
                 except concurrent.futures.TimeoutError as error:
                     future.cancel()
                     raise SureSightError(
-                        "DEVICE_OFFLINE", "Camera capture exceeded its process time limit"
+                        "DEVICE_OFFLINE", "Event-associated camera frame exceeded its time limit"
                     ) from error
         except SureSightError as error:
-            if error.code == "LIVE_TRANSPORT_UNVERIFIED":
+            if error.code in {"MEDIA_NOT_FOUND", "TIME_RANGE_NOT_AUTHORIZED"}:
+                return None
+            raise
+        if frame is None:
+            return None
+        return CapturedFrames((frame,), "event_history", timestamp_ms)
+
+    def capture_package_crop(self, request: CameraLookRequest) -> PackageCropResult:
+        """Return one quality-gated JPEG crop for in-memory package classification."""
+        source = self._frame_source_factory(request)
+        if request.event_timestamp is None:
+            return PackageCropResult("UNCLEAR", None, None)
+        if (
+            request.event_timestamp.tzinfo is None
+            or request.event_timestamp.utcoffset() != timedelta(0)
+        ):
+            raise ValueError("Package event timestamp must be timezone-aware UTC")
+        timestamp_ms = int(request.event_timestamp.timestamp() * 1000)
+        try:
+            if self._whep_http_client is None or self._whep_event_loop is None:
+                frame = asyncio.run(source.at_timestamp(request.ring_device_id, timestamp_ms))
+            else:
+                future = asyncio.run_coroutine_threadsafe(
+                    source.at_timestamp(request.ring_device_id, timestamp_ms), self._whep_event_loop
+                )
+                try:
+                    frame = future.result(timeout=WIRED_CAPTURE_TIMEOUT_SECONDS + 5)
+                except concurrent.futures.TimeoutError as error:
+                    future.cancel()
+                    raise SureSightError(
+                        "DEVICE_OFFLINE", "Event-associated camera frame exceeded its time limit"
+                    ) from error
+        except SureSightError as error:
+            if error.code in {"MEDIA_NOT_FOUND", "TIME_RANGE_NOT_AUTHORIZED"}:
                 return PackageCropResult("UNCLEAR", None, None)
             raise
-        return _package_crop_result(captured, request)
+        if frame is None:
+            return PackageCropResult("UNCLEAR", None, None)
+        return _package_crop_result(
+            CapturedFrames((frame,), "event_history", timestamp_ms), request
+        )
 
     def _ring_source(self, request: CameraLookRequest) -> FrameSource:
         with connect_worker_database(self._database_url) as connection:
@@ -261,14 +309,12 @@ def _package_crop_result(captured: CapturedFrames, request: CameraLookRequest) -
         checked = check_frame(
             frame,
             baseline_signature=request.baseline_signature,
-            previous_crop_digest=request.previous_crop_digest,
             crop_bbox=request.crop_bbox,
         )
         last_result = checked
         if checked.outcome != LensOutcome.CLEAR:
             return PackageCropResult(checked.outcome.value, checked.crop_digest, None)
-        if checked.meaningful_change:
-            return _encode_package_crop(frame, request.crop_bbox, checked.crop_digest)
+        return _encode_package_crop(frame, request.crop_bbox, checked.crop_digest)
     if last_result is None:
         return PackageCropResult("CAMERA_CANT_SEE", None, None)
     return PackageCropResult("clear_no_change", last_result.crop_digest, None)
@@ -293,7 +339,8 @@ def _encode_package_crop(
     success, encoded = cv2.imencode(".jpg", crop)
     if not success:
         return PackageCropResult("UNCLEAR", digest, None)
-    return PackageCropResult("clear", digest, encoded.tobytes())
+    crop_bytes = encoded.tobytes()
+    return PackageCropResult("clear", digest, crop_bytes, package_crop_signature(crop_bytes))
 
 
 def build_camera_executor(

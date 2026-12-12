@@ -5,19 +5,27 @@ description: Documents the Ring OAuth token lifecycle, encrypted token storage, 
 tags: [ring, oauth, webhooks, tokens]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T18:50:29.981Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-35a1239809a24546c121264b
     resource: repo://packages/suresight_core/ring/crypto.py
+  - id: openwiki-source-9380354b377a170b55bb380e
+    resource: repo://packages/suresight_core/ring/home_activity.py
   - id: openwiki-source-e526fdcccaaee84a85b2cf34
     resource: repo://packages/suresight_core/ring/tokens.py
+  - id: openwiki-source-edeb77f70aa2a875a4000659
+    resource: repo://packages/suresight_core/ring/webhook_followups.py
   - id: openwiki-source-d8e152e68dd4046a4782ac3e
     resource: repo://packages/suresight_core/ring/webhooks.py
   - id: openwiki-source-074839fc60670a42c1541e7d
     resource: repo://services/api/routes/ring_webhooks.py
   - id: openwiki-source-27db10e8b34c3625f46ffa6d
     resource: repo://services/worker/ring_webhook_followups.py
-generated: { by: "codex", at: "2026-12-11T18:50:29.981Z" }
+  - id: openwiki-source-d0a06f7767bc01ec82746b7c
+    resource: repo://services/worker/worker_metrics.py
+  - id: openwiki-source-99c9945eadc9136cfbdc1a5d
+    resource: repo://tests/test_worker_ring_webhook_followups.py
+generated: { by: "codex", at: "2026-12-12T16:36:57.048Z" }
 ---
 
 # Ring Integration
@@ -53,6 +61,25 @@ delivery returns an accepted duplicate result without creating another job.
 The worker polls durable follow-up jobs and delegates processing to the Ring
 core. This keeps provider side effects outside the HTTP acknowledgement path
 and allows retry and lease behavior to be handled by the durable job system.
+
+During follow-up, Ring events are also projected into
+`app.home_activity_events` as bounded timeline metadata. The projection keeps
+Ring's event type, exact optional `attributes.sub_type`, provider event and
+request IDs, device ID, and provider timestamp; it does not collapse motion
+subtypes into a SureSight label. Motion follow-up carries the original event
+type and subtype into queued watch and package-watch jobs. Recognized subtype
+values can drive explicit product rules, while unknown values are retained and
+logged with their exact label for later review. A bounded aggregate counter
+tracks their volume without adding subtype labels to metric dimensions. Exact
+unknown-label counts can also be queried from the durable activity records.
+
+The worker dispatches device status, integration removal, subscriptions, motion,
+and `button_press` explicitly. A button press is retained as a distinct linked
+doorbell event and acknowledged as recorded; it does not create motion work or
+infer another state change. The event appears in the bounded activity history.
+This repository currently has no separately configured doorbell notification
+workflow to trigger. Other unrecognized event types are retained for diagnosis
+and cause no inferred product action.
 
 ## Verification limits
 

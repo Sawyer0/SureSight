@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d560cf2cf7a68d402b2974376d1accb74faf052dac2a6918f4a83fb5124bbc92",
+  "pageVersion": "sha256:52a3694bef09b9c95bcf4cb3333fa180e0cd7ae8f8cf38e3beb084d6765c3d1f",
   "claims": [
     {
       "id": "claim_192895d227a846afb2148f943692feff",
       "statement": "The browser API client requires an explicitly configured API URL, enforces HTTPS outside localhost, includes browser credentials, and validates response bodies with Zod schemas.",
       "evidence": [
         {
-          "resource": "repo://apps/web/src/lib/api.ts#L1-L90",
-          "version": "repo-lines-v1:sha256:dc1a6853e7eb4ce74ffa6e181afdbe503f35f08b0b591830202cd161f0a58117:eyJzZWxlY3RlZExpbmVDb3VudCI6OTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxNDUyODY0YjBkOTZlZmU4NjkxNmZmNzQ1YTBmNzdhYzcwYjMyNjU4NWMwZWFmNWMzNGY5ZTRhNGY2ZmJmNjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4MDcwZDljOGM2YWY1MmZhMDc5ODMwY2Q0ZTViMDdiZmJhZTNkZjdjYTg0ZDQ1MTZmNDU1YzVjMDQ3MmExY2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg0YzU0ZmRhNDM4Yjg0NDg3NjMwNzkwOGM4YTFhYWNjODUwYTI1OTc4MTI0MGE0MTFhNjU3YzBlZWJmYmNkODkifQ"
+          "resource": "repo://apps/web/src/lib/api.ts#L1-L95",
+          "version": "repo-lines-v1:sha256:49fafdfc8db19e9b64de2b3a032b5ddaaa77c4159097359c9d641a9b5db75ec3:eyJzZWxlY3RlZExpbmVDb3VudCI6OTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxNDUyODY0YjBkOTZlZmU4NjkxNmZmNzQ1YTBmNzdhYzcwYjMyNjU4NWMwZWFmNWMzNGY5ZTRhNGY2ZmJmNjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4MDcwZDljOGM2YWY1MmZhMDc5ODMwY2Q0ZTViMDdiZmJhZTNkZjdjYTg0ZDQ1MTZmNDU1YzVjMDQ3MmExY2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg0YzU0ZmRhNDM4Yjg0NDg3NjMwNzkwOGM4YTFhYWNjODUwYTI1OTc4MTI0MGE0MTFhNjU3YzBlZWJmYmNkODkifQ"
         }
       ]
     },
@@ -17,8 +17,8 @@
       "statement": "The API chat route derives the caller user from the verified session and resolves accepted home membership before forwarding a chat turn to the agent.",
       "evidence": [
         {
-          "resource": "repo://services/api/routes/chat.py#L1-L105",
-          "version": "repo-lines-v1:sha256:604df03e4fefc83fb13cc6b01011de1bf2f74b968a46c8ee8635c8ce6bbd7839:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlZDFiODYxZTY1YTkzZGFkNWVmY2IxMzdjYTA0OGVhOTRiMzE3OGM3MGQ5ZWIyZGFjOWQ2MzgyYmE1OTgyNzM4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0NGNkNGQ5NDg4OWQ5NTYzZjE2OTNkNjk4YTkyZjJhOGQyODhiMjExZjhmYmNmZGQ1OGI2ZDViODBiZTE4NGMzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhOTg5OGE1NjdlNzc4YjE3NGZkMjk3M2MyZmNmZjgzMzliNTYxNGU3ODFmZDM2OTU4YzcxNmIzZDUzOTc2ZDU3In0"
+          "resource": "repo://services/api/routes/chat.py#L1-L106",
+          "version": "repo-lines-v1:sha256:3ff88a22e9219a6c49bbc6cd6ed5fbffb7be3396a6b7d0218b6b162b054c9104:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlZDFiODYxZTY1YTkzZGFkNWVmY2IxMzdjYTA0OGVhOTRiMzE3OGM3MGQ5ZWIyZGFjOWQ2MzgyYmE1OTgyNzM4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0NGNkNGQ5NDg4OWQ5NTYzZjE2OTNkNjk4YTkyZjJhOGQyODhiMjExZjhmYmNmZGQ1OGI2ZDViODBiZTE4NGMzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhOTg5OGE1NjdlNzc4YjE3NGZkMjk3M2MyZmNmZjgzMzliNTYxNGU3ODFmZDM2OTU4YzcxNmIzZDUzOTc2ZDU3In0"
         }
       ]
     },
@@ -41,10 +41,28 @@
           "version": "repo-file-v1:sha256:8ab03108e9b809ac306b806b9c89187bf3edebfe13d68a228ff153d46f3d2b7f"
         }
       ]
+    },
+    {
+      "id": "claim_dcf5e2384eed49e1ae909a22442ddbab",
+      "statement": "The auth/me API returns each membership's access-level role and independent is_person_at_home flag, which the virtual-sensor consent panel uses to identify the resident.",
+      "evidence": [
+        {
+          "resource": "repo://apps/web/src/components/VirtualSensorConsent.tsx",
+          "version": "repo-file-v1:sha256:95517479911948713175123987cf7c655c8a3bc7a6783dc63cc2f1a282141132"
+        },
+        {
+          "resource": "repo://apps/web/src/lib/api.ts",
+          "version": "repo-file-v1:sha256:e9b97a892e03e074b447b5d85fc33431828c4e3611f091a6720ae77784ff41bf"
+        },
+        {
+          "resource": "repo://services/api/routes/email_auth.py",
+          "version": "repo-file-v1:sha256:7f70c0b7bb246df79e93962d26ba4aa1a1827c0f84d78b4a5bda39002f8d96b8"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

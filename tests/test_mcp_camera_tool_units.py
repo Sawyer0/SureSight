@@ -1,24 +1,29 @@
+# pyright: reportPrivateUsage=false
 """Focused deterministic tests for camera access and media boundaries."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import cast
+from types import SimpleNamespace
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
 from psycopg import Connection
+from services.mcp import camera_check_tool
 from services.mcp.camera_tool_access import (
     camera_access_error,
     consume_camera_check,
     media_get_access_error,
 )
+from services.mcp.camera_tool_queries import CameraRecord
 from services.mcp.media_get_tool import parse_media_timestamp
 
 from suresight_core.authz.session_tokens import MemberAccessRole, SessionClaims
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.vision.media_store import MediaStore
+from suresight_core.vision.settings import VisionSettings
 
 
 class FakeCursor:
@@ -191,3 +196,87 @@ def test_media_timestamp_requires_timezone_and_rejects_future() -> None:
     future = (datetime.now(UTC).replace(year=datetime.now(UTC).year + 1)).isoformat()
     with pytest.raises(ValueError, match="cannot be in the future"):
         parse_media_timestamp(future, "at")
+
+
+@pytest.mark.asyncio
+async def test_camera_check_all_results_keep_camera_and_check_time_separate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec task 3.3: all-camera checks return independent camera/time records."""
+    home_id = uuid4()
+    now = datetime(2026, 12, 12, 10, 30, tzinfo=UTC)
+    cameras = [
+        CameraRecord(
+            home_id,
+            uuid4(),
+            "cam-1",
+            "Front door",
+            "ring-1",
+            "wired",
+            "none",
+            True,
+            None,
+            None,
+        ),
+        CameraRecord(
+            home_id,
+            uuid4(),
+            "cam-2",
+            "Back door",
+            "ring-2",
+            "wired",
+            "none",
+            True,
+            None,
+            None,
+        ),
+    ]
+
+    async def check_one(*args: object) -> dict[str, object]:
+        camera = cast(CameraRecord, args[1])
+        return {"status": "CLEAR", "summary": f"Result for {camera.short_ref}"}
+
+    def fake_vision(_settings: VisionSettings) -> object:
+        return object()
+
+    monkeypatch.setattr(camera_check_tool, "BedrockVision", fake_vision)
+    monkeypatch.setattr(camera_check_tool, "_check_camera", check_one)
+    results = await camera_check_tool._check_cameras(
+        cast(Any, SimpleNamespace(vision_settings=object())),
+        cameras,
+        cast(Any, object()),
+        None,
+        now,
+        "request-id",
+        cast(Any, object()),
+    )
+
+    assert [result["device"] for result in results] == ["cam-1", "cam-2"]
+    assert [result["name"] for result in results] == ["Front door", "Back door"]
+    assert [result["checked_at"] for result in results] == [now.isoformat(), now.isoformat()]
+    assert [result["summary"] for result in results] == [
+        "Result for cam-1",
+        "Result for cam-2",
+    ]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Who is this person?",
+        "Identify the visitor.",
+        "What is their routine?",
+        "Is the home occupied?",
+        "Is this an intruder?",
+        "Is there a security threat?",
+        "Is this an emergency; call 911.",
+    ],
+)
+def test_camera_check_rejects_nonidentifying_and_security_claims(question: str) -> None:
+    """OpenSpec task 3.3: camera prompts reject identity, occupancy, and threat claims."""
+    assert camera_check_tool._UNSAFE_QUESTION.search(question) is not None
+
+
+def test_camera_check_keeps_visible_scene_question_available() -> None:
+    """OpenSpec task 3.3: visible-scene questions remain available within the bounds."""
+    assert camera_check_tool._UNSAFE_QUESTION.search("Is a bicycle visible by the door?") is None

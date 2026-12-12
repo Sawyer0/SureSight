@@ -25,6 +25,7 @@ _INDEPENDENT_ACCESS_CHANGE_TYPES = frozenset(
         "set_person_at_home",
         "set_look_in_access",
         "set_camera_virtual_sensors",
+        "set_camera_event_checks",
     }
 )
 _INDEPENDENT_RESIDENT_CHANGE_TYPES = frozenset({"set_media_sharing"})

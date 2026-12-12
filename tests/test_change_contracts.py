@@ -36,6 +36,11 @@ _SAMPLES: dict[str, dict[str, object]] = {
         "is_solar": False,
         "package_crop_bbox": [0.05, 0.2, 0.95, 0.8],
     },
+    "set_camera_event_checks": {
+        "device_id": "cam-1",
+        "human_event_check_enabled": True,
+        "human_event_check_notify": ["m-2"],
+    },
     "set_alert_preferences": {"member_id": "m-2", "channels": ["push"]},
     "undo": {"change_id": "ch-1"},
     "export_data": {},
@@ -54,8 +59,8 @@ _SAMPLES: dict[str, dict[str, object]] = {
 
 def test_every_v1_change_type_has_a_strict_validated_contract() -> None:
     """Each allowed access-level type validates against its parameter contract."""
-    assert len(allowed_change_types("holder")) == 21
-    assert len(allowed_change_types("manager")) == 17
+    assert len(allowed_change_types("holder")) == 22
+    assert len(allowed_change_types("manager")) == 18
     assert allowed_change_types("circle_member") == ()
     assert set(_SAMPLES) == set(allowed_change_types("holder"))
 
@@ -114,6 +119,7 @@ def test_resident_flag_adds_only_resident_permissions_to_each_access_level() -> 
     assert resident_only <= manager_resident_types
     assert "set_camera_virtual_sensors" not in circle_nonresident_types
     assert "set_camera_virtual_sensors" in circle_resident_types
+    assert "set_camera_event_checks" not in circle_resident_types
     assert "set_manager" not in manager_resident_types
     assert "delete_all_data" not in manager_resident_types
     assert "set_person_at_home" in manager_resident_types

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3ac2d354e0f121395acf942ee425fdd7dfa2de4ff3d5165feebe00df1b36ee4e",
+  "pageVersion": "sha256:cc23c5d9749c07b8e919dca350bf19ff2e3342865bc23c16e602c1a1bee55e4d",
   "claims": [
     {
       "id": "claim_5102ec9ba1e54c23bcbfa58cc740eabc",
@@ -12,17 +12,21 @@
         },
         {
           "resource": "repo://tests/test_migration_cycle.py",
-          "version": "repo-file-v1:sha256:29eb338af390ccc1f55d1402c64a4d62e1fb34922c74e7da17c59e9b3f97eeeb"
+          "version": "repo-file-v1:sha256:7dbda864db6b06a10918c3541af298c34e890b7bb59dd4f13a9c016d497d6677"
         }
       ]
     },
     {
       "id": "claim_870009df769445efb57330e75279f831",
-      "statement": "The staging MCP inspector compares strict tools/list results against the checked-in contract for all ten role and look-in profiles.",
+      "statement": "The staging MCP inspector compares strict tools/list results against the checked-in contract for twelve human access-level, look-in, and person-at-home profiles plus the system-agent profile.",
       "evidence": [
         {
           "resource": "repo://scripts/check_staging_inspector.py",
-          "version": "repo-file-v1:sha256:4803e4053be7582e47590c8f77c98ec71815a3783942607f628df30257976e32"
+          "version": "repo-file-v1:sha256:81296db0c2048ed6316d63d227ce84aaeaddcc155d0d75b6c2033266826ab711"
+        },
+        {
+          "resource": "repo://services/mcp/tool_catalog.py",
+          "version": "repo-file-v1:sha256:ad90757763fcbee2d4d1dd96782b5b71fc464d0a8301af22ca2d37b446b2c361"
         },
         {
           "resource": "repo://tests/test_staging_inspector.py",
@@ -40,11 +44,11 @@
         },
         {
           "resource": "repo://scripts/run_tier1_gate.py",
-          "version": "repo-file-v1:sha256:fd1cd776f70f314b6018f1907ce6a31a82d10b0742cbfc362f768d4663edc00a"
+          "version": "repo-file-v1:sha256:a61dea019c1acb121ecc9decb96cba77bb8fb8bb1e74465e2cac79e89c81e61d"
         },
         {
           "resource": "repo://tests/test_tier1_gate.py",
-          "version": "repo-file-v1:sha256:d8be45fcc76843d72c22019fb8fad75a39a464a73cced9b3b6e41b6752a6806e"
+          "version": "repo-file-v1:sha256:673da4b9fd0bf17dc5049f5bb80750ba866d0b5cbd7aecafcf18fc2919c7c5c7"
         }
       ]
     },
@@ -57,10 +61,32 @@
           "version": "repo-file-v1:sha256:0df6e8168382df4a6b06320a56fed3da2cb438b88d935323e3a489cd1f3fd7e8"
         }
       ]
+    },
+    {
+      "id": "claim_87c0594f9e174e5b88f647a91f37306d",
+      "statement": "Focused regression suites cover Ring event routing and metrics, package crop policy, camera health and visual checks, Alexa transition history, and MCP home activity.",
+      "evidence": [
+        {
+          "resource": "repo://tests/test_alexa_smart_home_transitions.py",
+          "version": "repo-file-v1:sha256:1f4e08dfb7354d8bede9ccb6e064401a9a790a574bdd4d5958d938180310a3e3"
+        },
+        {
+          "resource": "repo://tests/test_camera_health.py",
+          "version": "repo-file-v1:sha256:fbd5fa0580c59a29363fe568a0815235dcb42d495f7a44498b3de57af0eca4d9"
+        },
+        {
+          "resource": "repo://tests/test_package_detection.py",
+          "version": "repo-file-v1:sha256:4210171a1fb8c354f91daf7d65a45e8cb1009e2f7c967754dcbb704d35cf1e0a"
+        },
+        {
+          "resource": "repo://tests/test_ring_event_visual_routing.py",
+          "version": "repo-file-v1:sha256:642a5364bcbb336def5b2fd4d1b09487134a21304a96e028c805353a1209cf52"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T18:50:29.981Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

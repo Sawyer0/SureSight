@@ -31,6 +31,17 @@ CHANGE_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"device_id"}),
         frozenset({"package_watch_enabled", "is_solar", "package_crop_bbox"}),
     ),
+    "set_camera_event_checks": (
+        frozenset({"device_id"}),
+        frozenset(
+            {
+                "human_event_check_enabled",
+                "human_event_check_notify",
+                "vehicle_event_check_enabled",
+                "vehicle_event_check_notify",
+            }
+        ),
+    ),
     "set_alert_preferences": (frozenset({"member_id", "channels"}), frozenset({"quiet_hours"})),
     "undo": (frozenset({"change_id"}), frozenset()),
     "export_data": (frozenset(), frozenset()),
@@ -104,3 +115,12 @@ def _validate_cross_fields(kind: str, values: Mapping[str, object]) -> None:
         settings = {"package_watch_enabled", "is_solar", "package_crop_bbox"}
         if not settings.intersection(values):
             raise ChangeValidationError("A camera virtual-sensor setting is required")
+    if kind == "set_camera_event_checks":
+        settings = {
+            "human_event_check_enabled",
+            "human_event_check_notify_member_ids",
+            "vehicle_event_check_enabled",
+            "vehicle_event_check_notify_member_ids",
+        }
+        if not settings.intersection(values):
+            raise ChangeValidationError("A camera event-check setting is required")

@@ -9,6 +9,61 @@ from psycopg import Connection
 
 from suresight_core.alexa.smart_home_store import update_virtual_sensor
 
+_BAD_QUALITY_OUTCOMES = frozenset({"CAMERA_CANT_SEE", "CAMERA_MOVED"})
+_CLEAR_QUALITY_OUTCOMES = frozenset({"clear", "clear_no_change", "completed"})
+
+
+def record_camera_quality_observation(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    device_id: UUID,
+    observation_key: str,
+    outcome: str,
+    now: datetime,
+    request_id: str | None = None,
+) -> int | None:
+    """Apply one deduplicated quality outcome to the shared camera health state."""
+    if now.tzinfo is None or now.utcoffset() != UTC.utcoffset(now):
+        raise ValueError("now must be an aware UTC datetime")
+    if not observation_key or len(observation_key) > 200:
+        raise ValueError("observation_key must contain between 1 and 200 characters")
+    if outcome not in _BAD_QUALITY_OUTCOMES | _CLEAR_QUALITY_OUTCOMES:
+        return None
+    inserted = connection.execute(
+        """INSERT INTO app.camera_health_observations (
+               home_id, device_id, observation_key, outcome, observed_at
+           ) VALUES (%s, %s, %s, %s, %s)
+           ON CONFLICT (device_id, observation_key) DO NOTHING
+           RETURNING device_id""",
+        (home_id, device_id, observation_key, outcome, now),
+    ).fetchone()
+    if inserted is None:
+        return None
+    if outcome in _BAD_QUALITY_OUTCOMES:
+        row = connection.execute(
+            """UPDATE app.devices SET lens_strikes = lens_strikes + 1, updated_at = %s
+               WHERE home_id = %s AND id = %s AND lens_strikes < 2
+               RETURNING lens_strikes""",
+            (now, home_id, device_id),
+        ).fetchone()
+        if row is None:
+            strikes = None
+        elif type(row[0]) is not int:
+            raise RuntimeError("Postgres returned invalid camera lens strikes")
+        else:
+            strikes = row[0]
+    else:
+        row = connection.execute(
+            """UPDATE app.devices SET lens_strikes = 0, updated_at = %s
+               WHERE home_id = %s AND id = %s RETURNING lens_strikes""",
+            (now, home_id, device_id),
+        ).fetchone()
+        if row is None or type(row[0]) is not int:
+            raise RuntimeError("Camera health observation references a missing camera")
+        strikes = row[0]
+    refresh_camera_watching(connection, home_id, device_id, now, request_id)
+    return strikes
+
 
 def refresh_camera_watching(
     connection: Connection[tuple[object, ...]],

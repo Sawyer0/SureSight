@@ -4,9 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import cast
 
-import boto3  # pyright: ignore[reportMissingTypeStubs]
 import httpx
 from fastapi import FastAPI
 from opentelemetry.metrics import CallbackOptions, Observation
@@ -31,7 +29,6 @@ from suresight_core.ring.settings import RingSettings
 from suresight_core.telemetry import configure_service_telemetry, create_observable_gauge
 from suresight_core.vision.package_detection import (
     PackageDetector,
-    RekognitionLabelsClient,
 )
 from suresight_core.vision.settings import VisionSettings
 
@@ -97,16 +94,7 @@ def _camera_worker_components(
     )
     detector = package_detector
     if detector is None and vision.bedrock_enabled:
-        region = vision.aws_region
-        if region is None:
-            raise ValueError("Enabled package analysis requires an AWS region")
-        detector = PackageDetector(
-            vision,
-            cast(
-                RekognitionLabelsClient,
-                boto3.client("rekognition", region_name=region),  # pyright: ignore[reportUnknownMemberType]
-            ),
-        )
+        detector = PackageDetector(vision)
     return executor, detector
 
 

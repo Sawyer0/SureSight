@@ -37,7 +37,12 @@ const LiveSessionSchema = z.object({
 const AuthMeSchema = z.object({
   user_id: z.string().uuid(),
   email: z.string().email(),
-  memberships: z.array(z.object({ home_id: z.string().uuid(), member_id: z.string().uuid(), role: z.string() })),
+  memberships: z.array(z.object({
+    home_id: z.string().uuid(),
+    member_id: z.string().uuid(),
+    role: z.string(),
+    is_person_at_home: z.boolean(),
+  })),
   phone_e164: z.string().nullable(),
   phone_verified_at: z.string().datetime({ offset: true }).nullable(),
 });

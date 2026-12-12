@@ -74,4 +74,5 @@ def process_one_ring_webhook_followup(
         now,
         None if metrics is None else metrics.observe_ring_webhook_age,
         None if metrics is None else metrics.observe_ring_token_refresh_failure,
+        None if metrics is None else metrics.observe_unknown_ring_subtype,
     )
