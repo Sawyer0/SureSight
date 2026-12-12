@@ -7,11 +7,7 @@ from pathlib import Path
 import yaml
 
 ALERT_PATH = (
-    Path(__file__).parents[1]
-    / "ops"
-    / "grafana"
-    / "alerts"
-    / "telemetry-exporter-unhealthy.yaml"
+    Path(__file__).parents[1] / "ops" / "grafana" / "alerts" / "telemetry-exporter-unhealthy.yaml"
 )
 
 

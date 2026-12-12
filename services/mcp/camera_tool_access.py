@@ -116,9 +116,7 @@ def consume_camera_check(
         return False
     if not isinstance(row[0], int):
         raise RuntimeError("Postgres returned a non-integer camera-check usage count")
-    record_postgres_rate_limit_decision(
-        "camera_check", "allowed" if row[0] <= 3 else "rejected"
-    )
+    record_postgres_rate_limit_decision("camera_check", "allowed" if row[0] <= 3 else "rejected")
     return row[0] <= 3
 
 

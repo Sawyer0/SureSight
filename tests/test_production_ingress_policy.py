@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import Any, cast
 
 import yaml
 
@@ -12,20 +13,23 @@ class CloudFormationLoader(yaml.SafeLoader):
     """Load CloudFormation YAML tags into inspectable intrinsic-function values."""
 
 
-def _construct_intrinsic(loader: CloudFormationLoader, tag_suffix: str, node: yaml.Node):
+def _construct_intrinsic(loader: CloudFormationLoader, tag_suffix: str, node: yaml.Node) -> Any:
     tag = tag_suffix.lstrip("!")
     if isinstance(node, yaml.ScalarNode):
         value = loader.construct_scalar(node)
     elif isinstance(node, yaml.SequenceNode):
         value = loader.construct_sequence(node)
-    else:
+    elif isinstance(node, yaml.MappingNode):
         value = loader.construct_mapping(node)
+    else:
+        raise TypeError("Unsupported CloudFormation YAML node")
     return {f"Fn::{tag}" if tag not in {"Ref", "Condition"} else tag: value}
 
 
-CloudFormationLoader.add_multi_constructor("!", _construct_intrinsic)
+cast(Any, CloudFormationLoader).add_multi_constructor("!", _construct_intrinsic)
 
 TEMPLATE_PATH = Path(__file__).parents[1] / "infra" / "production-ingress.yml"
+Template = dict[str, Any]
 EXCLUDED_CALLBACKS = {
     "/webhooks/ring",
     "/alexa",
@@ -33,20 +37,20 @@ EXCLUDED_CALLBACKS = {
 }
 
 
-def _load_template() -> dict:
+def _load_template() -> Template:
     with TEMPLATE_PATH.open(encoding="utf-8") as template_file:
-        return yaml.load(template_file, Loader=CloudFormationLoader)
+        return cast(Template, yaml.load(template_file, Loader=CloudFormationLoader))
 
 
-def _rate_scope_down_statement(template: dict) -> dict:
+def _rate_scope_down_statement(template: Template) -> Any:
     rule = template["Resources"]["IngressWebAcl"]["Properties"]["Rules"][0]
     return rule["Statement"]["RateBasedStatement"]["ScopeDownStatement"]
 
 
-def _matches_exclusion(template: dict, method: str, path: str) -> bool:
-    statements = _rate_scope_down_statement(template)["NotStatement"]["Statement"][
-        "AndStatement"
-    ]["Statements"]
+def _matches_exclusion(template: Template, method: str, path: str) -> bool:
+    statements = _rate_scope_down_statement(template)["NotStatement"]["Statement"]["AndStatement"][
+        "Statements"
+    ]
     excluded_method = statements[0]["ByteMatchStatement"]["SearchString"]
     excluded_paths = {
         statement["ByteMatchStatement"]["SearchString"]
@@ -61,20 +65,26 @@ def test_rate_rule_matches_ordinary_paths_and_excludes_only_callbacks() -> None:
     scope_down = _rate_scope_down_statement(template)
     assert rule["Statement"]["RateBasedStatement"]["AggregateKeyType"] == "IP"
     assert "Ref" in rule["Statement"]["RateBasedStatement"]["Limit"]
-    assert scope_down["NotStatement"]["Statement"]["AndStatement"]["Statements"][0][
-        "ByteMatchStatement"
-    ]["SearchString"] == "POST"
-    assert template["Resources"]["IngressWebAcl"]["Properties"]["VisibilityConfig"][
-        "CloudWatchMetricsEnabled"
-    ] is True
+    assert (
+        scope_down["NotStatement"]["Statement"]["AndStatement"]["Statements"][0][
+            "ByteMatchStatement"
+        ]["SearchString"]
+        == "POST"
+    )
+    assert (
+        template["Resources"]["IngressWebAcl"]["Properties"]["VisibilityConfig"][
+            "CloudWatchMetricsEnabled"
+        ]
+        is True
+    )
     assert "RateLimitMetricName" in template["Outputs"]
     assert "AllowedRequestsMetricName" in template["Outputs"]
 
     uri_paths = {
         statement["ByteMatchStatement"]["SearchString"]
-        for statement in scope_down["NotStatement"]["Statement"]["AndStatement"]["Statements"][
-            1
-        ]["OrStatement"]["Statements"]
+        for statement in scope_down["NotStatement"]["Statement"]["AndStatement"]["Statements"][1][
+            "OrStatement"
+        ]["Statements"]
     }
     assert uri_paths == EXCLUDED_CALLBACKS
     assert not _matches_exclusion(template, "GET", "/alexa")
@@ -95,8 +105,7 @@ def test_callback_paths_still_route_to_api_and_app_authentication_remains_presen
         for path in parameter["Default"].split(",")
     ]
     assert all(
-        any(fnmatchcase(path, pattern) for pattern in patterns)
-        for path in EXCLUDED_CALLBACKS
+        any(fnmatchcase(path, pattern) for pattern in patterns) for path in EXCLUDED_CALLBACKS
     )
     assert {
         "/auth/*",

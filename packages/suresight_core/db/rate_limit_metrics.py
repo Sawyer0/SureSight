@@ -23,5 +23,3 @@ def record_postgres_rate_limit_decision(
     if operation not in _OPERATIONS or decision not in _DECISIONS:
         raise ValueError("Rate limit metric labels must use registered values")
     _COUNTER.add(1, {"operation": operation, "decision": decision})
-
-

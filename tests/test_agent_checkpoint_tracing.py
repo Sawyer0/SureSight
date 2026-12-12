@@ -25,9 +25,7 @@ async def test_checkpoint_read_write_and_list_operations_create_named_spans(
         span_names.append(name)
         yield object()
 
-    async def get_tuple(
-        self: AsyncPostgresSaver, config: dict[str, Any]
-    ) -> CheckpointTuple | None:
+    async def get_tuple(self: AsyncPostgresSaver, config: dict[str, Any]) -> CheckpointTuple | None:
         del self, config
         return None
 

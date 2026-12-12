@@ -35,9 +35,8 @@ def test_postgres_rate_limit_metric_has_only_fixed_decision_labels(
 
 def test_postgres_rate_limit_metric_rejects_unbounded_labels() -> None:
     try:
-        rate_limit_metrics.record_postgres_rate_limit_decision(
-            "account-123", "allowed"  # type: ignore[arg-type]
-        )
+        operation = cast(rate_limit_metrics.RateLimitOperation, "account-123")
+        rate_limit_metrics.record_postgres_rate_limit_decision(operation, "allowed")
     except ValueError as error:
         assert str(error) == "Rate limit metric labels must use registered values"
     else:

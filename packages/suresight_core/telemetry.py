@@ -269,7 +269,7 @@ def _configure_sdk(service_name: str, endpoint: str | None, headers: str | None)
                 raise RuntimeError("OTLP endpoint changed after telemetry initialization")
             return
         resource = Resource.create({"service.name": service_name})
-        signal_endpoints = _signal_endpoints(endpoint)
+        signal_endpoints = otlp_signal_endpoints(endpoint)
         tracer_provider = TracerProvider(resource=resource)
         tracer_provider.add_span_processor(RequestIdSpanProcessor())
         span_exporter = OTLPSpanExporter(
@@ -401,10 +401,7 @@ def configure_psycopg_instrumentation(tracer_provider: TracerProvider) -> None:
 
 def exporter_health_observations(options: CallbackOptions) -> Sequence[Observation]:
     del options
-    return [
-        Observation(value, {"signal": signal})
-        for signal, value in _EXPORTER_STATE.items()
-    ]
+    return [Observation(value, {"signal": signal}) for signal, value in _EXPORTER_STATE.items()]
 
 
 def exporter_health_snapshot() -> dict[str, int]:
@@ -521,12 +518,9 @@ def _signal_endpoint(endpoint: str, signal: str) -> str:
     return endpoint if endpoint.endswith(path) else endpoint.rstrip("/") + path
 
 
-def _signal_endpoints(endpoint: str) -> dict[str, str]:
+def otlp_signal_endpoints(endpoint: str) -> dict[str, str]:
     """Return the OTLP HTTP destination used by every configured signal."""
-    return {
-        signal: _signal_endpoint(endpoint, signal)
-        for signal in ("logs", "metrics", "traces")
-    }
+    return {signal: _signal_endpoint(endpoint, signal) for signal in ("logs", "metrics", "traces")}
 
 
 def current_request_id() -> str | None:
