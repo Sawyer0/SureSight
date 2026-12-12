@@ -375,6 +375,9 @@ def _enqueue_event_visual_checks(
     subtype = _ring_motion_subtype(event.payload)
     if subtype not in {"human", "vehicle"}:
         return 0
+    timestamp = _ring_provider_timestamp(event.payload)
+    if timestamp is None:
+        return 0
     feature = subtype
     enabled_column = f"{feature}_event_check_enabled"
     query = sql.SQL("""SELECT device.id
@@ -392,7 +395,6 @@ def _enqueue_event_visual_checks(
         ORDER BY device.id""").format(sql.Identifier(enabled_column))
     rows = connection.execute(query, (home_id, source)).fetchall()
     inserted = 0
-    timestamp = _ring_provider_timestamp(event.payload)
     for (device_id,) in rows:
         if not isinstance(device_id, UUID):
             raise RuntimeError("Postgres returned invalid camera event-check settings")

@@ -42,11 +42,10 @@ class _Connection:
         raise AssertionError(f"Unexpected query: {query_text}")
 
 
-def _event(subtype: str | None) -> RingWebhookEvent:
-    attributes: dict[str, object] = {
-        "source": "provider-camera-id",
-        "timestamp": "2026-12-12T10:30:00Z",
-    }
+def _event(subtype: str | None, timestamp: str | None = "2026-12-12T10:30:00Z") -> RingWebhookEvent:
+    attributes: dict[str, object] = {"source": "provider-camera-id"}
+    if timestamp is not None:
+        attributes["timestamp"] = timestamp
     if subtype is not None:
         attributes["sub_type"] = subtype
     return RingWebhookEvent(
@@ -104,5 +103,25 @@ def test_unknown_or_missing_subtype_does_not_enqueue_visual_check() -> None:
         )
         assert inserted == 0
 
+    assert connection.queries == []
+    assert connection.inserts == []
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_missing_provider_timestamp_skips_event_visual_check() -> None:
+    """OpenSpec task 3.2: skip the check when an event-associated frame cannot be selected."""
+    connection = _Connection(uuid4())
+
+    inserted = _enqueue_event_visual_checks(
+        cast(Connection[tuple[object, ...]], connection),
+        uuid4(),
+        "provider-camera-id",
+        _event("human", timestamp=None),
+        uuid4(),
+        datetime(2026, 12, 12, 10, 30, tzinfo=UTC),
+        "01JGPQX0Y1Z9M5W3STAKF0V6RM",
+    )
+
+    assert inserted == 0
     assert connection.queries == []
     assert connection.inserts == []
