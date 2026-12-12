@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:78de8278990f5a4be1b74115046d84599e8b207080d8f7407b83222cace722a5",
+  "pageVersion": "sha256:cc23c5d9749c07b8e919dca350bf19ff2e3342865bc23c16e602c1a1bee55e4d",
   "claims": [
     {
       "id": "claim_5102ec9ba1e54c23bcbfa58cc740eabc",
@@ -72,11 +72,11 @@
         },
         {
           "resource": "repo://tests/test_camera_health.py",
-          "version": "repo-file-v1:sha256:8f235c223ef827827c40bfcb974a45becf8401ee23cd931c5955184055e81e00"
+          "version": "repo-file-v1:sha256:fbd5fa0580c59a29363fe568a0815235dcb42d495f7a44498b3de57af0eca4d9"
         },
         {
           "resource": "repo://tests/test_package_detection.py",
-          "version": "repo-file-v1:sha256:068dd32e6bf73f1f284472cef5e3caa6fdb499bf16c013274412a0619ed89f86"
+          "version": "repo-file-v1:sha256:4210171a1fb8c354f91daf7d65a45e8cb1009e2f7c967754dcbb704d35cf1e0a"
         },
         {
           "resource": "repo://tests/test_ring_event_visual_routing.py",
@@ -87,6 +87,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T15:04:47.104Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

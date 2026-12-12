@@ -5,7 +5,7 @@ description: Explains how SureSight separates application state from agent check
 tags: [persistence, authorization, postgres, security]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-b79fbbd921df689b4bbdc82f
     resource: repo://docker-compose.yml
@@ -33,13 +33,21 @@ sources:
     resource: repo://packages/suresight_core/db/readiness.py
   - id: openwiki-source-9380354b377a170b55bb380e
     resource: repo://packages/suresight_core/ring/home_activity.py
+  - id: openwiki-source-edeb77f70aa2a875a4000659
+    resource: repo://packages/suresight_core/ring/webhook_followups.py
   - id: openwiki-source-3e527b7da39d998004367347
     resource: repo://services/mcp/authentication.py
+  - id: openwiki-source-3d3fead0d53cbae5c1d3f2c1
+    resource: repo://services/worker/camera_executor.py
   - id: openwiki-source-c217dd4aca4c6b85156280b9
     resource: repo://services/worker/package_watch_jobs.py
+  - id: openwiki-source-544d782703181952f7c89646
+    resource: repo://services/worker/watch_state.py
+  - id: openwiki-source-d0a06f7767bc01ec82746b7c
+    resource: repo://services/worker/worker_metrics.py
   - id: openwiki-source-c7daeffe317777757e921c55
     resource: repo://tests/test_import_boundaries.py
-generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
+generated: { by: "codex", at: "2026-12-12T16:36:57.048Z" }
 ---
 
 # Persistence and Authorization
@@ -60,12 +68,20 @@ changes are appended to `app.alexa_virtual_sensor_transitions`; repeated writes
 for the same request do not create another transition. The activity view reads
 these records without exposing provider identifiers or media.
 
+Unknown motion subtype counts can be queried by their exact label from the
+durable activity rows. The worker also emits the exact unknown label in
+structured logs while its metric remains one bounded aggregate counter.
+
 Package Waiting keeps compact crop signatures on the camera device row so a new
-event can be compared with the previous package-area view without retaining a
-frame. Camera quality outcomes are stored in an idempotency ledger keyed by
-observation source; repeated processing of the same frame or event cannot add
-another failure strike. Per-camera event-check configuration is stored with
-camera settings, while frame bytes remain in memory unless delivered to a user.
+Ring event can be compared with the previous package-area view without retaining
+a frame. A new eligible event is required after the 60-second per-camera
+cooldown; cooldown expiry does not schedule work. Battery cameras share a
+12-capture home-local-day limit, and Nova Lite runs only after quality checks
+and a qualifying crop change within the configured package drop zone. Camera
+quality outcomes are stored in an idempotency ledger keyed by observation
+source; repeated processing of the same frame or event cannot add another
+failure strike. Per-camera event-check configuration is stored with camera
+settings, while frame bytes remain in memory unless delivered to a user.
 
 ## Database roles and connections
 

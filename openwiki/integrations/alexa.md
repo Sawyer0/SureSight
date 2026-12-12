@@ -5,7 +5,7 @@ description: Covers the custom Alexa skill and Smart Home relay paths, consent-g
 tags: [alexa, integration, check-ins, virtual-sensors]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-e6b3b56e5b1251e492e7de7a
     resource: repo://packages/suresight_core/alexa/reminders.py

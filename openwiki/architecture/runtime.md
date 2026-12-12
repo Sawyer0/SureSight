@@ -5,7 +5,7 @@ description: Maps SureSight's web companion and four Python services, their runt
 tags: [architecture, runtime, services, boundaries]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-b79fbbd921df689b4bbdc82f
     resource: repo://docker-compose.yml
@@ -31,7 +31,9 @@ sources:
     resource: repo://services/worker/main.py
   - id: openwiki-source-c23960ef61b22102d81c3551
     resource: repo://services/worker/runner.py
-generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
+  - id: openwiki-source-c72fe7666b876fb3c467bbc6
+    resource: repo://tests/test_mcp_camera_tool_units.py
+generated: { by: "codex", at: "2026-12-12T16:36:57.048Z" }
 ---
 
 # Runtime Architecture
@@ -70,9 +72,10 @@ jobs. The worker checks the home's paid-feature entitlement before dispatching
 them, then revalidates the relevant camera settings and consent in the owning
 handler. Package checks compare eligible event-associated crops before model
 classification; visual checks use the event-associated frame and return a
-bounded visible-scene result. Camera quality observations from these paths,
-nightly sweeps, watches, and authorized camera checks feed the same per-camera
-health evaluator.
+bounded visible-scene result. On-demand multi-camera checks return one result
+per camera with that camera's name and check time. Camera quality observations
+from package and visual checks, nightly sweeps, watches, and authorized
+on-demand checks feed the same idempotent per-camera health evaluator.
 
 ## Local runtime
 

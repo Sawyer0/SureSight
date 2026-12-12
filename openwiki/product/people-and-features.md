@@ -5,7 +5,7 @@ description: Explains the people SureSight is designed for, the user-facing work
 tags: [product, users, features, safety]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:21:50.494Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-b700cc2449edf563a35dcad9
     resource: repo://packages/suresight_core/alembic/versions/029_household_role_model.sql

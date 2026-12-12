@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:90b40afc0d6032e0edcf5f49b69b849a24582417b4aab6cd16b3500a8052d128",
+  "pageVersion": "sha256:d94e50e78e5005747a7d5d7e026c5ef2b4fe7a6089ebe838094de23e23e1d4e4",
   "claims": [
     {
       "id": "claim_4359debdf8e34cf889738cbc6a0c264a",
@@ -68,7 +68,7 @@
         },
         {
           "resource": "repo://packages/suresight_core/ring/home_activity.py",
-          "version": "repo-file-v1:sha256:196f4276b13d2b02487db0d56d04ad3c1c72b423fda4d5e845e2b0475fa1a49f"
+          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
         }
       ]
     },
@@ -96,7 +96,7 @@
         },
         {
           "resource": "repo://services/worker/package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:3c166d5f917c797efd1de24b46b2af286b53a3477700abe577040ddefeb283dd"
+          "version": "repo-file-v1:sha256:fc2cf62f04afe4ad8679d223ffac8071e1967c7e2d48c90ba60cab306fa1616b"
         }
       ]
     },
@@ -113,10 +113,46 @@
           "version": "repo-file-v1:sha256:66a4d83872a17f2f2d439732bfbcc1ca5da423ec2a23765e5bde8e573f96735a"
         }
       ]
+    },
+    {
+      "id": "claim_64446050c4fb4903b127389d86edb798",
+      "statement": "Unknown Ring motion subtype counts can be queried by exact label from durable activity rows, while structured logs preserve the exact label and metrics keep only a bounded aggregate counter.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/home_activity.py",
+          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
+        },
+        {
+          "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
+          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
+        },
+        {
+          "resource": "repo://services/worker/worker_metrics.py",
+          "version": "repo-file-v1:sha256:f3cf8bc14bd4d209524b05e253a5d95ed475634477ef36a45c6e4ddb5189e263"
+        }
+      ]
+    },
+    {
+      "id": "claim_fb986dcab3214e7fbeb2d3783efec5ad",
+      "statement": "Package looks require a new event after a 60-second per-camera cooldown; battery cameras are capped at 12 automated looks per home-local day, and Nova Lite runs only after quality checks and a qualifying package-drop-zone crop change.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/camera_executor.py",
+          "version": "repo-file-v1:sha256:ec74803541277aa57bbc7f8a4845465f9b1b82227a3bd50f6c831a395ad40f1d"
+        },
+        {
+          "resource": "repo://services/worker/package_watch_jobs.py",
+          "version": "repo-file-v1:sha256:fc2cf62f04afe4ad8679d223ffac8071e1967c7e2d48c90ba60cab306fa1616b"
+        },
+        {
+          "resource": "repo://services/worker/watch_state.py",
+          "version": "repo-file-v1:sha256:334d324820e853a4a857a299b27dabbfac65945d084f9c61c6e2eb3a028f53fa"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T15:04:47.104Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

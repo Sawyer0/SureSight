@@ -5,7 +5,7 @@ description: Explains consented daily check-in scheduling, resident answer actio
 tags: [check-ins, consent, escalation, notifications]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-3c833cdd6af7b8d14cdb5294
     resource: repo://docs/concepts_brief.md

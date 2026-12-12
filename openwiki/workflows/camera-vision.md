@@ -5,7 +5,7 @@ description: Traces camera authorization through recent-media capture, quality c
 tags: [camera, vision, privacy, live-view]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-2ad9236fc39ea242156f9d34
     resource: repo://packages/suresight_core/vision/bedrock_vision.py
@@ -13,10 +13,18 @@ sources:
     resource: repo://packages/suresight_core/vision/capture.py
   - id: openwiki-source-54d6bd3115f67564dffa7585
     resource: repo://packages/suresight_core/vision/media_store.py
+  - id: openwiki-source-89c4f03f92480cc03d9bd847
+    resource: repo://services/mcp/camera_check_tool.py
   - id: openwiki-source-3d3fead0d53cbae5c1d3f2c1
     resource: repo://services/worker/camera_executor.py
   - id: openwiki-source-7f37c9ac763d468e6292b5f2
     resource: repo://services/worker/event_visual_checks.py
+  - id: openwiki-source-c217dd4aca4c6b85156280b9
+    resource: repo://services/worker/package_watch_jobs.py
+  - id: openwiki-source-c72fe7666b876fb3c467bbc6
+    resource: repo://tests/test_mcp_camera_tool_units.py
+  - id: openwiki-source-1da183e643c4daa13baa2ea3
+    resource: repo://tests/test_package_watch_jobs.py
   - id: openwiki-source-4e22c07c013a0c9fef7bd799
     resource: repo://tests/test_vision_delivery.py
   - id: openwiki-source-7453b8c21404356280ba8cf9

@@ -5,7 +5,7 @@ description: Explains durable notification routing, National Weather Service ale
 tags: [notifications, weather, billing, integrations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-e6d9cf01aa7437f2688e132e
     resource: repo://packages/suresight_core/billing/subscriptions.py

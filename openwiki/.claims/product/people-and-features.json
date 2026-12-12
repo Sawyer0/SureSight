@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7a18bb79d800226936009222023c464d4ab942fcb1e6f3631a276393d02d45b9",
+  "pageVersion": "sha256:c34ada3911493a369770495e0a6ab8d84d4b42bdefdbad3d4e90fe125f1bc031",
   "claims": [
     {
       "id": "claim_2f91d0e170cf49d38d2435bf1054feb0",
@@ -28,11 +28,11 @@
       "evidence": [
         {
           "resource": "repo://services/worker/package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:3c166d5f917c797efd1de24b46b2af286b53a3477700abe577040ddefeb283dd"
+          "version": "repo-file-v1:sha256:fc2cf62f04afe4ad8679d223ffac8071e1967c7e2d48c90ba60cab306fa1616b"
         },
         {
           "resource": "repo://tests/test_package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:88b51da9427c6758b9523a431dc023811ce0d48ac5d746b436d5a99355b28b6a"
+          "version": "repo-file-v1:sha256:57542fc725da720e825ad36d0000e5cd37d315721dfef2304d79362550a4feb9"
         }
       ]
     },
@@ -42,7 +42,7 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/vision/bedrock_vision.py",
-          "version": "repo-file-v1:sha256:b2b027c9a60f7c1cb7f71778844916f5b1713a31c5032ebeecbdf4972eaed413"
+          "version": "repo-file-v1:sha256:3090336877c8722a950ebaee1de4b47e9fb4a391cde8c2e1cc686b4dd9764019"
         },
         {
           "resource": "repo://services/worker/event_visual_checks.py",
@@ -67,6 +67,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T15:21:50.494Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

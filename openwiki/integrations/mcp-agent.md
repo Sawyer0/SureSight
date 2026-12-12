@@ -5,7 +5,7 @@ description: Explains how verified sessions shape the private MCP tool surface a
 tags: [mcp, agent, authorization, tools]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-3377292727df1cd0c7a0db51
     resource: repo://evals/mcp_tool_matrix.py
@@ -21,13 +21,17 @@ sources:
     resource: repo://services/mcp/home_read_views.py
   - id: openwiki-source-5e56b22d4acdc248417512b2
     resource: repo://services/mcp/tool_catalog.py
+  - id: openwiki-source-bd72dcac436b26fa2ca0e315
+    resource: repo://tests/test_agent_chat.py
   - id: openwiki-source-3a0f491b5fae43b35476e08a
     resource: repo://tests/test_agent_graph.py
+  - id: openwiki-source-f951c531fdf6a2453046b311
+    resource: repo://tests/test_agent_mcp_tools.py
   - id: openwiki-source-b54af5c0884a215ef306f091
     resource: repo://tests/test_mcp_home_read.py
   - id: openwiki-source-6ad1f1aab5f5b957989b32f5
     resource: repo://tests/test_mcp_tool_contract.py
-generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
+generated: { by: "codex", at: "2026-12-12T16:36:57.048Z" }
 ---
 
 # MCP Tools and Agent
@@ -68,9 +72,11 @@ virtual-sensor transitions, and camera job records in time order. It omits
 provider identifiers and media. Agent instructions require activity summaries
 to name the source and camera or sensor where available, identify missing
 history, and keep each camera's visual result separate without linking people
-or vehicles across cameras. Camera event-check preferences are configured
-through the approval-gated change flow and remain subject to camera look-in
-consent.
+or vehicles across cameras. If no retained records match, the agent says that
+no matching records were found instead of claiming that no activity occurred.
+Multi-camera answers name each camera and its check time independently. Camera
+event-check preferences are configured through the approval-gated change flow
+and remain subject to camera look-in consent.
 
 ## Agent conversations and resume
 

@@ -5,7 +5,7 @@ description: Maps the Next.js companion views to the authenticated API operation
 tags: [web, nextjs, ui, api]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-24482296911ab2a07271592a
     resource: repo://apps/web/src/components/ConfirmationView.tsx

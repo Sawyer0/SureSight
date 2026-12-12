@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cef9e7476612af8d58d7974e4ec7854b7fa62cf35ab90b346c2bfd1e34147ced",
+  "pageVersion": "sha256:59355580ce4ee5d903384a40878f42787b442080bc91eb4f0986e3ba0fdddd4a",
   "claims": [
     {
       "id": "claim_a6165df3c950475c950e02f128161846",
@@ -35,8 +35,8 @@
       "statement": "The agent graph applies model and tool call limits, retries transient failures, trims conversation history, and removes image blocks before messages are retained.",
       "evidence": [
         {
-          "resource": "repo://services/agent/graph.py#L1-L190",
-          "version": "repo-lines-v1:sha256:e0cce0e62f86071a135ad2e9a3cf43db02674b148fda1e1b6a6bb2591b33690e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzNTE2OGVjMTFkYzNjOWE2NWIwMGU2ZTY4ZTQ0M2ZhOWZlNTkyNTU1YmE1N2E5Mzc2Zjk3OWMyOWViZjRhODM2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwNGZmYjRkMDZiNTA0ZjAzM2ZkMTlmYTQwMjVmZjQyMDUyZGRjZmVlYjI3MWQ1OWIyMjNlM2QwNTcyYmIyYjJlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+          "resource": "repo://services/agent/graph.py#L1-L191",
+          "version": "repo-lines-v1:sha256:78ae3c1375551749e953360dfba831342b4a54c41b1069aed2dc0943970cc747:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzNTE2OGVjMTFkYzNjOWE2NWIwMGU2ZTY4ZTQ0M2ZhOWZlNTkyNTU1YmE1N2E5Mzc2Zjk3OWMyOWViZjRhODM2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwNGZmYjRkMDZiNTA0ZjAzM2ZkMTlmYTQwMjVmZjQyMDUyZGRjZmVlYjI3MWQ1OWIyMjNlM2QwNTcyYmIyYjJlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
         }
       ]
     },
@@ -70,11 +70,11 @@
       "evidence": [
         {
           "resource": "repo://services/agent/graph.py",
-          "version": "repo-file-v1:sha256:e0cce0e62f86071a135ad2e9a3cf43db02674b148fda1e1b6a6bb2591b33690e"
+          "version": "repo-file-v1:sha256:78ae3c1375551749e953360dfba831342b4a54c41b1069aed2dc0943970cc747"
         },
         {
           "resource": "repo://tests/test_agent_graph.py",
-          "version": "repo-file-v1:sha256:5c6d0c1cc8516a5400dfd9b3d3d9e8cec46a7f1b6d9574223309940080e9d197"
+          "version": "repo-file-v1:sha256:85a57597a84ca86fc8449df3194d9534a770dcc5fcd1efbc2723ba1e25244dc2"
         }
       ]
     },
@@ -91,10 +91,28 @@
           "version": "repo-file-v1:sha256:ad90757763fcbee2d4d1dd96782b5b71fc464d0a8301af22ca2d37b446b2c361"
         }
       ]
+    },
+    {
+      "id": "claim_8b538bfa2ec144a9a6a33cd31c33c18e",
+      "statement": "When no activity records match, the agent is instructed to say no matching records were found rather than infer that nothing happened; multi-camera answers identify each camera and check time separately.",
+      "evidence": [
+        {
+          "resource": "repo://services/agent/graph.py",
+          "version": "repo-file-v1:sha256:78ae3c1375551749e953360dfba831342b4a54c41b1069aed2dc0943970cc747"
+        },
+        {
+          "resource": "repo://tests/test_agent_chat.py",
+          "version": "repo-file-v1:sha256:76c6a578fae88751e5d3db1e3ae0ae2978f30dea310d93cc477b8b1c89ddfc45"
+        },
+        {
+          "resource": "repo://tests/test_agent_mcp_tools.py",
+          "version": "repo-file-v1:sha256:9c2d514b75454ba53668d7cda55d925a354a4c417172daa8aadfddb2872189c0"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T15:04:47.104Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

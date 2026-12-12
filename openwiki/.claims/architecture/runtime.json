@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5d8b6b00bb10e38a43c37d52017d604fce2d6f8dccca14fbbe2f4bbb8b311c2d",
+  "pageVersion": "sha256:29eb4195411ce305a3a135ceddbd65809efb8d5d2fb851eaf618da5a389fa003",
   "claims": [
     {
       "id": "claim_5d3e97e513854e22bf7fc36d88851eeb",
@@ -76,17 +76,31 @@
         },
         {
           "resource": "repo://services/mcp/camera_check_tool.py",
-          "version": "repo-file-v1:sha256:6da51c56be4b642aff5c730de62dc17b7ac08724ed3422ed411f6ca5aa3e0955"
+          "version": "repo-file-v1:sha256:7202997607abd5e5080a86098f70e8dcf3fbcce8557601e855068868b50f856e"
         },
         {
           "resource": "repo://services/worker/camera_dark.py",
           "version": "repo-file-v1:sha256:a197eb3f9e8b504ec212739fac31ae6ab4154c1afa343b36ecf5758d83c68208"
         }
       ]
+    },
+    {
+      "id": "claim_3621c41cc9684cc4afb8c2af532888db",
+      "statement": "An on-demand camera check returns a separate result for each selected camera and includes that camera's name and check time.",
+      "evidence": [
+        {
+          "resource": "repo://services/mcp/camera_check_tool.py",
+          "version": "repo-file-v1:sha256:7202997607abd5e5080a86098f70e8dcf3fbcce8557601e855068868b50f856e"
+        },
+        {
+          "resource": "repo://tests/test_mcp_camera_tool_units.py",
+          "version": "repo-file-v1:sha256:170fd4495271561aed1e273b3d25aa950e3b2dc106903ce3100f7ac9a6ed9f5f"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T15:04:47.104Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

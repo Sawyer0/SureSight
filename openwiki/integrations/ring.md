@@ -5,7 +5,7 @@ description: Documents the Ring OAuth token lifecycle, encrypted token storage, 
 tags: [ring, oauth, webhooks, tokens]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-35a1239809a24546c121264b
     resource: repo://packages/suresight_core/ring/crypto.py
@@ -23,7 +23,9 @@ sources:
     resource: repo://services/worker/ring_webhook_followups.py
   - id: openwiki-source-d0a06f7767bc01ec82746b7c
     resource: repo://services/worker/worker_metrics.py
-generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
+  - id: openwiki-source-99c9945eadc9136cfbdc1a5d
+    resource: repo://tests/test_worker_ring_webhook_followups.py
+generated: { by: "codex", at: "2026-12-12T16:36:57.048Z" }
 ---
 
 # Ring Integration
@@ -68,8 +70,16 @@ subtypes into a SureSight label. Motion follow-up carries the original event
 type and subtype into queued watch and package-watch jobs. Recognized subtype
 values can drive explicit product rules, while unknown values are retained and
 logged with their exact label for later review. A bounded aggregate counter
-tracks their volume without adding subtype labels to metric dimensions. The
-event vocabulary therefore stays open as Ring adds categories.
+tracks their volume without adding subtype labels to metric dimensions. Exact
+unknown-label counts can also be queried from the durable activity records.
+
+The worker dispatches device status, integration removal, subscriptions, motion,
+and `button_press` explicitly. A button press is retained as a distinct linked
+doorbell event and acknowledged as recorded; it does not create motion work or
+infer another state change. The event appears in the bounded activity history.
+This repository currently has no separately configured doorbell notification
+workflow to trigger. Other unrecognized event types are retained for diagnosis
+and cause no inferred product action.
 
 ## Verification limits
 

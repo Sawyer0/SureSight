@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:bcdcdb0e8ca9080bfc54b4e6caebe0b96ac42d4ec7aff46a5f9b8e92a7b3fbec",
+  "pageVersion": "sha256:1c09f20998da040b5de6aacf7152380fc389d7d3d24e950e1ebe05c551d1d263",
   "claims": [
     {
       "id": "claim_85a60b146f4840ba9956805d3f686a0f",
@@ -52,11 +52,11 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/ring/home_activity.py",
-          "version": "repo-file-v1:sha256:196f4276b13d2b02487db0d56d04ad3c1c72b423fda4d5e845e2b0475fa1a49f"
+          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:cf47d67ee99870d8c5fea5f94fd5b06d47ad753c8b2bd852c41200a02aa8db51"
+          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
         }
       ]
     },
@@ -66,7 +66,43 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:cf47d67ee99870d8c5fea5f94fd5b06d47ad753c8b2bd852c41200a02aa8db51"
+          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
+        },
+        {
+          "resource": "repo://services/worker/worker_metrics.py",
+          "version": "repo-file-v1:sha256:f3cf8bc14bd4d209524b05e253a5d95ed475634477ef36a45c6e4ddb5189e263"
+        }
+      ]
+    },
+    {
+      "id": "claim_395b9ed5ed3e448dbaa8a6a11ff17941",
+      "statement": "Ring button_press events are projected as distinct linked activity facts and acknowledged without scheduling motion work; no doorbell notification workflow is configured in the repository.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/home_activity.py",
+          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
+        },
+        {
+          "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
+          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
+        },
+        {
+          "resource": "repo://tests/test_worker_ring_webhook_followups.py",
+          "version": "repo-file-v1:sha256:27197901a0efa78d0b8d654ed1069e8e3de3896a2d0875af52bc0806a6753800"
+        }
+      ]
+    },
+    {
+      "id": "claim_bf0626ec8d4d4bf78e22a45f7d41f323",
+      "statement": "Unknown motion subtype exact-label counts are available from durable activity records, while metrics use only a bounded aggregate counter.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/home_activity.py",
+          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
+        },
+        {
+          "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
+          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
         },
         {
           "resource": "repo://services/worker/worker_metrics.py",
@@ -77,6 +113,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T15:04:47.104Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

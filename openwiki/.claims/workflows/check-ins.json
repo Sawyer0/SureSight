@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0e9e9aa651ecd4f316430dd355205b30b0ba5be3abf008934ce310049c2a33eb",
+  "pageVersion": "sha256:52d83fad6882b8cd8b03751537305ca0189ff8aef696087290c676bf5354d450",
   "claims": [
     {
       "id": "claim_d3b47278e4c94491bb870eaf62f97ed8",
@@ -49,7 +49,7 @@
       "statement": "SureSight does not automatically dispatch emergency services.",
       "evidence": [
         {
-          "resource": "repo://docs/concepts_brief.md#L57-L61",
+          "resource": "repo://docs/concepts_brief.md#L79-L83",
           "version": "repo-lines-v1:sha256:7edadb5d81988d42bb50e8726141608c439a26bfcfd56902a7c23795dced44c6:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2UxY2YyZWU0Y2RhOWQxNzMyYjA2N2Y2YjNhOTg1ODgwMGI5MDQzNWRjM2VmZTM5ODJhM2E3MTExOWJiNjIxMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiY2YxMzQyOTQ1N2NiMjQ0NGU2YjlhNjQ4NWFhYzdlYTQwNzVhYjU5NzA5NTgwODc4YmMyMWU1Yjc3Y2E1ODM3ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDQ5ZGNiMDI0NGYxOTIyZDgwNTgxZjE3NjFmNWRiZTA4NjNlZDM0OWQxZTQ1MjFkMDcxZjllZTMxM2Y0NTdhZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWRlY2NkMGRlN2ZiZTdhODRiYjE0NzgxZTk5MzI0ZWQyMzk4OTE0Y2UzNjE0ZGNjZWM3OWVhYzM4OGJkNDZmNyJ9"
         }
       ]
@@ -57,6 +57,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T15:04:47.104Z"
+    "at": "2026-12-12T16:36:57.048Z"
   }
 }

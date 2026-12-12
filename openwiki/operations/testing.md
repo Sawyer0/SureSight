@@ -5,7 +5,7 @@ description: Maps repository test and CI gates, disposable migration verificatio
 tags: [testing, ci, operations, migrations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T15:04:47.104Z
+    at: 2026-12-12T16:36:57.048Z
 sources:
   - id: openwiki-source-1bf8fe1675aaa5b52be51aeb
     resource: repo://.github/workflows/tier1-pr.yml
@@ -33,7 +33,7 @@ sources:
     resource: repo://tests/test_staging_inspector.py
   - id: openwiki-source-e18e678f31d0d030c1ccc6d0
     resource: repo://tests/test_tier1_gate.py
-generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
+generated: { by: "codex", at: "2026-12-12T16:36:57.048Z" }
 ---
 
 # Testing and Operations
@@ -83,15 +83,20 @@ configured URL and profile tokens.
 - `tests/test_migration_cycle.py`, `tests/test_tier1_gate.py`, and
   `tests/test_staging_inspector.py` verify the corresponding gate scripts.
 - `tests/test_ring_event_observability.py`,
-  `tests/test_ring_event_visual_routing.py`, and
+  `tests/test_ring_event_visual_routing.py`,
+  `tests/test_ring_home_activity.py`, and
   `tests/test_worker_ring_webhook_followups.py` cover Ring event preservation,
-  routing, and bounded unknown-subtype observability.
+  button handling, subtype routing, exact-label counts, and retries.
 - `tests/test_package_detection.py`, `tests/test_package_watch_jobs.py`,
   `tests/test_camera_health.py`, and `tests/test_event_visual_checks.py` cover
   package crop policy, shared quality evaluation, and configured visual checks.
+- `tests/test_mcp_camera_tool_units.py` and `tests/test_vision_delivery.py`
+  cover per-camera results, answer bounds, and prohibited visual claims.
 - `tests/test_alexa_smart_home_transitions.py` and
   `tests/test_mcp_home_read.py` cover sensor history and the bounded activity
   view; database-backed cases require the configured test database.
+- `tests/test_agent_mcp_tools.py`, `tests/test_agent_chat.py`, and
+  `tests/test_agent_graph.py` cover activity guidance and streamed answers.
 - Service and workflow-focused tests exercise Postgres state transitions,
   provider boundaries, and durable job behavior.
 
