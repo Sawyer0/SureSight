@@ -10,6 +10,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from opentelemetry import trace
+from psycopg import Connection, sql
 from psycopg.types.json import Jsonb
 
 from suresight_core.alexa.camera_health import refresh_camera_watching
@@ -23,6 +24,7 @@ from suresight_core.jobs.worker_jobs import (
 )
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.device_discovery import RingStatusResponse
+from suresight_core.ring.home_activity import project_ring_home_activity_event
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import RingLinkBrokenError
 from suresight_core.ring.webhook_events import (
@@ -39,6 +41,12 @@ logger = logging.getLogger(__name__)
 _DEVICE_STATUS_EVENTS = frozenset({"device_online", "device_offline"})
 _MOTION_EVENTS = frozenset({"motion_detected"})
 _SUBSCRIPTION_EVENTS = frozenset({"subscription_activated", "subscription_deactivated"})
+_KNOWN_EVENT_TYPES = _DEVICE_STATUS_EVENTS | _MOTION_EVENTS | _SUBSCRIPTION_EVENTS | frozenset(
+    {"app_integration_removed"}
+)
+_KNOWN_MOTION_SUBTYPES = frozenset(
+    {"human", "motion", "other_motion", "package_delivery", "vehicle"}
+)
 
 
 def process_one_ring_webhook_followup(
@@ -48,6 +56,7 @@ def process_one_ring_webhook_followup(
     now: datetime,
     observe_webhook_age: Callable[[float], None] | None = None,
     observe_refresh_failure: Callable[[], None] | None = None,
+    observe_unknown_subtype: Callable[[], None] | None = None,
 ) -> bool:
     """Claim and process one Ring webhook job with lease fencing."""
     with connect_worker_database(database_url) as connection:
@@ -72,6 +81,7 @@ def process_one_ring_webhook_followup(
                 now,
                 observe_webhook_age,
                 observe_refresh_failure,
+                observe_unknown_subtype,
             )
             if result is not None:
                 complete_webhook_job(database_url, job, worker_id, result, now, event_id)
@@ -106,9 +116,21 @@ def _dispatch(
     now: datetime,
     observe_webhook_age: Callable[[float], None] | None,
     observe_refresh_failure: Callable[[], None] | None,
+    observe_unknown_subtype: Callable[[], None] | None,
 ) -> Mapping[str, object] | None:
     with connect_worker_database(database_url) as connection:
         event = load_ring_webhook_event(connection, event_id)
+        with connection.transaction():
+            project_ring_home_activity_event(connection, event_id, event)
+    if event.event_type not in _KNOWN_EVENT_TYPES:
+        logger.warning(
+            "worker_ring_webhook_unknown_event_type",
+            extra={
+                "event": "worker_ring_webhook_unknown_event_type",
+                "event_type": event.event_type,
+            },
+        )
+    observe_unknown_motion_subtype(event, observe_unknown_subtype)
     if observe_webhook_age is not None:
         age_seconds = (now - event.received_at).total_seconds()
         if age_seconds < 0:
@@ -137,6 +159,28 @@ def _dispatch(
             database_url, ring_settings, job, event, now, observe_refresh_failure
         )
     return {"ignored": True, "event_type": event.event_type}
+
+
+def observe_unknown_motion_subtype(
+    event: RingWebhookEvent,
+    observe_unknown_subtype: Callable[[], None] | None,
+) -> None:
+    """Log exact unknown labels and increment only the bounded aggregate metric."""
+    if event.event_type not in _MOTION_EVENTS:
+        return
+    event_subtype = _ring_motion_subtype(event.payload)
+    if event_subtype is None or event_subtype in _KNOWN_MOTION_SUBTYPES:
+        return
+    if observe_unknown_subtype is not None:
+        observe_unknown_subtype()
+    logger.warning(
+        "worker_ring_webhook_unknown_subtype",
+        extra={
+            "event": "worker_ring_webhook_unknown_subtype",
+            "event_type": event.event_type,
+            "event_subtype": event_subtype,
+        },
+    )
 
 
 def _reconcile_subscriptions(
@@ -240,6 +284,9 @@ def _enqueue_motion_watch_looks(
                             "device_id": str(device_id),
                             "trigger": "motion",
                             "event_id": str(event_id),
+                            "event_type": event.event_type,
+                            "event_subtype": _ring_motion_subtype(event.payload),
+                            "provider_timestamp": _ring_provider_timestamp(event.payload),
                         }
                     ),
                     now,
@@ -256,7 +303,7 @@ def _enqueue_motion_watch_looks(
             (home_id, source),
         ).fetchall()
         package_inserted = 0
-        trigger = _package_motion_trigger(event.payload)
+        event_subtype = _ring_motion_subtype(event.payload)
         for (device_id,) in package_cameras:
             if not isinstance(device_id, UUID):
                 raise RuntimeError("Postgres returned an invalid package camera ID")
@@ -270,8 +317,11 @@ def _enqueue_motion_watch_looks(
                     Jsonb(
                         {
                             "device_id": str(device_id),
-                            "trigger": trigger,
+                            "trigger": "ring_event",
                             "event_id": str(event_id),
+                            "event_type": event.event_type,
+                            "event_subtype": event_subtype,
+                            "provider_timestamp": _ring_provider_timestamp(event.payload),
                         }
                     ),
                     now,
@@ -281,11 +331,85 @@ def _enqueue_motion_watch_looks(
                 ),
             )
             package_inserted += cursor.rowcount
-        return {"motion_watch_jobs": inserted, "package_watch_jobs": package_inserted}
+        visual_inserted = _enqueue_event_visual_checks(
+            connection,
+            home_id,
+            source,
+            event,
+            event_id,
+            now,
+            job.request_id,
+        )
+        return {
+            "motion_watch_jobs": inserted,
+            "package_watch_jobs": package_inserted,
+            "visual_check_jobs": visual_inserted,
+        }
 
 
-def _package_motion_trigger(payload: Mapping[str, object]) -> str:
-    """Use only the verified Ring event subtype to select the delivery fast path."""
+def _enqueue_event_visual_checks(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    source: str,
+    event: RingWebhookEvent,
+    event_id: UUID,
+    now: datetime,
+    request_id: str,
+) -> int:
+    """Queue an opt-in check only when its exact Ring subtype is enabled."""
+    subtype = _ring_motion_subtype(event.payload)
+    if subtype not in {"human", "vehicle"}:
+        return 0
+    feature = subtype
+    enabled_column = f"{feature}_event_check_enabled"
+    query = sql.SQL("""SELECT device.id
+        FROM app.devices AS device
+        JOIN app.homes AS home ON home.id = device.home_id
+        WHERE device.home_id = %s AND device.ring_device_id = %s
+          AND device.{} IS TRUE AND home.look_in_paused IS FALSE
+          AND EXISTS (
+              SELECT 1 FROM app.home_consents AS consent
+              JOIN app.members AS resident ON resident.id = consent.member_id
+              WHERE consent.home_id = home.id AND consent.purpose = 'look_in'
+                AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
+                AND resident.invite_status = 'accepted'
+          )
+        ORDER BY device.id""").format(sql.Identifier(enabled_column))
+    rows = connection.execute(query, (home_id, source)).fetchall()
+    inserted = 0
+    timestamp = _ring_provider_timestamp(event.payload)
+    for (device_id,) in rows:
+        if not isinstance(device_id, UUID):
+            raise RuntimeError("Postgres returned invalid camera event-check settings")
+        cursor = connection.execute(
+            """INSERT INTO app.worker_jobs
+               (kind, home_id, payload, run_at, idempotency_key, request_id, traceparent)
+               VALUES ('camera_event_check', %s, %s, %s, %s, %s, %s)
+               ON CONFLICT (idempotency_key) DO NOTHING""",
+            (
+                home_id,
+                Jsonb(
+                    {
+                        "device_id": str(device_id),
+                        "event_feature": feature,
+                        "event_id": str(event_id),
+                        "event_type": event.event_type,
+                        "event_subtype": subtype,
+                        "provider_timestamp": timestamp,
+                    }
+                ),
+                now,
+                f"camera-event-check:{event_id}:{device_id}:{feature}",
+                request_id,
+                current_traceparent(),
+            ),
+        )
+        inserted += cursor.rowcount
+    return inserted
+
+
+def _ring_motion_subtype(payload: Mapping[str, object]) -> str | None:
+    """Return the exact optional Ring subtype without reducing its vocabulary."""
     data = payload.get("data")
     data_fields = cast(Mapping[str, object], data) if isinstance(data, Mapping) else None
     attributes_value = data_fields.get("attributes") if data_fields is not None else None
@@ -295,7 +419,22 @@ def _package_motion_trigger(payload: Mapping[str, object]) -> str:
         else None
     )
     sub_type = attribute_fields.get("sub_type") if attribute_fields is not None else None
-    return "package_delivery" if sub_type == "package_delivery" else "motion"
+    if sub_type is not None and not isinstance(sub_type, str):
+        raise ValueError("Ring motion subtype must be a string when present")
+    return sub_type
+
+
+def _ring_provider_timestamp(payload: Mapping[str, object]) -> str | None:
+    """Return Ring's raw optional event timestamp without coercing its format."""
+    data = payload.get("data")
+    data_fields = cast(Mapping[str, object], data) if isinstance(data, Mapping) else None
+    attributes_value = data_fields.get("attributes") if data_fields is not None else None
+    if not isinstance(attributes_value, Mapping):
+        return None
+    value = cast(Mapping[str, object], attributes_value).get("timestamp")
+    if value is not None and not isinstance(value, str):
+        raise ValueError("Ring provider timestamp must be a string when present")
+    return value
 
 
 def _refresh_device_status(

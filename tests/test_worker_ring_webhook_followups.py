@@ -337,6 +337,74 @@ def test_device_online_event_refreshes_camera_status_from_ring(
         _cleanup(database_url, home_id, user_id, event_id, request_id)
 
 
+def test_unknown_ring_event_preserves_exact_activity_context(
+    suresight_test_keys: SureSightTestKeys,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """ring-event-ingestion: preserve unknown Ring event and subtype facts verbatim."""
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
+    user_id, home_id, _link_id, device_id, _member_id, account_id = _insert_ring_home(
+        database_url, keyring, now, online=True
+    )
+    request_id = f"unknown-event-{uuid4()}"
+    source = f"device-{device_id}"
+    provider_timestamp = "2026-12-11T18:42:13+00:00"
+    provider_event_id = f"opaque-{uuid4()}"
+    event_subtype = "new-provider-label/v2"
+    payload: dict[str, object] = {
+        "meta": {"request_id": request_id, "account_id": account_id},
+        "data": {
+            "type": "new_provider_event",
+            "id": provider_event_id,
+            "attributes": {
+                "source": source,
+                "sub_type": event_subtype,
+                "timestamp": provider_timestamp,
+            },
+        },
+    }
+    event_id = _store_event(database_url, payload, now)
+    try:
+        assert process_one_ring_webhook_followup(
+            _worker_settings(suresight_test_keys, database_url),
+            _ring_settings(suresight_test_keys, "https://ring.invalid"),
+            "ring-worker-test",
+            now,
+        )
+        with connect(database_url) as connection:
+            activity = connection.execute(
+                """SELECT home_id, device_id, event_type, event_subtype,
+                          provider_event_id, provider_request_id, provider_device_id,
+                          provider_timestamp, occurred_at, received_at
+                   FROM app.home_activity_events WHERE ring_webhook_event_id = %s""",
+                (event_id,),
+            ).fetchone()
+            job = connection.execute(
+                "SELECT status, result FROM app.worker_jobs WHERE idempotency_key = %s",
+                (f"ring-webhook:{request_id}",),
+            ).fetchone()
+        assert activity == (
+            home_id,
+            device_id,
+            "new_provider_event",
+            event_subtype,
+            provider_event_id,
+            request_id,
+            source,
+            provider_timestamp,
+            datetime.fromisoformat(provider_timestamp),
+            now,
+        )
+        assert job is not None and job[0] == "completed"
+        assert "worker_ring_webhook_unknown_event_type" in caplog.text
+    finally:
+        _cleanup(database_url, home_id, user_id, event_id, request_id)
+
+
 @pytest.mark.parametrize(
     ("event_type", "sub_type", "ring_status", "expected_status"),
     [
