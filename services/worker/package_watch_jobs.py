@@ -97,7 +97,7 @@ def dispatch_package_watch(
         event_skip = _ring_package_event_skip_status(job)
         if event_skip is not None:
             return {"status": event_skip}
-    camera, skipped = _prepare_package_camera(connection, device_id, job.home_id, trigger, now)
+    camera, skipped = _prepare_package_camera(connection, device_id, job.home_id, now)
     if skipped is not None:
         return {"status": skipped}
     if camera is None:
@@ -117,7 +117,7 @@ def dispatch_package_watch(
     crop = executor.capture_package_crop(request)
     _observe_package_quality(connection, camera, crop, job, now)
     classification, status = _classify_package_crop(
-        connection, camera, crop, trigger, now, detector
+        connection, camera, crop, now, detector
     )
     if classification is None:
         return {"status": status}
@@ -176,13 +176,12 @@ def _prepare_package_camera(
     connection: Connection[tuple[object, ...]],
     device_id: UUID,
     home_id: UUID,
-    trigger: str,
     now: datetime,
 ) -> tuple[_PackageCamera | None, str | None]:
     """Check eligibility and reserve motion/battery limits before capturing."""
     with connection.transaction():
         camera = _load_package_camera(connection, device_id, home_id)
-        skipped = _eligibility_status(camera, trigger)
+        skipped = _eligibility_status(camera)
         if skipped is not None:
             if camera.enabled:
                 _mark_unconfirmed_if_due(connection, camera, now)
@@ -190,8 +189,7 @@ def _prepare_package_camera(
                 _clear_stale_quality_failure(connection, camera, now)
             return None, skipped
         if (
-            trigger in {"motion", "ring_event"}
-            and camera.last_motion_look_at is not None
+            camera.last_motion_look_at is not None
             and now < camera.last_motion_look_at + _MOTION_COOLDOWN
         ):
             return None, "skipped_motion_cooldown"
@@ -201,12 +199,11 @@ def _prepare_package_camera(
             except WatchLimitReached:
                 _mark_unconfirmed_if_due(connection, camera, now)
                 return None, "skipped_battery_cap"
-        if trigger in {"motion", "ring_event"}:
-            connection.execute(
-                """UPDATE app.devices SET package_last_motion_look_at = %s, updated_at = %s
-                   WHERE id = %s AND home_id = %s""",
-                (now, now, camera.id, camera.home_id),
-            )
+        connection.execute(
+            """UPDATE app.devices SET package_last_motion_look_at = %s, updated_at = %s
+               WHERE id = %s AND home_id = %s""",
+            (now, now, camera.id, camera.home_id),
+        )
         return camera, None
 
 
@@ -214,7 +211,6 @@ def _classify_package_crop(
     connection: Connection[tuple[object, ...]],
     camera: _PackageCamera,
     crop: PackageCropResult,
-    trigger: str,
     now: datetime,
     detector: PackageDetector,
 ) -> tuple[PackageClassification | None, str]:
@@ -329,7 +325,7 @@ def _load_package_camera(
     )
 
 
-def _eligibility_status(camera: _PackageCamera, trigger: str) -> str | None:
+def _eligibility_status(camera: _PackageCamera) -> str | None:
     """Return a bounded skip reason for an ineligible package snapshot."""
     if not camera.enabled:
         return "skipped_package_watch_disabled"
@@ -509,7 +505,7 @@ def _payload_device_id(job: WorkerJob) -> UUID:
 
 def _trigger(job: WorkerJob) -> str:
     raw_trigger = job.payload.get("trigger")
-    if raw_trigger not in {"motion", "ring_event"}:
+    if raw_trigger != "ring_event":
         raise ValueError("Package watch job has an invalid trigger")
     return cast(str, raw_trigger)
 
@@ -530,9 +526,9 @@ def _event_timestamp(job: WorkerJob) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(raw_timestamp.replace("Z", "+00:00"))
     except ValueError:
-        return None
+        raise ValueError("Ring provider timestamp must be a valid ISO timestamp") from None
     if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
-        return None
+        raise ValueError("Ring provider timestamp must be timezone-aware UTC")
     return parsed
 
 

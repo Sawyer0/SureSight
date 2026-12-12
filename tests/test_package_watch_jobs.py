@@ -11,18 +11,23 @@ from uuid import UUID, uuid4
 
 import pytest
 from psycopg import Connection
+from services.worker.camera_contracts import CameraLookRequest
 from services.worker.package_watch_jobs import (
     PackageCropResult,
     PackageDetector,
     _classify_package_crop,
     _eligibility_status,
+    _event_timestamp,
     _mark_unconfirmed_if_due,
     _PackageCamera,
     _persist_classification,
     _prepare_package_camera,
     dispatch_package_delivery,
+    dispatch_package_watch,
     package_subtype_eligible,
 )
+from services.worker.settings import Settings
+from services.worker.watch_state import BATTERY_WATCH_LIMIT, WatchLimitReached
 
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.vision.package_detection import PackageClassification
@@ -53,6 +58,20 @@ class FakeDetector:
         return self.result
 
 
+class FakeExecutor:
+    def __init__(self, crop: PackageCropResult) -> None:
+        self.crop = crop
+        self.requests: list[CameraLookRequest] = []
+
+    def capture_package_crop(self, request: CameraLookRequest) -> PackageCropResult:
+        self.requests.append(request)
+        return self.crop
+
+
+def _always_consented(*_args: object) -> bool:
+    return True
+
+
 def _camera(
     *,
     present: bool = False,
@@ -70,7 +89,7 @@ def _camera(
         ring_device_id="ring-device",
         power_source="wired",
         is_online=True,
-        encryption_mode="encrypted",
+        encryption_mode="none",
         enabled=True,
         crop_bbox=(0.1, 0.1, 0.9, 0.9),
         baseline_signature=None,
@@ -88,12 +107,45 @@ def _camera(
     )
 
 
-def _localized_crop_signature() -> bytes:
+def _rect_crop_signature(
+    *, x: int = 20, y: int = 20, width: int = 20, height: int = 20, value: int = 200
+) -> bytes:
     values = bytearray(64 * 64)
-    for row in range(20, 40):
-        for column in range(20, 40):
-            values[row * 64 + column] = 200
+    for row in range(y, y + height):
+        for column in range(x, x + width):
+            values[row * 64 + column] = value
     return bytes(values)
+
+
+def _localized_crop_signature() -> bytes:
+    return _rect_crop_signature()
+
+
+def _worker_job(
+    camera: _PackageCamera,
+    *,
+    trigger: str = "ring_event",
+    event_subtype: str | None = "motion",
+    provider_timestamp: object = None,
+) -> WorkerJob:
+    return WorkerJob(
+        id=1,
+        home_id=camera.home_id,
+        kind="package_watch",
+        payload={
+            "device_id": str(camera.id),
+            "trigger": trigger,
+            "event_type": "motion_detected",
+            "event_subtype": event_subtype,
+            "event_id": "provider-event-id",
+            **({} if provider_timestamp is None else {"provider_timestamp": provider_timestamp}),
+        },
+        attempts=1,
+        max_attempts=3,
+        request_id="request-id",
+        parent_job_id=None,
+        pending_children=0,
+    )
 
 
 def test_package_delivery_candidate_classifies_and_unchanged_crop_skips_model() -> None:
@@ -105,7 +157,6 @@ def test_package_delivery_candidate_classifies_and_unchanged_crop_skips_model() 
         cast(Connection[tuple[object, ...]], connection),
         camera,
         PackageCropResult("clear", "new-digest", frame, _localized_crop_signature()),
-        "ring_event",
         datetime(2026, 12, 1, tzinfo=UTC),
         cast(PackageDetector, detector),
     )
@@ -118,7 +169,6 @@ def test_package_delivery_candidate_classifies_and_unchanged_crop_skips_model() 
         cast(Connection[tuple[object, ...]], connection),
         camera,
         PackageCropResult("clear_no_change", camera.crop_digest, None),
-        "ring_event",
         datetime(2026, 12, 1, tzinfo=UTC),
         cast(PackageDetector, same_detector),
     )
@@ -134,7 +184,6 @@ def test_missing_package_baseline_is_seeded_without_calling_nova() -> None:
         cast(Connection[tuple[object, ...]], connection),
         _camera(),
         PackageCropResult("clear", "first-digest", b"frame", _localized_crop_signature()),
-        "ring_event",
         datetime(2026, 12, 1, tzinfo=UTC),
         cast(PackageDetector, detector),
     )
@@ -145,6 +194,117 @@ def test_missing_package_baseline_is_seeded_without_calling_nova() -> None:
     assert "package_baseline_signature = %s" in connection.calls[-1][0]
 
 
+def test_still_waiting_uses_original_present_reference_across_events() -> None:
+    """OpenSpec package-waiting / Require package-area change before classification."""
+    connection = FakeConnection()
+    present_reference = bytes(64 * 64)
+    changed_crop = _localized_crop_signature()
+    first_camera = _camera(
+        present=True,
+        baseline_signature=changed_crop,
+        present_signature=present_reference,
+    )
+    detector = FakeDetector(PackageClassification.NO_PACKAGE)
+    crop = PackageCropResult("clear", "event-one", b"frame-one", changed_crop)
+    classification, status = _classify_package_crop(
+        cast(Connection[tuple[object, ...]], connection),
+        first_camera,
+        crop,
+        datetime(2026, 12, 1, tzinfo=UTC),
+        cast(PackageDetector, detector),
+    )
+
+    assert classification is PackageClassification.NO_PACKAGE
+    assert status == "classified"
+    state = _persist_classification(
+        cast(Connection[tuple[object, ...]], connection),
+        first_camera,
+        crop,
+        classification,
+        datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    persisted = cast(tuple[object, ...], connection.calls[-1][1])
+    assert state == (True, 1)
+    assert persisted[7] == present_reference
+
+    second_camera = replace(
+        first_camera,
+        consecutive_clear=1,
+        baseline_crop_signature=changed_crop,
+        present_signature=present_reference,
+    )
+    next_classification, next_status = _classify_package_crop(
+        cast(Connection[tuple[object, ...]], connection),
+        second_camera,
+        PackageCropResult("clear", "event-two", b"frame-two", changed_crop),
+        datetime(2026, 12, 1, 0, 1, tzinfo=UTC),
+        cast(PackageDetector, detector),
+    )
+    assert next_classification is PackageClassification.NO_PACKAGE
+    assert next_status == "classified"
+    assert detector.frames == [b"frame-one", b"frame-two"]
+
+
+def test_nonqualifying_change_does_not_advance_clear_count() -> None:
+    """OpenSpec package-waiting / Close Package Waiting only after consecutive clear results."""
+    connection = FakeConnection()
+    reference = _localized_crop_signature()
+    camera = _camera(
+        present=True,
+        clears=1,
+        baseline_signature=reference,
+        present_signature=reference,
+    )
+    detector = FakeDetector(PackageClassification.NO_PACKAGE)
+
+    result, status = _classify_package_crop(
+        cast(Connection[tuple[object, ...]], connection),
+        camera,
+        PackageCropResult("clear", "same-frame", b"frame", reference),
+        datetime(2026, 12, 1, tzinfo=UTC),
+        cast(PackageDetector, detector),
+    )
+
+    query, params = connection.calls[-1]
+    assert result is None
+    assert status == "skipped_unchanged_crop"
+    assert camera.consecutive_clear == 1
+    assert "package_consecutive_clear = CASE" in query
+    assert cast(tuple[object, ...], params)[5] == "UNCHANGED"
+    assert detector.frames == []
+
+
+def test_scheduled_package_jobs_fail_loudly() -> None:
+    """OpenSpec package-waiting / Apply package-look resource and quality gates."""
+    camera = _camera()
+    executor = FakeExecutor(PackageCropResult("clear", "digest", b"frame"))
+    with pytest.raises(ValueError, match="invalid trigger"):
+        dispatch_package_watch(
+            cast(Connection[tuple[object, ...]], FakeConnection()),
+            _worker_job(camera, trigger="scheduled"),
+            datetime(2026, 12, 1, tzinfo=UTC),
+            cast(Settings, object()),
+            executor,
+            cast(PackageDetector, FakeDetector(PackageClassification.PACKAGE_PRESENT)),
+        )
+    assert executor.requests == []
+
+
+@pytest.mark.parametrize(
+    "provider_timestamp",
+    ["not-a-timestamp", "2026-12-01T12:00:00", "2026-12-01T12:00:00+05:00"],
+)
+def test_malformed_present_ring_timestamp_fails_loudly(provider_timestamp: str) -> None:
+    """OpenSpec package-waiting / Apply package-look resource and quality gates."""
+    with pytest.raises(ValueError, match="Ring provider timestamp"):
+        _event_timestamp(_worker_job(_camera(), provider_timestamp=provider_timestamp))
+
+
+def test_absent_ring_timestamp_remains_missing_evidence() -> None:
+    """OpenSpec package-waiting / Apply package-look resource and quality gates."""
+    assert _event_timestamp(_worker_job(_camera())) is None
+
+
 def test_unchanged_healthy_crop_refreshes_confirmation_timestamp() -> None:
     connection = FakeConnection()
     camera = _camera(confirmed=datetime(2026, 12, 1, tzinfo=UTC))
@@ -153,7 +313,6 @@ def test_unchanged_healthy_crop_refreshes_confirmation_timestamp() -> None:
         cast(Connection[tuple[object, ...]], connection),
         camera,
         PackageCropResult("clear_no_change", camera.crop_digest, None),
-        "motion",
         now,
         cast(PackageDetector, FakeDetector(PackageClassification.NO_PACKAGE)),
     )
@@ -189,14 +348,13 @@ def test_no_package_requires_two_consecutive_definite_results_to_close() -> None
 
 def test_unclear_and_quality_failures_hold_package_state() -> None:
     now = datetime(2026, 12, 1, tzinfo=UTC)
-    camera = _camera(present=True)
+    camera = _camera(present=True, clears=1)
     connection = FakeConnection()
     detector = FakeDetector(PackageClassification.UNCLEAR)
     result, status = _classify_package_crop(
         cast(Connection[tuple[object, ...]], connection),
         camera,
         PackageCropResult("clear", "new-digest", b"frame"),
-        "motion",
         now,
         cast(PackageDetector, detector),
     )
@@ -205,18 +363,22 @@ def test_unclear_and_quality_failures_hold_package_state() -> None:
     assert camera.package_present is True
     params = cast(tuple[object, ...], connection.calls[-1][1])
     assert params[2] == "UNCLEAR"
+    assert params[5] == "UNCLEAR"
+    assert "package_consecutive_clear = CASE WHEN %s = 'UNCLEAR'" in connection.calls[-1][0]
 
+    previous_clear_count = camera.consecutive_clear
     result, status = _classify_package_crop(
         cast(Connection[tuple[object, ...]], connection),
         camera,
         PackageCropResult("CAMERA_MOVED", None, None),
-        "motion",
         now,
         cast(PackageDetector, detector),
     )
     assert result is None
     assert status == "camera_moved"
     assert camera.package_present is True
+    assert camera.consecutive_clear == previous_clear_count
+    assert cast(tuple[object, ...], connection.calls[-1][1])[2] == "CAMERA_MOVED"
 
 
 @pytest.mark.parametrize("outcome", ["CAMERA_CANT_SEE", "CAMERA_MOVED"])
@@ -245,14 +407,13 @@ def test_quality_failure_skips_one_run_then_allows_a_recovery_probe(
         cast(Connection[tuple[object, ...]], connection),
         camera.id,
         camera.home_id,
-        "motion",
         datetime(2026, 12, 2, tzinfo=UTC),
     )
 
     assert prepared is None
     assert skipped == "skipped_last_look_quality_failure"
     assert "package_last_look_outcome = NULL" in connection.calls[-1][0]
-    assert _eligibility_status(replace(camera, last_look_outcome=None), "motion") is None
+    assert _eligibility_status(replace(camera, last_look_outcome=None)) is None
 
 
 def test_disabled_package_watch_does_not_require_confirmation_anchor(
@@ -279,12 +440,96 @@ def test_disabled_package_watch_does_not_require_confirmation_anchor(
         cast(Connection[tuple[object, ...]], FakeConnection()),
         camera.id,
         camera.home_id,
-        "motion",
         datetime(2026, 12, 2, tzinfo=UTC),
     )
     assert prepared is None
     assert skipped == "skipped_package_watch_disabled"
     assert marker_called is False
+
+
+def test_ring_event_cooldown_has_exact_boundary_and_does_not_defer_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec package-waiting / Apply package-look resource and quality gates."""
+    import services.worker.package_watch_jobs as jobs
+
+    event_time = datetime(2026, 12, 1, tzinfo=UTC)
+    camera = _camera(baseline_signature=bytes([0]) * 4096)
+    camera = replace(camera, last_motion_look_at=event_time)
+    connection = FakeConnection()
+    executor = FakeExecutor(
+        PackageCropResult("clear", "frame-digest", b"frame", _localized_crop_signature())
+    )
+    job = _worker_job(camera)
+    def load_camera(*_args: object) -> _PackageCamera:
+        return camera
+
+    def observe_quality(*_args: object) -> None:
+        return None
+
+    monkeypatch.setattr(jobs, "virtual_sensor_consent_active", _always_consented)
+    monkeypatch.setattr(jobs, "_load_package_camera", load_camera)
+    monkeypatch.setattr(jobs, "_observe_package_quality", observe_quality)
+
+    before_boundary = dispatch_package_watch(
+        cast(Connection[tuple[object, ...]], connection),
+        job,
+        event_time + timedelta(seconds=59, microseconds=999_999),
+        cast(Settings, object()),
+        cast(jobs.PackageSnapshotExecutor, executor),
+        cast(PackageDetector, FakeDetector(PackageClassification.UNCLEAR)),
+    )
+    assert before_boundary == {"status": "skipped_motion_cooldown"}
+    assert executor.requests == []
+
+    at_boundary = dispatch_package_watch(
+        cast(Connection[tuple[object, ...]], connection),
+        job,
+        event_time + timedelta(seconds=60),
+        cast(Settings, object()),
+        cast(jobs.PackageSnapshotExecutor, executor),
+        cast(PackageDetector, FakeDetector(PackageClassification.UNCLEAR)),
+    )
+    assert at_boundary == {"status": "held_unclear"}
+    assert len(executor.requests) == 1
+    assert not any("INSERT INTO app.worker_jobs" in query for query, _ in connection.calls)
+
+
+def test_package_look_reservation_enforces_twelve_battery_looks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec package-waiting / Apply package-look resource and quality gates."""
+    import services.worker.package_watch_jobs as jobs
+
+    camera = replace(_camera(), power_source="battery")
+    connection = FakeConnection()
+    reserved = 0
+
+    def reserve_battery_look(*_args: object) -> None:
+        nonlocal reserved
+        if reserved == BATTERY_WATCH_LIMIT:
+            raise WatchLimitReached("Battery camera watch cap reached")
+        reserved += 1
+
+    def load_camera(*_args: object) -> _PackageCamera:
+        return camera
+
+    monkeypatch.setattr(jobs, "_load_package_camera", load_camera)
+    monkeypatch.setattr(jobs, "consume_battery_look", reserve_battery_look)
+
+    eligible = [
+        _prepare_package_camera(
+            cast(Connection[tuple[object, ...]], connection),
+            camera.id,
+            camera.home_id,
+            datetime(2026, 12, 1, tzinfo=UTC) + timedelta(minutes=index),
+        )
+        for index in range(BATTERY_WATCH_LIMIT + 1)
+    ]
+
+    assert sum(prepared is not None for prepared, _ in eligible) == BATTERY_WATCH_LIMIT
+    assert eligible[-1] == (None, "skipped_battery_cap")
+    assert reserved == BATTERY_WATCH_LIMIT
 
 
 def test_detector_error_records_hold_without_state_change() -> None:
@@ -295,7 +540,6 @@ def test_detector_error_records_hold_without_state_change() -> None:
             cast(Connection[tuple[object, ...]], connection),
             _camera(present=True, baseline_signature=bytes([0]) * 4096),
             PackageCropResult("clear", "new-digest", b"frame", _localized_crop_signature()),
-            "motion",
             datetime(2026, 12, 1, tzinfo=UTC),
             cast(PackageDetector, detector),
         )
@@ -329,12 +573,44 @@ def test_cannot_confirm_is_written_after_24_hours_without_confirmation() -> None
 def test_package_waiting_routes_preserved_ring_subtypes(
     event_subtype: str | None, eligible: bool
 ) -> None:
+    """OpenSpec task 2.2: only other_motion and vehicle skip package work."""
     assert package_subtype_eligible(event_subtype) is eligible
+
+
+@pytest.mark.parametrize("event_subtype", ["other_motion", "vehicle"])
+def test_irrelevant_subtypes_skip_package_capture(
+    event_subtype: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OpenSpec task 2.2: irrelevant subtypes retain events without package capture."""
+    import services.worker.package_watch_jobs as jobs
+
+    camera = _camera()
+    executor = FakeExecutor(PackageCropResult("clear", "digest", b"frame"))
+    connection = FakeConnection()
+    template = _worker_job(camera, event_subtype=event_subtype)
+    job = replace(
+        template,
+        payload={**template.payload, "event_id": str(uuid4())},
+    )
+    monkeypatch.setattr(jobs, "virtual_sensor_consent_active", _always_consented)
+
+    result = dispatch_package_watch(
+        cast(Connection[tuple[object, ...]], connection),
+        job,
+        datetime(2026, 12, 1, tzinfo=UTC),
+        cast(Settings, object()),
+        cast(jobs.PackageSnapshotExecutor, executor),
+        cast(PackageDetector, FakeDetector(PackageClassification.PACKAGE_PRESENT)),
+    )
+
+    assert result == {"status": "skipped_package_subtype"}
+    assert executor.requests == []
 
 
 def test_package_delivery_opens_waiting_without_capture(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """OpenSpec package-waiting / Open Package Waiting from Ring's package subtype."""
     import services.worker.package_watch_jobs as jobs
 
     camera = _camera()
