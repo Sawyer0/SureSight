@@ -118,6 +118,7 @@ def apply_emergency_action(
     member_id: UUID | None,
     user_id: UUID | None,
     member_role: str,
+    member_is_person_at_home: bool = False,
     reason: EmergencyReason | None,
     now: datetime,
 ) -> UUID:
@@ -150,13 +151,18 @@ def apply_emergency_action(
         raise EmergencyError("FORBIDDEN_ROLE", "Only a circle member can update an emergency")
     member = connection.execute(
         """
-        SELECT user_id, role FROM app.members
+        SELECT user_id, role, is_person_at_home FROM app.members
         WHERE id = %s AND home_id = %s AND invite_status = 'accepted'
         FOR SHARE
         """,
         (member_id, home_id),
     ).fetchone()
-    if member is None or member[0] != user_id or member[1] != member_role:
+    if (
+        member is None
+        or member[0] != user_id
+        or member[1] != member_role
+        or member[2] is not member_is_person_at_home
+    ):
         raise EmergencyError("FORBIDDEN_ROLE", "The verified circle membership is no longer active")
     if emergency_id is None:
         raise EmergencyError("VALIDATION", "An emergency reference is required")

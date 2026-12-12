@@ -122,6 +122,7 @@ def _persist_emergency_action(
             member_id=claims.member_id,
             user_id=claims.user_id,
             member_role=claims.role,
+            member_is_person_at_home=claims.is_person_at_home,
             reason=reason,
             now=now,
         )
