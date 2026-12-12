@@ -363,7 +363,10 @@ def test_package_delivery_opens_waiting_without_capture(
     def load_camera(*_args: object) -> object:
         return camera
 
-    def update_home_sensor(*_args: object) -> None:
+    sensor_updates: list[tuple[object, ...]] = []
+
+    def update_home_sensor(*args: object) -> None:
+        sensor_updates.append(args)
         return None
 
     monkeypatch.setattr(jobs, "virtual_sensor_consent_active", consent_active)
@@ -378,3 +381,4 @@ def test_package_delivery_opens_waiting_without_capture(
 
     assert result["status"] == "package_waiting_opened"
     assert any("package_present = TRUE" in query for query, _ in connection.calls)
+    assert len(sensor_updates) == 1
