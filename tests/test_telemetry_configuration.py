@@ -53,8 +53,9 @@ from services.worker.settings import Settings as WorkerSettings
         ),
     ],
 )
-def test_production_services_reject_missing_otlp_destination(
-    settings_type: Callable[..., object], values: dict[str, object]
+@pytest.mark.parametrize("app_env", ["staging", "production"])
+def test_deployed_services_reject_missing_otlp_destination(
+    settings_type: Callable[..., object], values: dict[str, object], app_env: str
 ) -> None:
     with pytest.raises(ValidationError, match="SURESIGHT_OTLP_ENDPOINT"):
-        settings_type(**values, APP_ENV="production", SURESIGHT_OTLP_ENDPOINT=None)
+        settings_type(**values, APP_ENV=app_env, SURESIGHT_OTLP_ENDPOINT=None)
