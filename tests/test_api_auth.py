@@ -180,10 +180,11 @@ def test_expired_cookie_does_not_authenticate(
     assert email_sender.code is not None
     verified = client.post("/auth/verify", json={"email": email, "code": email_sender.code})
     assert verified.status_code == 200
+    expired_at = datetime.now(UTC) - timedelta(seconds=1)
     with connect(DatabaseSettings.load().database_url) as connection:
         connection.execute(
-            "UPDATE app.web_sessions SET expires_at = %s WHERE user_id = %s",
-            (datetime.now(UTC) - timedelta(seconds=1), user_id),
+            "UPDATE app.web_sessions SET created_at = %s, expires_at = %s WHERE user_id = %s",
+            (expired_at - timedelta(days=1), expired_at, user_id),
         )
 
     assert client.get("/auth/me").status_code == 401
