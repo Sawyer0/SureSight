@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:ab8159ea61b8035d7d76301e718e5b7c6290cf5af20a6175681bf419faa16780",
+  "claims": [
+    {
+      "id": "claim_079ebfb09c984cb397a19d9e14844e8d",
+      "statement": "Notification delivery orders recipient channels, applies quiet hours to non-emergency notifications, and persists a sending audit row before provider I/O so retries can reconcile prior outcomes.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/channels/delivery_records.py#L100-L160",
+          "version": "repo-lines-v1:sha256:314aee9821b32d30acc4ad2fd9b0eb6d61ca2be81b97412d45b334c7e73e0edd:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0OWYwZjRmM2M2M2MxZTQwNmYzNDM0NmRlNzE1M2Q5MjFhMGZkOGU4MTdkMTJjZjRlYTBmMzBhYWYxMDE1MzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3NjQ1Y2YzNjk2OTZiNmJkMzEzZWZiYjRjMTRiYzNhZTBiNmU4N2UzM2I1OGI4NmQ0MzVkNGYwZWY5YTQ3OWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVmYzE0YzM2ZDYwMjgxMDI5OWZmNDdkZjc5M2VhZTEwNjVkMWIwMDcyMGRhYWU3Yjk1NTZmMzYzZGM0ZGRlNzUifQ"
+        },
+        {
+          "resource": "repo://packages/suresight_core/channels/delivery_router.py#L1-L120",
+          "version": "repo-lines-v1:sha256:6a1fba68ef7c31db793e14cc175b7ed324bc265e18708f79023bf6bf2b95f982:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5MDlhMTNkZDRiMmExNzQ0ZGNlNWJlNjM4NmRkZTkzNTUyOGEwYzM1NDY0MjM4NTBmODM0Mzg1NTg3ZTliYzg3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkOWUwMGQ1YzE3YTI4MGVlMTJmZjI4ZGY2MTYxODYxODkxMTlkNGZlNDNhMWRhOGI0ZDE5N2I4ZDBhZmZhMTI2IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1MjAyYTEyNDA5YzY4NzU2OTZlMWMxYWY0ODU1ZjA3ZDMxNzgxMGJkNTMxNWRmZWJhNDA0ZjcwZTcyZDM0MzgwIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_5854819311db42b593941abc7fa61de9",
+      "statement": "Ring subscription coverage is resolved per location: active paid coverage becomes active, active trial coverage becomes trialing, and missing or inactive coverage becomes lapsed; paid features require active or trialing status.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/billing/subscriptions.py#L1-L145",
+          "version": "repo-lines-v1:sha256:3cffa2665c0830262151cb6edc30206b8a2b6e850a67d7167c3080e2c5f23679:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQ1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzODU0ZWM3YWEyNjNkMWY1MjVmMDMxMTAxODFlZDFhODVkNzc3OWI3MDYzNjQ3ZmY4ZDQyMmM1MjRjYWI2ODllIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiZjRmYjE3NGNmN2Y2ODBiMjZmNWY3MTgzMDI5ZDI4M2MxZWEzMjNkODg5ODMwZjg0YjdkZDdiYzFhMTExMDRiIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_303aca6759ab47e7b03957d805a0e1b8",
+      "statement": "The National Weather Service integration validates coordinates and keeps only active alerts with Actual status and Severe or Extreme severity.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/weather/nws_alerts.py",
+          "version": "repo-file-v1:sha256:0ca6cf480fd2d03c4df24ffa96960765a4404c222ff7e0b8bba812f94ba8223b"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T18:50:29.981Z"
+  }
+}

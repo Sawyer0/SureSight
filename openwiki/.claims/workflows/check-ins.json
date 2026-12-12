@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:fc9adce2c3f1bbe66e80388e9eeff4e660193ef2c25efd5ea37005eb39d199d8",
+  "claims": [
+    {
+      "id": "claim_d3b47278e4c94491bb870eaf62f97ed8",
+      "statement": "Daily check-in schedules are materialized only for enabled homes with active person-at-home consent, and unique schedule constraints prevent duplicate check-in rows.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/checkin_schedules.py",
+          "version": "repo-file-v1:sha256:e828c2034781b642b89d2a578b871c1ca7d7b49f9d8e923f814173b1baff6624"
+        }
+      ]
+    },
+    {
+      "id": "claim_20805802ea23474d90a28cfcdb5f5d51",
+      "statement": "Only a verified person-at-home member can answer through app, SMS, or Alexa; a later answer is one-time, schedules a prompt 30 minutes later, and does not confirm the check-in.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/checkins/actions.py",
+          "version": "repo-file-v1:sha256:36a993a3a102fc9f7b0664c0c93d14e63e8b7fedd715712c2e2ce754314d4bd7"
+        },
+        {
+          "resource": "repo://tests/test_checkin_actions.py",
+          "version": "repo-file-v1:sha256:689009e83f37a6acbb681697daa43eef615fcd808c220eaec60555619eab4946"
+        }
+      ]
+    },
+    {
+      "id": "claim_21f1bfdc19a94d748a102123f0fced7d",
+      "statement": "A help answer opens an emergency, and missed check-ins are escalated by the system agent through durable emergency-wave jobs.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/emergencies/actions.py",
+          "version": "repo-file-v1:sha256:1820a58a5034b9276eebf254a23cbcb1c6cd422c848cee67ce3632b856d66b73"
+        },
+        {
+          "resource": "repo://services/worker/emergency_jobs.py",
+          "version": "repo-file-v1:sha256:71b52009ed73643a8799fdbeb4c78266e0f66c3ea86624c82180bccd15da61b2"
+        }
+      ]
+    },
+    {
+      "id": "claim_fb41653c6003435a960fa7e24db17da9",
+      "statement": "SureSight does not automatically dispatch emergency services.",
+      "evidence": [
+        {
+          "resource": "repo://docs/concepts_brief.md#L57-L61",
+          "version": "repo-lines-v1:sha256:7edadb5d81988d42bb50e8726141608c439a26bfcfd56902a7c23795dced44c6:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2UxY2YyZWU0Y2RhOWQxNzMyYjA2N2Y2YjNhOTg1ODgwMGI5MDQzNWRjM2VmZTM5ODJhM2E3MTExOWJiNjIxMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiY2YxMzQyOTQ1N2NiMjQ0NGU2YjlhNjQ4NWFhYzdlYTQwNzVhYjU5NzA5NTgwODc4YmMyMWU1Yjc3Y2E1ODM3ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDQ5ZGNiMDI0NGYxOTIyZDgwNTgxZjE3NjFmNWRiZTA4NjNlZDM0OWQxZTQ1MjFkMDcxZjllZTMxM2Y0NTdhZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWRlY2NkMGRlN2ZiZTdhODRiYjE0NzgxZTk5MzI0ZWQyMzk4OTE0Y2UzNjE0ZGNjZWM3OWVhYzM4OGJkNDZmNyJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T18:50:29.981Z"
+  }
+}

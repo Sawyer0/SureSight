@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:6ff987275eee14662df305bf390b2838082219b63c6276aa2cdd935d7c47dd64",
+  "claims": [
+    {
+      "id": "claim_4359debdf8e34cf889738cbc6a0c264a",
+      "statement": "Application state is stored in the PostgreSQL app schema, while LangGraph checkpoints are stored in a separate langgraph schema; application migrations use the direct database URL and track their revision in app.alembic_version.",
+      "evidence": [
+        {
+          "resource": "repo://docker-compose.yml#L1-L33",
+          "version": "repo-lines-v1:sha256:2c35c7a68d34977e168ca5f49c46bcd1d384082533506f41d082b5c344a412a9:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmNWQzZmE5ZTBkZmU4YTA1NTExYTc2YjMxYjIzMTMzZjM3N2Q3ZTc0OTZmYzAzNTgzOTYzNTllZTA4ODI4NWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyNzQ2MzM0ZmRiZDY1MTMyMzlmMTMyNmRiOGI2MTI3NTdiNWIzMmMwODA4YjUwODFhOTkzN2Y2NTMzYjhkYjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2ZTk1YjQwMTUwMmNhZTZiMzkwYzExMWViYmM0NzhjNmZjYjhhN2M2MmNjNTU3OGY4NTdkNDRiMjE3YTZiNTMifQ"
+        },
+        {
+          "resource": "repo://packages/suresight_core/alembic/env.py#L1-L48",
+          "version": "repo-lines-v1:sha256:072941ded4b86f403aaa4cc65c3243293782201c728a34435a3eba09dd80b21e:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmMzliNWIwZjk5ZGI5NTg4ZGMyNjE5MWJlMjBkZjhiODliYzBlZTE2YjQ3NTVhNzNjMmE3NzNkNGRiYjgwNjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzNTE2NzIwYTU2MjU5YWMxNTIzMGY0NzI4YWM1M2JkNzkwYWYzMzdkYTQxM2IxYzQ1YmVlNjk0YzU2MzAyMjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://packages/suresight_core/db/readiness.py",
+          "version": "repo-file-v1:sha256:c056f6e5ba3d980b440db9466b2e70a43e426cbee5a7f3ca2a38f102c7d98ba5"
+        }
+      ]
+    },
+    {
+      "id": "claim_07d4e86550764f03ba5c1867932f5df6",
+      "statement": "Database pool helpers require explicit DSNs, use autocommit with prepared statements disabled for runtime compatibility, and expose distinct read-only, read-write, and direct migration pool constructors.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/db/pools.py#L1-L62",
+          "version": "repo-lines-v1:sha256:4267fa14ded3d6ba2544b4f801a2752e7c55e1a8ae6a03d53543839aeba2be51:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI1MmMwNjU1NjZjNjg0MjQxNGM2MDQ4Zjg5MzEwN2NkMzMwMDQ5MmI2MzQxNzRhY2ZjY2VkYzFiMjQ3NGM5ZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUyOWIyNzk2NmU5ZDY1NTk0OWM5M2YxODYzZDNiMDRhNmY3NzAwNGIxNmNhN2Q3ZWE4Nzc0NDY2ZTMyMDg3YWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_be4990790a2c4470885bcba3010d5afb",
+      "statement": "MCP member authorization verifies a short-lived signed token and then rechecks that the member remains accepted with the same user, home, role, and look-in permission in PostgreSQL.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/authz/membership.py#L1-L49",
+          "version": "repo-lines-v1:sha256:e4dd743f886969c50b23199ed0ec7591946c5aef3734517d5a502d89b85f0da3:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjN2Y1MWE4MWQ5NzBmN2UyMzQwMzE2NzBiZDZmMmZlNGNlY2QyZGRkYWYxNzhhYjUxMzlmNjU4YTg3MzEyY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4NzU4OTJjOGUxMGYyNDk2ZDMzMTJmMmJjNmFiNWZiMTk3MWM5N2JlMmE5Y2JiZWJiZThkMWZkNmIwMzllNmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyMDcwODFkNWIxNjA2M2FlNTJmNjdkY2NkYzdkMjAxZmRkYWYwMmJiMjI0MTBlYmZlMTEwZmFkZTg5Njk1NTIifQ"
+        },
+        {
+          "resource": "repo://packages/suresight_core/authz/session_tokens.py#L1-L92",
+          "version": "repo-lines-v1:sha256:f56a18df1867e69798a34fb3a17331d1b052229b7b2b4ab83b34f6f4d580c74d:eyJzZWxlY3RlZExpbmVDb3VudCI6OTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExY2M3ZTkzZDY4Yzk3YjA5NGViNWZlOWM3Y2FjMmU4MTEwNjY1OGIzMmEyMjY4NDAyMzE3NGM2Y2E3MmQ4YzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ3ZTQxZWI3ZGNjOTQzYjQ5NTQ5ZDIxYTcyZjk5NjBlNzU4YTAxZTkzNjEyMGYxYjE3MWZjNTU0ODEzMzM4ODcifQ"
+        },
+        {
+          "resource": "repo://services/mcp/authentication.py",
+          "version": "repo-file-v1:sha256:2e6c4e150f969dd8dcc058d8e3dd5d2a46c87a1677c06ade86fb2dfe67bd71a7"
+        }
+      ]
+    },
+    {
+      "id": "claim_136031dd34a14da6a3fb0d8176149053",
+      "statement": "The repository enforces one-way imports: services may depend on the shared core, and core code may not import service or web application packages.",
+      "evidence": [
+        {
+          "resource": "repo://tests/test_import_boundaries.py#L1-L53",
+          "version": "repo-lines-v1:sha256:8efa4d000748f39505371a407a1b1525bc8257f141ed52c209959b35c064c3c7:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI0OWE5OWRlMjU3MjEyMDI1NDFjOGE4MjRiOTljMzBlMGExMWRjYzQ2MTRkNTVjMzgzOGU4MmUzNWQyYjRlNmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T18:50:29.981Z"
+  }
+}
