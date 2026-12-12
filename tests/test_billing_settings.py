@@ -48,6 +48,7 @@ def test_worker_settings_accepts_explicit_staging_billing_override(
             "database_url": "postgresql://worker@example.test/db",
             "app_alembic_head": "head",
             "app_env": "staging",
+            "otlp_endpoint": "http://collector.example.test:4318",
             "billing_staging_override": True,
             "weather_user_agent": "SureSight test worker",
             "agent_internal_url": "http://agent",

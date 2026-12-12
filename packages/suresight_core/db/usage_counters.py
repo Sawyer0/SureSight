@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from psycopg import Connection
 
+from suresight_core.db.rate_limit_metrics import record_postgres_rate_limit_decision
 from suresight_core.domain.errors import SureSightError
 
 UsageKind = Literal["extra_check_in", "invite_link", "camera_check", "battery_watch"]
@@ -76,10 +77,12 @@ def consume_daily_usage(
         (home_id, member_id, kind, window_start, limit),
     ).fetchone()
     if row is None:
+        record_postgres_rate_limit_decision(kind, "rejected")
         raise UsageLimitError(kind, limit)
     count = row[0]
     if not isinstance(count, int):
         raise RuntimeError("Postgres returned a non-integer daily usage count")
+    record_postgres_rate_limit_decision(kind, "allowed")
     return count
 
 

@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from suresight_core.billing.settings import validate_billing_staging_override
 from suresight_core.ring.crypto import TokenKeyring
 from suresight_core.ring.keyrings import keyring_from_base64
+from suresight_core.telemetry import validate_telemetry_configuration
 
 
 class Settings(BaseSettings):
@@ -78,6 +79,7 @@ class Settings(BaseSettings):
             enabled=self.billing_staging_override,
             app_env_is_set="app_env" in self.model_fields_set,
         )
+        validate_telemetry_configuration(self.app_env, self.otlp_endpoint)
         return self
 
     @property
