@@ -12,6 +12,8 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 from services.worker.camera_contracts import CameraLookResult
 
+from suresight_core.db.rate_limit_metrics import record_postgres_rate_limit_decision
+
 BATTERY_WATCH_LIMIT = 12
 
 
@@ -45,7 +47,9 @@ def consume_battery_look(
         (home_id, device_id, window, BATTERY_WATCH_LIMIT),
     ).fetchone()
     if row is None:
+        record_postgres_rate_limit_decision("battery_watch", "rejected")
         raise WatchLimitReached("Battery camera watch cap reached")
+    record_postgres_rate_limit_decision("battery_watch", "allowed")
 
 
 class WatchLimitReached(RuntimeError):

@@ -14,11 +14,13 @@ from urllib.parse import parse_qs
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 from psycopg import connect
 from pydantic import BaseModel, SecretStr
 from services.api.main import create_app
+from services.api.routes.ring_oauth import RingOAuthRoutes
+from services.api.routes.ring_oauth_contract import LinkRequest
 from services.api.settings import Settings as ApiSettings
 from services.worker.confirmation_expiry import sweep_expired_confirmations
 from services.worker.settings import Settings as WorkerSettings
@@ -731,3 +733,46 @@ def test_expired_authorization_code_is_rejected_without_staging_tokens(
             (_ACCOUNT_ID,),
         ).fetchone()
     assert row is None
+
+
+@pytest.mark.asyncio
+async def test_link_route_requires_verified_cookie_session(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """Ring's /link endpoint rejects requests without a verified browser session."""
+    settings = _test_settings(
+        suresight_test_keys,
+        "http://127.0.0.1/oauth/token",
+        "http://127.0.0.1",
+    )
+    app_settings = ApiSettings(
+        database_url="unused-by-the-test",
+        app_alembic_head="test-head",
+        web_session_signing_key=SecretStr(suresight_test_keys.text("api-auth-session")),
+    )
+    route = RingOAuthRoutes(app_settings, settings)
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/link",
+            "headers": [],
+            "query_string": b"",
+            "server": ("testserver", 80),
+            "client": ("testclient", 12345),
+            "scheme": "http",
+            "http_version": "1.1",
+            "state": {},
+        }
+    )
+    body = LinkRequest(
+        time=int(datetime.now(UTC).timestamp() * 1000),
+        nonce="synthetic-nonce",
+        home_id=uuid4(),
+        camera_device_ids=[_CAMERA_ID],
+    )
+
+    with pytest.raises(HTTPException) as unauthenticated:
+        await route.claim_ring_link(body, request)
+
+    assert unauthenticated.value.status_code == 401

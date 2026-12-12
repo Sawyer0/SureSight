@@ -54,5 +54,8 @@ def test_billing_staging_override_requires_explicit_non_production_environment(
     with pytest.raises(ValueError, match="forbidden in production"):
         _settings(suresight_test_keys, app_env="production", billing_staging_override=True)
     assert _settings(
-        suresight_test_keys, app_env="staging", billing_staging_override=True
+        suresight_test_keys,
+        app_env="staging",
+        otlp_endpoint="http://collector.example.test:4318",
+        billing_staging_override=True,
     ).billing_staging_override

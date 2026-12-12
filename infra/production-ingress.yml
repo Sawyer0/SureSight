@@ -1,0 +1,315 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SureSight production HTTPS ingress with health checks and staged WAF rate control.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC that contains the application targets.
+  PublicSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: At least two public subnets in distinct Availability Zones.
+  CertificateArn:
+    Type: String
+    AllowedPattern: '^arn:[^:]+:acm:[^:]+:[0-9]{12}:certificate/.+$'
+    Description: ACM certificate ARN in the same region as this stack.
+  WebTargetIp:
+    Type: String
+    AllowedPattern: '^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$'
+    Description: Private IPv4 address registered in the web target group.
+  WebTargetPort:
+    Type: Number
+    MinValue: 1
+    MaxValue: 65535
+    Description: Port served by the web target.
+  ApiTargetIp:
+    Type: String
+    AllowedPattern: '^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$'
+    Description: Private IPv4 address registered in the API target group.
+  ApiTargetPort:
+    Type: Number
+    MinValue: 1
+    MaxValue: 65535
+    Description: Port served by the API target.
+  WebHealthCheckPath:
+    Type: String
+    Default: /healthz
+    AllowedPattern: '^/.*'
+    Description: Web target health-check path.
+  ApiHealthCheckPath:
+    Type: String
+    Default: /readyz
+    AllowedPattern: '^/.*'
+    Description: API target health-check path.
+  ApiPathPatterns:
+    Type: CommaDelimitedList
+    Default: /api/*,/auth/*,/homes/*
+    Description: ALB path patterns routed to the API target group.
+  ApiPathPatterns2:
+    Type: CommaDelimitedList
+    Default: /v1/*,/webhooks/*,/account
+    Description: Additional ALB path patterns routed to the API target group.
+  ApiPathPatterns3:
+    Type: CommaDelimitedList
+    Default: /alexa,/alexa/smart-home,/chat
+    Description: Additional ALB path patterns routed to the API target group.
+  ApiPathPatterns4:
+    Type: CommaDelimitedList
+    Default: /confirm/*,/healthz,/home/status
+    Description: Additional ALB path patterns routed to the API target group.
+  ApiPathPatterns5:
+    Type: CommaDelimitedList
+    Default: /link,/metrics,/push/subscriptions
+    Description: Additional ALB path patterns routed to the API target group.
+  ApiPathPatterns6:
+    Type: CommaDelimitedList
+    Default: /readyz,/ring/token-exchange,/sms/inbound
+    Description: Additional ALB path patterns routed to the API target group.
+  RateLimitRequests:
+    Type: Number
+    MinValue: 100
+    MaxValue: 2000000000
+    Description: Requests per five-minute window per source IP for the WAF rate rule.
+  RateRuleAction:
+    Type: String
+    Default: COUNT
+    AllowedValues: [COUNT, BLOCK]
+    Description: Use COUNT to observe, then BLOCK after reviewing metrics.
+  AllowedIngressCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: IPv4 client range permitted to reach the HTTPS listener.
+
+Conditions:
+  RateRuleBlocks: !Equals [!Ref RateRuleAction, BLOCK]
+
+Resources:
+  IngressSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: HTTPS ingress for SureSight production ALB.
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: !Ref AllowedIngressCidr
+
+  WebTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref VpcId
+      TargetType: ip
+      Protocol: HTTP
+      Port: !Ref WebTargetPort
+      HealthCheckEnabled: true
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: !Ref WebHealthCheckPath
+      Matcher:
+        HttpCode: "200-399"
+      Targets:
+        - Id: !Ref WebTargetIp
+          Port: !Ref WebTargetPort
+
+  ApiTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref VpcId
+      TargetType: ip
+      Protocol: HTTP
+      Port: !Ref ApiTargetPort
+      HealthCheckEnabled: true
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: !Ref ApiHealthCheckPath
+      Matcher:
+        HttpCode: "200-399"
+      Targets:
+        - Id: !Ref ApiTargetIp
+          Port: !Ref ApiTargetPort
+
+  ApplicationLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Type: application
+      Scheme: internet-facing
+      IpAddressType: ipv4
+      Subnets: !Ref PublicSubnetIds
+      SecurityGroups:
+        - !Ref IngressSecurityGroup
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref ApplicationLoadBalancer
+      Port: 443
+      Protocol: HTTPS
+      Certificates:
+        - CertificateArn: !Ref CertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref WebTargetGroup
+
+  ApiPathListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 10
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  ApiPathListenerRule2:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 11
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns2
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  ApiPathListenerRule3:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 12
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns3
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  ApiPathListenerRule4:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 13
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns4
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  ApiPathListenerRule5:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 14
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns5
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  ApiPathListenerRule6:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 15
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values: !Ref ApiPathPatterns6
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  IngressWebAcl:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: !Sub '${AWS::StackName}-ingress'
+      Scope: REGIONAL
+      DefaultAction:
+        Allow: {}
+      VisibilityConfig:
+        CloudWatchMetricsEnabled: true
+        MetricName: !Sub '${AWS::StackName}-ingress'
+        SampledRequestsEnabled: true
+      Rules:
+        - Name: RateLimitOrdinaryRequests
+          Priority: 0
+          Action: !If
+            - RateRuleBlocks
+            - Block: {}
+            - Count: {}
+          Statement:
+            RateBasedStatement:
+              AggregateKeyType: IP
+              Limit: !Ref RateLimitRequests
+              ScopeDownStatement:
+                NotStatement:
+                  Statement:
+                    AndStatement:
+                      Statements:
+                        - ByteMatchStatement:
+                            FieldToMatch:
+                              Method: {}
+                            PositionalConstraint: EXACTLY
+                            SearchString: POST
+                            TextTransformations:
+                              - Priority: 0
+                                Type: NONE
+                        - OrStatement:
+                            Statements:
+                              - ByteMatchStatement:
+                                  FieldToMatch:
+                                    UriPath: {}
+                                  PositionalConstraint: EXACTLY
+                                  SearchString: /webhooks/ring
+                                  TextTransformations:
+                                    - Priority: 0
+                                      Type: NONE
+                              - ByteMatchStatement:
+                                  FieldToMatch:
+                                    UriPath: {}
+                                  PositionalConstraint: EXACTLY
+                                  SearchString: /alexa
+                                  TextTransformations:
+                                    - Priority: 0
+                                      Type: NONE
+                              - ByteMatchStatement:
+                                  FieldToMatch:
+                                    UriPath: {}
+                                  PositionalConstraint: EXACTLY
+                                  SearchString: /alexa/smart-home
+                                  TextTransformations:
+                                    - Priority: 0
+                                      Type: NONE
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            MetricName: !Sub '${AWS::StackName}-rate-limit'
+            SampledRequestsEnabled: true
+
+  IngressWebAclAssociation:
+    Type: AWS::WAFv2::WebACLAssociation
+    Properties:
+      ResourceArn: !Ref ApplicationLoadBalancer
+      WebACLArn: !GetAtt IngressWebAcl.Arn
+
+Outputs:
+  LoadBalancerDnsName:
+    Value: !GetAtt ApplicationLoadBalancer.DNSName
+  WebTargetGroupArn:
+    Value: !Ref WebTargetGroup
+  ApiTargetGroupArn:
+    Value: !Ref ApiTargetGroup
+  WebAclArn:
+    Value: !GetAtt IngressWebAcl.Arn
+  IngressSecurityGroupId:
+    Value: !Ref IngressSecurityGroup
+  RateLimitMetricName:
+    Value: !Sub '${AWS::StackName}-rate-limit'
+  AllowedRequestsMetricName:
+    Value: !Sub '${AWS::StackName}-ingress'

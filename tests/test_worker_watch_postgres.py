@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -12,12 +13,14 @@ from services.worker.camera_contracts import CameraLookRequest, CameraLookResult
 from services.worker.camera_schedules import WATCH_MAX_AGE, reconcile_camera_schedules
 from services.worker.settings import Settings as WorkerSettings
 from services.worker.watch_jobs import dispatch_watch
+from services.worker.watch_state import WatchLimitReached, consume_battery_look
 from services.worker.worker_metrics import WorkerMetrics
 
 from camera_postgres_support import add_camera, add_watch, camera_worker_settings
 from database_settings import DatabaseSettings
 from support_keys import SureSightTestKeys
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
+from suresight_core.db.pools import create_runtime_pool
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.jobs.job_records import WorkerJob
 
@@ -230,6 +233,41 @@ def test_paused_watch_and_battery_cap_skip_without_capture(
                WHERE home_id = %s AND device_id = %s""",
             (home_id, other_device_id),
         ).fetchone() == (1,)
+
+
+def test_parallel_battery_looks_never_exceed_twelve_per_local_day(
+    camera_consented_home: tuple[UUID, UUID, UUID],
+) -> None:
+    """Concurrent workers reserve no more than twelve looks for one camera/day."""
+    home_id, *_ = camera_consented_home
+    now = datetime(2026, 12, 9, 15, tzinfo=UTC)
+    dsn = DatabaseSettings.load().database_url
+    with connect(dsn, autocommit=True, prepare_threshold=None) as connection:
+        device_id = add_camera(connection, home_id)
+    pool = create_runtime_pool(dsn, min_size=8, max_size=8)
+    try:
+
+        def consume(_: int) -> bool:
+            with pool.connection() as connection:
+                try:
+                    consume_battery_look(connection, home_id, device_id, "America/New_York", now)
+                except WatchLimitReached:
+                    return False
+                return True
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            decisions = list(executor.map(consume, range(20)))
+    finally:
+        pool.close()
+
+    assert sum(decisions) == 12
+    with connect(dsn) as connection:
+        row = connection.execute(
+            """SELECT count FROM app.battery_watch_counters
+               WHERE home_id = %s AND device_id = %s""",
+            (home_id, device_id),
+        ).fetchone()
+    assert row == (12,)
 
 
 def test_watch_expiry_is_capped_at_seven_days(

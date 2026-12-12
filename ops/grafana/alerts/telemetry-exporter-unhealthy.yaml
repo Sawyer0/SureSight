@@ -1,0 +1,44 @@
+apiVersion: rules.alerting.grafana.app/v1beta1
+kind: AlertRule
+metadata:
+  name: suresight-telemetry-exporter-unhealthy
+  annotations:
+    grafana.app/folder: ftb46p
+    grafana.com/provenance: api
+spec:
+  title: SureSight telemetry exporter is unhealthy
+  trigger:
+    interval: 1m
+  for: 5m
+  noDataState: Alerting
+  execErrState: Alerting
+  labels:
+    severity: critical
+  annotations:
+    summary: A SureSight service has an unhealthy OTLP signal exporter.
+    description: Check collector reachability, TLS trust, secret configuration, and service deployment logs.
+  notificationSettings:
+    type: SimplifiedRouting
+    receiver: suresight-ops-email
+  expressions:
+    A:
+      datasourceUID: grafanacloud-prom
+      relativeTimeRange:
+        from: 10m
+        to: 0s
+      model:
+        expr: min by (service_name, signal) (suresight_telemetry_exporter_healthy) == bool 0
+    B:
+      model:
+        type: reduce
+        expression: A
+        reducer: last
+    C:
+      source: true
+      model:
+        type: threshold
+        expression: B
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0]
