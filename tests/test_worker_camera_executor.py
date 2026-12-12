@@ -1,3 +1,4 @@
+# pyright: reportPrivateUsage=false
 """Offline tests for the production camera executor's safety gates."""
 
 from __future__ import annotations
@@ -10,10 +11,11 @@ from uuid import uuid4
 import cv2
 import numpy as np
 from services.worker.camera_contracts import CameraLookRequest
-from services.worker.camera_executor import RingCameraLookExecutor
+from services.worker.camera_executor import RingCameraLookExecutor, _encode_package_crop
 
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.ring.settings import RingSettings
+from suresight_core.vision.package_detection import package_change_qualifies
 from suresight_core.vision.settings import VisionSettings
 
 
@@ -201,3 +203,30 @@ def test_package_capture_without_a_parseable_event_timestamp_uses_no_fallback() 
 
     assert result.outcome == "UNCLEAR"
     assert source.requested_timestamps == []
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_package_crop_change_gate_ignores_pixels_outside_configured_drop_zone() -> None:
+    """OpenSpec package-waiting / Require package-area change before classification."""
+    baseline = np.full((128, 128, 3), 80, dtype=np.uint8)
+    outside_change = baseline.copy()
+    outside_change[4:20, 4:20] = 230
+    inside_change = baseline.copy()
+    inside_change[52:76, 52:76] = 230
+    box = (0.25, 0.25, 0.75, 0.75)
+
+    baseline_crop = _encode_package_crop(_jpeg_from_pixels(baseline), box, "baseline")
+    outside_crop = _encode_package_crop(_jpeg_from_pixels(outside_change), box, "outside")
+    inside_crop = _encode_package_crop(_jpeg_from_pixels(inside_change), box, "inside")
+
+    assert baseline_crop.crop_signature is not None
+    assert outside_crop.crop_signature == baseline_crop.crop_signature
+    assert inside_crop.crop_signature is not None
+    assert package_change_qualifies(inside_crop.crop_signature, baseline_crop.crop_signature)
+
+
+def _jpeg_from_pixels(pixels: np.ndarray) -> bytes:
+    encoded, data = cv2.imencode(".jpg", pixels)
+    if not encoded:
+        raise RuntimeError("Could not encode test image")
+    return data.tobytes()

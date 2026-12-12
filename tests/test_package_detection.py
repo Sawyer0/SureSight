@@ -74,6 +74,7 @@ def test_package_classifier_has_no_rekognition_prefilter() -> None:
 
 
 def test_package_change_gate_requires_a_localized_object_sized_diff() -> None:
+    """OpenSpec package-waiting / Require package-area change before classification."""
     baseline = np.full((64, 64), 100, dtype=np.uint8)
     localized = baseline.copy()
     localized[20:40, 20:40] = 220
@@ -85,6 +86,21 @@ def test_package_change_gate_requires_a_localized_object_sized_diff() -> None:
     assert package_change_qualifies(lighting_shift.tobytes(), baseline.tobytes()) is False
     assert package_change_qualifies(scattered_noise.tobytes(), baseline.tobytes()) is False
     assert package_change_qualifies(baseline.tobytes(), None) is False
+
+
+def test_package_change_gate_rejects_diffs_outside_object_size_edges() -> None:
+    """OpenSpec package-waiting / Require package-area change before classification."""
+    baseline = np.zeros((64, 64), dtype=np.uint8)
+    edge_touching_object = baseline.copy()
+    edge_touching_object[:12, :12] = 200
+    too_small = baseline.copy()
+    too_small[10:12, 10:12] = 200
+    too_large = baseline.copy()
+    too_large[4:54, 4:54] = 200
+
+    assert package_change_qualifies(edge_touching_object.tobytes(), baseline.tobytes()) is True
+    assert package_change_qualifies(too_small.tobytes(), baseline.tobytes()) is False
+    assert package_change_qualifies(too_large.tobytes(), baseline.tobytes()) is False
 
 
 @pytest.mark.parametrize(
