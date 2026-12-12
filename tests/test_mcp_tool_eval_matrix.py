@@ -15,8 +15,8 @@ from evals.mcp_tool_matrix import (
     matrix_cases(),
     ids=lambda case: f"{case.profile_key}-{case.tool_name}",
 )
-def test_tools_list_matches_role_look_in_contract(case: ToolMatrixCase) -> None:
-    """Stage 4 §2.1: only tools in the locked role profile are advertised."""
-    assert (case.tool_name in actual_tool_names(case.role, case.can_look_in)) is (
-        case.expected_available
-    )
+def test_tools_list_matches_membership_profile_contract(case: ToolMatrixCase) -> None:
+    """Only tools in the role, look-in, and resident profile are advertised."""
+    assert (
+        case.tool_name in actual_tool_names(case.role, case.can_look_in, case.is_person_at_home)
+    ) is (case.expected_available)

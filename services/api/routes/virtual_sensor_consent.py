@@ -96,9 +96,5 @@ def _require_resident_flag(
            WHERE id = %s AND home_id = %s AND user_id = %s AND invite_status = 'accepted'""",
         (member_id, home_id, user_id),
     ).fetchone()
-    if (
-        row is None
-        or row[0] not in {"holder", "manager", "circle_member"}
-        or row[1] is not True
-    ):
+    if row is None or row[0] not in {"holder", "manager", "circle_member"} or row[1] is not True:
         raise HTTPException(status_code=403, detail="Resident access is required")

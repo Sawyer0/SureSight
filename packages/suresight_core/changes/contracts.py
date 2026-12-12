@@ -44,7 +44,8 @@ CHANGE_TYPES_BY_ROLE: dict[SessionRole, tuple[str, ...]] = {
     "manager": tuple(
         kind
         for kind in _ALL_CHANGE_TYPES
-        if kind not in {
+        if kind
+        not in {
             "set_manager",
             "set_look_in_access",
             "set_look_in_pause",

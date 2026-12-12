@@ -35,6 +35,7 @@ def _current_revision(database_url: str) -> str:
         raise RuntimeError("Postgres did not return the current Alembic revision")
     return row[0]
 
+
 def test_migration_cycle_url_targets_only_the_dedicated_database() -> None:
     actual = database_url_for(
         "postgresql://migrator:placeholder@localhost/maintenance?sslmode=disable"
@@ -329,14 +330,25 @@ def test_household_role_migration_converts_resident_flag_and_enforces_limits(
                    FROM app.emergencies WHERE id = %s""",
                 (emergency_id,),
             ).fetchone() == (
-                None, None, None, None, resident_member_id, None, None, None,
+                None,
+                None,
+                None,
+                None,
+                resident_member_id,
+                None,
+                None,
+                None,
             )
             assert connection.execute(
                 """SELECT member_id, user_id, actor_role, actor_is_person_at_home, action
                    FROM app.confirmation_responses WHERE confirmation_id = %s""",
                 (confirmation_id,),
             ).fetchone() == (
-                resident_member_id, None, None, None, "approved",
+                resident_member_id,
+                None,
+                None,
+                None,
+                "approved",
             )
             assert connection.execute(
                 """SELECT actor_role, actor_is_person_at_home FROM app.home_consents

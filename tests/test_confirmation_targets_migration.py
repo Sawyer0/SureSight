@@ -42,9 +42,12 @@ _INTERMEDIATE_REVISIONS = {
     "025_slo_evaluations",
     "026_alexa_smart_home_sensors",
     "027_package_watch_and_solar",
+    "028_membership_preflight",
+    "029_household_role_model",
+    "030_membership_audit_context",
 }
 _TARGET_REVISION = "005_confirmation_notice"
-_HEAD_REVISION = "027_package_watch_and_solar"
+_HEAD_REVISION = "030_membership_audit_context"
 
 
 def _alembic_config() -> Config:

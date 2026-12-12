@@ -80,9 +80,7 @@ class HttpConfirmationResumeClient:
     ) -> None:
         request = UrlRequest(
             self._url,
-            data=json.dumps(
-                _resume_payload(confirmation, action, request_id)
-            ).encode("utf-8"),
+            data=json.dumps(_resume_payload(confirmation, action, request_id)).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
                 "X-SureSight-Agent-Token": self._token,
@@ -158,9 +156,7 @@ def register_confirmation_routes(
             try:
                 if active_resume_client is None:
                     active_resume_client = HttpConfirmationResumeClient(settings)
-                active_resume_client.resume(
-                    confirmation, resume_action, request_id
-                )
+                active_resume_client.resume(confirmation, resume_action, request_id)
             except (AgentResumeError, ValueError):
                 logger.exception(
                     "confirmation_resume_request_failed",

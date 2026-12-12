@@ -168,7 +168,7 @@ class RingSandboxState:
 _RING_BEHAVIOR_MODULE_PREFIXES = (
     "ring_sandbox",
     "services.api.live_camera_",
-    "services.api.routes.live_camera_",
+    "services.api.routes.live_camera",
     "services.worker.ring_",
     "suresight_core.ring",
     "suresight_core.vision.whep",

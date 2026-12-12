@@ -95,11 +95,7 @@ def _active_chat_member(
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=403, detail="Active home membership is required")
-    if (
-        not isinstance(row[0], UUID)
-        or type(row[2]) is not bool
-        or type(row[3]) is not bool
-    ):
+    if not isinstance(row[0], UUID) or type(row[2]) is not bool or type(row[3]) is not bool:
         raise RuntimeError("Postgres returned an invalid chat membership")
     if row[1] not in {"holder", "manager", "circle_member"}:
         raise RuntimeError("Postgres returned an invalid chat role")

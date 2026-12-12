@@ -136,9 +136,7 @@ def input_schema_for(
     raise ValueError(f"Unsupported MCP tool: {name}")
 
 
-def home_views_for_role(
-    role: SessionRole, is_person_at_home: bool = False
-) -> tuple[str, ...]:
+def home_views_for_role(role: SessionRole, is_person_at_home: bool = False) -> tuple[str, ...]:
     """Return the view options visible to one access level and resident flag."""
     if role in {"holder", "manager", "system_agent"}:
         return ("changes", "circle", "events", "overview", "settings", "setup")

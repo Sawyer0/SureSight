@@ -81,12 +81,12 @@ def sms_confirmation() -> Iterator[tuple[UUID, UUID, str]]:
         connection.execute(
             """INSERT INTO app.pending_confirmations (
                    id, home_id, actor_member_id, actor_user_id, actor_role,
-                   actor_can_look_in, elicitation_id, langgraph_thread_id,
+                   actor_can_look_in, actor_is_person_at_home, elicitation_id, langgraph_thread_id,
                    approval_mode, channel,
                    required_approver_ids, approved_by_ids, changes, batch_hash,
                    status, expires_at
                ) VALUES (
-                   %s, %s, %s, %s, 'holder', FALSE, %s, %s, 'caller_only', 'sms',
+                   %s, %s, %s, %s, 'holder', FALSE, FALSE, %s, %s, 'caller_only', 'sms',
                    %s, ARRAY[]::uuid[], %s, %s, 'pending', %s
                )""",
             (
@@ -206,12 +206,12 @@ def test_multiple_pending_sms_requests_reply_with_confirmation_links(
         connection.execute(
             """INSERT INTO app.pending_confirmations (
                    id, home_id, actor_member_id, actor_user_id, actor_role,
-                   actor_can_look_in, elicitation_id, langgraph_thread_id,
+                   actor_can_look_in, actor_is_person_at_home, elicitation_id, langgraph_thread_id,
                    approval_mode, channel, required_approver_ids, approved_by_ids,
                    changes, batch_hash, status, expires_at
                )
                SELECT %s, home_id, actor_member_id, actor_user_id, actor_role,
-                      actor_can_look_in, %s, %s, approval_mode, channel,
+                      actor_can_look_in, actor_is_person_at_home, %s, %s, approval_mode, channel,
                       required_approver_ids, approved_by_ids, %s, %s,
                       status, expires_at
                FROM app.pending_confirmations WHERE id = %s""",

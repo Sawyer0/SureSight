@@ -179,7 +179,7 @@ def ring_server() -> Iterator[tuple[str, str, RingServerState]]:
 def ring_identity() -> Iterator[tuple[UUID, UUID, UUID]]:
     """Create a holder and home for the authenticated Ring link request."""
     database_url = DatabaseSettings.load().database_url
-    user_id, home_id = uuid4(), uuid4()
+    user_id, home_id, member_id = uuid4(), uuid4(), uuid4()
     with connect(database_url) as connection:
         connection.execute(
             """DELETE FROM app.homes
@@ -206,6 +206,12 @@ def ring_identity() -> Iterator[tuple[UUID, UUID, UUID]]:
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
             (home_id, user_id, "Ring integration home"),
+        )
+        connection.execute(
+            """INSERT INTO app.members (
+                   id, home_id, user_id, short_ref, display_name, role, invite_status
+               ) VALUES (%s, %s, %s, %s, 'Ring integration holder', 'holder', 'accepted')""",
+            (member_id, home_id, user_id, f"m-{member_id}"),
         )
     yield user_id, home_id, uuid4()
     with connect(database_url) as connection:
@@ -448,12 +454,18 @@ def test_ring_location_owned_by_another_home_returns_conflict(
     api_base_url, token_endpoint, _ = ring_server
     user_id, home_id, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
-    other_home_id = uuid4()
+    other_home_id, other_member_id = uuid4(), uuid4()
     other_link_id = uuid4()
     with connect(database_url) as connection:
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
             (other_home_id, user_id, "Other Ring location home"),
+        )
+        connection.execute(
+            """INSERT INTO app.members (
+                   id, home_id, user_id, short_ref, display_name, role, invite_status
+               ) VALUES (%s, %s, %s, %s, 'Other Ring holder', 'holder', 'accepted')""",
+            (other_member_id, other_home_id, user_id, f"m-{other_member_id}"),
         )
         connection.execute(
             """

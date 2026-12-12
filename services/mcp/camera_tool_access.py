@@ -56,8 +56,10 @@ def camera_access_error(
     staging_override: bool = False,
 ) -> str | None:
     """Check role, pause, and resident look-in consent before any camera call."""
-    if claims.role != "holder" and not claims.is_person_at_home and not (
-        claims.role in {"manager", "circle_member"} and claims.can_look_in
+    if (
+        claims.role != "holder"
+        and not claims.is_person_at_home
+        and not (claims.role in {"manager", "circle_member"} and claims.can_look_in)
     ):
         return "NOT_ALLOWED: this member cannot look in"
     row = connection.execute(
@@ -89,8 +91,10 @@ def camera_access_error(
 
 def media_get_access_error(claims: SessionClaims) -> str | None:
     """Require holder or resident status, or look-in access for other roles."""
-    if claims.role != "holder" and not claims.is_person_at_home and not (
-        claims.role in {"manager", "circle_member"} and claims.can_look_in
+    if (
+        claims.role != "holder"
+        and not claims.is_person_at_home
+        and not (claims.role in {"manager", "circle_member"} and claims.can_look_in)
     ):
         return "NOT_ALLOWED: this member cannot request recorded camera media"
     return None
@@ -126,8 +130,10 @@ def media_delivery_access_error(
         or type(clips_enabled) is not bool
     ):
         raise RuntimeError("Postgres returned invalid current media authorization state")
-    if role != "holder" and not is_person_at_home and not (
-        role in {"manager", "circle_member"} and can_look_in
+    if (
+        role != "holder"
+        and not is_person_at_home
+        and not (role in {"manager", "circle_member"} and can_look_in)
     ):
         return "NOT_ALLOWED: current membership cannot request recorded camera media"
     sharing_enabled = photos_enabled if kind == "snapshot" else clips_enabled

@@ -51,9 +51,7 @@ def test_live_camera_access_combines_access_level_and_resident_flag(
     expected: str | None,
 ) -> None:
     """OpenSpec household-role-permissions: a stale flag fails closed at live-view use."""
-    connection = _Connection(
-        (access_role, look_in, database_resident, "active", True, True)
-    )
+    connection = _Connection((access_role, look_in, database_resident, "active", True, True))
     result = live_camera_access_error(
         cast(Connection[tuple[object, ...]], connection),
         uuid4(),

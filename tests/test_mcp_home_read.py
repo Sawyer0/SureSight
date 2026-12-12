@@ -102,9 +102,7 @@ def home_read_fixture() -> Iterator[HomeReadFixture]:
     read_pool.close()
     with connect(dsn, autocommit=True) as connection:
         connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
-        connection.execute(
-            "DELETE FROM app.users WHERE id IN (%s, %s)", (holder_user_id, user_id)
-        )
+        connection.execute("DELETE FROM app.users WHERE id IN (%s, %s)", (holder_user_id, user_id))
 
 
 @pytest.mark.parametrize(

@@ -124,9 +124,7 @@ def apply_member_change(
             resolve_member(connection, confirmation.home_id, string_param(params, "member_id")),
             "members",
             {"can_look_in": boolean_param(params, "allowed")},
-            excluded_roles={"holder"}
-            if boolean_param(params, "allowed")
-            else set(),
+            excluded_roles={"holder"} if boolean_param(params, "allowed") else set(),
             now=now,
         ), True
     if kind == "set_alert_preferences":

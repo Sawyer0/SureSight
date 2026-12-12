@@ -135,9 +135,7 @@ def test_media_get_access_matches_registered_read_roles(
     can_look_in: bool,
     allowed: bool,
 ) -> None:
-    result = media_get_access_error(
-        _claims(role, can_look_in, is_person_at_home=is_person_at_home)
-    )
+    result = media_get_access_error(_claims(role, can_look_in, is_person_at_home=is_person_at_home))
     if allowed:
         assert result is None
     else:

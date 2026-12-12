@@ -56,11 +56,7 @@ class SessionClaims(BaseModel):
         if self.exp <= now:
             raise SessionTokenError("Session token has expired")
         if self.role == "system_agent":
-            if (
-                self.user_id is not None
-                or self.member_id is not None
-                or self.is_person_at_home
-            ):
+            if self.user_id is not None or self.member_id is not None or self.is_person_at_home:
                 raise SessionTokenError(
                     "System-agent tokens cannot claim member identity or resident status"
                 )

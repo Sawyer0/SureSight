@@ -74,15 +74,18 @@ def test_resident_flag_does_not_change_circle_member_claim_authority(
     """The resident flag does not change a circle member's emergency claim authority."""
     home_id, emergency_id, member_id, user_id = (uuid4() for _ in range(4))
     connection = _EmergencyConnection(user_id, "circle_member", is_person_at_home)
-    assert apply_emergency_action(
-        cast(Connection[tuple[object, ...]], connection),
-        action="claim",
-        home_id=home_id,
-        emergency_id=emergency_id,
-        member_id=member_id,
-        user_id=user_id,
-        member_role="circle_member",
-        member_is_person_at_home=is_person_at_home,
-        reason=None,
-        now=datetime(2026, 12, 11, tzinfo=UTC),
-    ) == emergency_id
+    assert (
+        apply_emergency_action(
+            cast(Connection[tuple[object, ...]], connection),
+            action="claim",
+            home_id=home_id,
+            emergency_id=emergency_id,
+            member_id=member_id,
+            user_id=user_id,
+            member_role="circle_member",
+            member_is_person_at_home=is_person_at_home,
+            reason=None,
+            now=datetime(2026, 12, 11, tzinfo=UTC),
+        )
+        == emergency_id
+    )

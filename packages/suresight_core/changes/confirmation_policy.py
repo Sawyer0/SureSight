@@ -74,15 +74,12 @@ def _validate_approval_requirements(
     langgraph_thread_id: str | None,
 ) -> None:
     requires_independent_approver = any(
-        change.kind
-        in _INDEPENDENT_ACCESS_CHANGE_TYPES | _INDEPENDENT_RESIDENT_CHANGE_TYPES
+        change.kind in _INDEPENDENT_ACCESS_CHANGE_TYPES | _INDEPENDENT_RESIDENT_CHANGE_TYPES
         for change in changes
     )
     if requires_independent_approver:
         if approval_mode != "multi_party" or not approvers or claims.member_id in approvers:
-            raise ValueError(
-                "this change requires approval from a different accepted member"
-            )
+            raise ValueError("this change requires approval from a different accepted member")
     elif not approvers or claims.member_id not in approvers:
         raise ValueError("the caller must be one of the required approvers")
     if approval_mode == "caller_only" and approvers != (claims.member_id,):
@@ -176,8 +173,7 @@ def verify_approver(
     if row is None or not isinstance(row[0], UUID) or not isinstance(row[1], str):
         raise ConfirmationError("FORBIDDEN_ROLE", "Approver membership is no longer active")
     requires_manager_approver = any(
-        change.get("type") in _INDEPENDENT_ACCESS_CHANGE_TYPES
-        for change in confirmation.changes
+        change.get("type") in _INDEPENDENT_ACCESS_CHANGE_TYPES for change in confirmation.changes
     )
     if requires_manager_approver and (
         member_id == confirmation.actor_member_id
@@ -187,13 +183,9 @@ def verify_approver(
         raise ConfirmationError(
             "FORBIDDEN_ROLE", "This change requires a different holder or manager"
         )
-    if (
-        any(
-            change.get("type") in _INDEPENDENT_RESIDENT_CHANGE_TYPES
-            for change in confirmation.changes
-        )
-        and (row[0] == confirmation.actor_user_id or row[2] is not True)
-    ):
+    if any(
+        change.get("type") in _INDEPENDENT_RESIDENT_CHANGE_TYPES for change in confirmation.changes
+    ) and (row[0] == confirmation.actor_user_id or row[2] is not True):
         raise ConfirmationError(
             "FORBIDDEN_ROLE", "Media sharing requires approval by a different resident"
         )

@@ -66,9 +66,7 @@ def list_profile_tools(
 ) -> list[Tool]:
     """Return fresh FastMCP definitions in stable order for one role profile."""
     selected: list[ToolName] = [
-        name
-        for name in _TOOL_ORDER
-        if _tool_allowed(name, role, can_look_in, is_person_at_home)
+        name for name in _TOOL_ORDER if _tool_allowed(name, role, can_look_in, is_person_at_home)
     ]
     return [_build_tool(name, role, is_person_at_home) for name in selected]
 
@@ -125,8 +123,10 @@ def _tool_allowed(
     if name == "home_read":
         return True
     if name == "media_get":
-        return role == "holder" or is_person_at_home or (
-            role in {"manager", "circle_member"} and can_look_in
+        return (
+            role == "holder"
+            or is_person_at_home
+            or (role in {"manager", "circle_member"} and can_look_in)
         )
     if name == "change":
         return bool(allowed_change_types(role, is_person_at_home))
@@ -137,8 +137,10 @@ def _tool_allowed(
     if name == "emergency_act":
         return role in {*_ACCESS_ROLES, "system_agent"}
     if name == "camera_check":
-        return role in _CAMERA_ROLES or is_person_at_home or (
-            role in {"manager", "circle_member"} and can_look_in
+        return (
+            role in _CAMERA_ROLES
+            or is_person_at_home
+            or (role in {"manager", "circle_member"} and can_look_in)
         )
     return False
 

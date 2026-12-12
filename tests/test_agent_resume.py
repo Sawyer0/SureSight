@@ -91,7 +91,7 @@ async def test_private_resume_route_rejects_missing_internal_credential(
                 "member_id": str(uuid4()),
                 "home_id": str(uuid4()),
                 "role": "holder",
-                    "is_person_at_home": False,
+                "is_person_at_home": False,
                 "can_look_in": False,
                 "channel": "app",
             },

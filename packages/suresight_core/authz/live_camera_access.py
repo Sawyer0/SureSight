@@ -61,8 +61,10 @@ def live_camera_access_error(
         subscription_status, app_env=app_env, staging_override=staging_override
     ):
         return "SUBSCRIPTION_INACTIVE"
-    if role != "holder" and not is_person_at_home and not (
-        role in {"manager", "circle_member"} and current_can_look_in
+    if (
+        role != "holder"
+        and not is_person_at_home
+        and not (role in {"manager", "circle_member"} and current_can_look_in)
     ):
         return "NOT_ALLOWED"
     if unpaused is not True:

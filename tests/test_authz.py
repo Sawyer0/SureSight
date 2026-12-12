@@ -60,26 +60,36 @@ class JsonHttpResponse(Protocol):
 def member_session() -> Iterator[MemberSession]:
     """Create a real accepted manager membership and matching token claims."""
     dsn = DatabaseSettings.load().database_url
-    user_id = uuid4()
+    user_id, holder_user_id = uuid4(), uuid4()
     home_id = uuid4()
-    member_id = uuid4()
+    member_id, holder_member_id = uuid4(), uuid4()
     with connect(dsn) as connection:
         connection.execute(
-            "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
-            (user_id, "Auth test"),
+            "INSERT INTO app.users (id, display_name) VALUES (%s, %s), (%s, %s)",
+            (user_id, "Auth manager", holder_user_id, "Auth holder"),
         )
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
-            (home_id, user_id, "Auth test home"),
+            (home_id, holder_user_id, "Auth test home"),
         )
         connection.execute(
             """
             INSERT INTO app.members (
                 id, home_id, user_id, short_ref, display_name, role, invite_status,
                 can_look_in
-            ) VALUES (%s, %s, %s, %s, %s, 'manager', 'accepted', TRUE)
+            ) VALUES (%s, %s, %s, %s, 'Auth holder', 'holder', 'accepted', FALSE),
+                     (%s, %s, %s, %s, 'Auth manager', 'manager', 'accepted', TRUE)
             """,
-            (member_id, home_id, user_id, f"m-{uuid4().hex[:8]}", "Auth manager"),
+            (
+                holder_member_id,
+                home_id,
+                holder_user_id,
+                f"h-{uuid4().hex[:8]}",
+                member_id,
+                home_id,
+                user_id,
+                f"m-{uuid4().hex[:8]}",
+            ),
         )
     claims = SessionClaims(
         iss=_ISSUER,
@@ -99,7 +109,7 @@ def member_session() -> Iterator[MemberSession]:
     yield MemberSession(user_id=user_id, home_id=home_id, member_id=member_id, claims=claims)
     with connect(dsn) as connection:
         connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
-        connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
+        connection.execute("DELETE FROM app.users WHERE id IN (%s, %s)", (user_id, holder_user_id))
 
 
 def _token(claims: SessionClaims, signing_key: bytes) -> str:

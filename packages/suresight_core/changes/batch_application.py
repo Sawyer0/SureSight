@@ -190,11 +190,7 @@ def _require_distinct_camera_settings_approval(
         or (is_media_change and row[3] is not True)
         for row in external_approvers
     )
-    if (
-        {row[0] for row in rows} != approver_ids
-        or not external_approvers
-        or invalid_approver
-    ):
+    if {row[0] for row in rows} != approver_ids or not external_approvers or invalid_approver:
         raise ChangeApplicationError(
             "FORBIDDEN_ROLE", "This change requires a different active eligible approver"
         )

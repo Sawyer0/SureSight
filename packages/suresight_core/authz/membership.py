@@ -45,10 +45,7 @@ def verify_membership(
     if not isinstance(role, str) or role != claims.role:
         raise SessionIdentityError("Session role no longer matches current membership")
     is_person_at_home = row[1]
-    if (
-        not isinstance(is_person_at_home, bool)
-        or is_person_at_home != claims.is_person_at_home
-    ):
+    if not isinstance(is_person_at_home, bool) or is_person_at_home != claims.is_person_at_home:
         raise SessionIdentityError("Session resident status no longer matches membership")
     can_look_in = row[2]
     if not isinstance(can_look_in, bool) or can_look_in != claims.can_look_in:
