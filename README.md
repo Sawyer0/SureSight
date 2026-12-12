@@ -47,6 +47,14 @@ See [the product brief](docs/concepts_brief.md) for roles, user-visible
 workflows, and safety bounds. Active OpenSpec scenarios define behavioral
 acceptance, and tests name the requirement they enforce.
 
+### Recorded camera media
+
+Accepted holders and members with the person-at-home flag can request recorded
+snapshots or clips only when the matching home photo or clip sharing setting
+is enabled. Managers and circle members without the resident flag also need
+their own `can_look_in` grant. An active emergency does not bypass these
+sharing and access checks.
+
 ---
 
 ## 4. Development & Verification
