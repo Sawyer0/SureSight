@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:15221fd76c4d24693140538c84c23ce0d54deade4417c8476d5971a9c590d55a",
+  "claims": [
+    {
+      "id": "claim_5d3e97e513854e22bf7fc36d88851eeb",
+      "statement": "The system consists of a web companion, API, private MCP service, LangGraph agent host, worker, and shared core; the core owns reusable domain and integration behavior.",
+      "evidence": [
+        {
+          "resource": "repo://README.md#L1-L37",
+          "version": "repo-lines-v1:sha256:87918b0f624f695f592094e694430032ddcfc7ff17731a121a009a755c81cd48:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4NGRkNjA5YTA3NmM3ZWI2N2ZmYjRkNTJjMGU3ZGZmZmZkMTEyYjA5ZjY0YWUyZTQ0MmQ3MDM5YThkNDliZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImViNWEwMzg1ZjI5ZjM3ODJiMDMwNjA1NDc3ZDA1Y2ZiNzg5NTJlZjMzNzZkZWQ5MWViZGE1NDg3NjE1OTgwM2QifQ"
+        },
+        {
+          "resource": "repo://docs/architecture.md#L1-L34",
+          "version": "repo-lines-v1:sha256:a1ade386697686f677374751f497866371319710637dbc7d0e20282ae7e32c8d:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhMzdjYTk5YzRlMDhiOWMyZmNjMGJiMTY2YjhiZTczZWJmOGZlNTgzOGUxNTM0YWNhMzA3NTg0NDYxMDMxZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3NjYyMjhkMjQ5YTBlYTFmMmYxMjcxMmExMDA4MjVkYWEzZDFkYjI1MjAyY2QzNjhlMDJjOWM5YzJlZDJmMDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYzMjYwMzA0YTQ4ZTAyNDc4NWI4YjY1YzcxYmQxMzlhNWVhOGJhOWNjYmYxYjlmN2IyZTk2Zjg0ZjRjYjdmZDAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a2203c6d18cf4922a17934b8f933ce0d",
+      "statement": "Conversational calls flow through the API and agent to the private MCP tool boundary, while durable background work is processed separately by the worker.",
+      "evidence": [
+        {
+          "resource": "repo://services/agent/main.py#L1-L53",
+          "version": "repo-lines-v1:sha256:00db2b89ff654617090ae421323d69b3ba286a9a9e2e1322c0d081d160754fbf:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkZWFlNjFlY2ExYTM4YzBkYTMyZWQ1YmNkZDQ1MDgzNTdmN2YyODgzMWMxMjVmZDRlNDhiNzNiODQwMzNmY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ5YmE1OGM5YWRjMTk4Nzk4MjFhMmIxYTQwNTE0ODA5Njc2ZDBhZDMxYWI2YTkwZjczNzY1NzkwYWExNmEzOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyNGRmNjcxMDFmZDExMDVmYzJlNzU2ZGJmMzQ3MjI0MjRiNTRkMGEyYmU4N2Y5MTk5NTBhMDFiNzVlMGEzODAifQ"
+        },
+        {
+          "resource": "repo://services/api/main.py#L1-L125",
+          "version": "repo-lines-v1:sha256:d919051b8d17574c3da10d43eb285e101a764fcee3f5ad7c4914965be05cb0a4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI2MmJkMGJlYTA4NGQ3YjQxYTc2ZjU5ODdlMmFiM2E5MGQ3MzI0YTdjOWVjNDA0MjMxOWU2ZWMzNTAzZDY2OWMzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI5NjgxZWEwMzNlNmY4ZGQzMTdlMDJiNmE3YTgwYjQxMGRjNWZhZGI3MTM4MWE3NzAzZWQ4Zjc2OTRjZjFlZDZkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4YmVkZjkyMWJjZTcwNGM2MjczMDA3MGU4M2IxMmRlMGQ1M2IyOWRjZTc5MDAzYTJmMzY2NTVlN2QyMjQxZTI1In0"
+        },
+        {
+          "resource": "repo://services/mcp/main.py#L1-L150",
+          "version": "repo-lines-v1:sha256:699c4092651670c4d8f17ed4eabfcba0993b7ce1c58417528ba824715ce60cca:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiZjQ2NjUxZGZhZDA5M2Q0Y2VkZWZlYWU2YTAwZmYzMmM5OGY0OTNlYTY4Y2M1M2NkMWZjNzQ3YzU4MWExMjJkIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmZWNhMWU4ZGNkYTJmZDA3ZmVlODc4NGUzYTZkMmI1NzQxNTkyODNkZGEwODEzMWQ2MGNmMmM0OGNmOTUzYjZmIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI2ODM5YjgzZTZiN2I2ZDQ3ODRjZTQ0ZDc3MTVkZmIzN2NlYmY5M2Q1M2E0MmY1NThlMDQ0ODIyMTY3NzgyYzg4In0"
+        },
+        {
+          "resource": "repo://services/worker/main.py#L1-L190",
+          "version": "repo-lines-v1:sha256:b5a5de40c56f76084dfd19d2ba7fa3356641e74f7882d3caeda66ab33581d839:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhMTQxYTlhMzgwMWFjYjNjYzczMjUxY2U0MGZjODdkZTNhNWY5YjQyZmU3OWEzYzg2ZDI4Y2FjOTY0NmI0MWI0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJiOGZkOTdkMzRjM2QzMDA4YTYxNjE1ZGExMjA5ZTE3MGQ3MTRhMDFmMGZkZjI5ODcyYWYyODU3OTYyZTMzMTU3IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4YTUyZGJhNDJiNDRlZGJhZTY5MDA4NzU2OWZlYTUyMTUyMGMzNjQ2NjAwMGE4N2UxNGQxNzM0OGI2OTY2Mjk3In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_593ea754bf884409b633c951c2b75707",
+      "statement": "Local Compose starts Postgres and migrations before the API, MCP, agent, and worker; the web application has a separate end-to-end Compose configuration.",
+      "evidence": [
+        {
+          "resource": "repo://README.md#L27-L34",
+          "version": "repo-lines-v1:sha256:64d12b76289ed849c3080cf8750db4d080a91ec07044196cb8ff8d8c418054c4:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGI4ZjBjYzNkZTUzOGY4ODg2MDYzNzU1MGIwMTYwMjdkYzg0Y2Q4ZTJjY2RkOWY4ZDlhMGVmNDQxMDVjZmUwYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTU4MTdhZTMwOWNhZWE2ZjlhYjNiYmMyOTIyNWZlNzQ1MjEzNzAzNDNjNDQ3Yzg1NDQ5YTYzOGRkZDM4NDg1NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTJjNmNhZjFhYjI4OGJiOWJiNGZmYTA2ODM4M2M5NTBjMzY0YjA1M2RmZTA2MWIxNTZiZGMwZGVkZTNiMDVjZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjc5MDFmYWE1NzA2YjRiZWE2YjczN2YyMjY0ZTcwNWFkMThlN2Q1ZWVkNzdiYTE3ZDhhOTE4MWZiNmFmZWRhYyJ9"
+        },
+        {
+          "resource": "repo://docker-compose.yml#L1-L190",
+          "version": "repo-lines-v1:sha256:196299166d63ccff0a45dfb213af53d5c4ba67f5cd21f1de08910648e4665438:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwZjVkM2ZhOWUwZGZlOGEwNTUxMWE3NmIzMWIyMzEzM2YzNzdkN2U3NDk2ZmMwMzU4Mzk2MzU5ZWUwODgyODVhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIxNWJiY2I2NjQ5Yjg4ZDE0OTE4NjZkOGQ0ZWMxMmMzNjI0ZWU3M2QwNTk3ZGQ1NDVhNjNkNWI0N2FiNmQ0MmVjIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T18:50:29.981Z"
+  }
+}

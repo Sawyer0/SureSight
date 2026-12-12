@@ -1,0 +1,73 @@
+---
+type: workflow
+title: Durable Jobs and Scheduling
+description: Explains PostgreSQL-backed worker jobs, lease-fenced claiming, retries and dead letters, periodic schedule reconciliation, and worker-loop supervision.
+tags: [jobs, worker, scheduling, reliability]
+verified:
+  - by: openwiki/0.9.0
+    at: 2026-12-11T18:50:29.981Z
+sources:
+  - id: openwiki-source-40910e76d8deb4a540dd6cd5
+    resource: repo://packages/suresight_core/jobs/worker_jobs.py
+  - id: openwiki-source-25555d481434b1d6fb8ec70f
+    resource: repo://services/worker/reconciler.py
+  - id: openwiki-source-74f0a60e8ba9c1a0c231a1d0
+    resource: repo://services/worker/status.py
+  - id: openwiki-source-086624e3a2fa24d546aadf89
+    resource: repo://services/worker/supervision.py
+  - id: openwiki-source-ad7ba2299bc89307ab93c17c
+    resource: repo://tests/test_worker_supervision.py
+generated: { by: "codex", at: "2026-12-11T18:50:29.981Z" }
+---
+
+# Durable Jobs and Scheduling
+
+Background work is stored in `app.worker_jobs` and consumed by the Python
+worker. Producers enqueue jobs transactionally with the state changes that
+require follow-up, using request IDs, optional idempotency keys, parent/child
+references, and trace context. Job payloads are persisted; operations and
+metrics should inspect bounded metadata rather than sensitive payloads.
+
+## Claim, lease, and completion
+
+Workers claim due rows in a transaction using `FOR UPDATE SKIP LOCKED`, which
+allows multiple replicas to compete without claiming the same row at once.
+Claiming sets the worker ID, increments attempts, and creates a 180-second
+lease. Heartbeats extend only the current owner's unexpired lease. Completion
+and failure updates are fenced by job ID, worker ID, running status, and the
+unexpired lease, so a worker that lost ownership cannot overwrite a newer
+attempt.
+
+Failures are retried with exponential backoff and jitter, capped at one hour.
+After the configured attempt limit, a job becomes dead; expired final leases
+also move to dead. Successful jobs are retained for 30 days and dead jobs for
+90 days before pruning. The worker emits critical-job errors for terminal
+check-in, emergency, and Ring-link notification failures.
+
+## Dispatch and reconciliation
+
+The runner dispatches known job kinds to deterministic handlers, persists
+results, and records safe error codes. A periodic reconciler materializes
+check-in and camera schedules, enqueues sweep deadlines, reconciles stuck
+camera children and deliveries, evaluates SLOs, closes exhausted emergencies,
+prunes old jobs, and updates queue metrics.
+
+Worker loops report heartbeats and success to `LoopHealth`. Transient failures
+use capped exponential delays and repeated failures mark the loop degraded.
+Readiness fails when a supervised loop stops, becomes unhealthy, misses its
+heartbeat, or the application schema is behind its configured migration head.
+Fatal loop errors ask the process to shut down while supervision handles
+remaining loops.
+
+## Verification and operations
+
+`tests/test_worker_runner.py` and `tests/test_worker_job_records.py` cover job
+claiming, dispatch, records, and trace context. `tests/test_worker_supervision.py`
+checks backoff, readiness, and fatal-loop handling. The runbook documents dead
+job inspection and authenticated requeue procedures; operators should not
+update job rows directly or manually repeat notification sends.
+
+Related workflows: [Check-ins and Escalation](check-ins.md) and [Camera and
+Vision Workflows](camera-vision.md). See [Persistence and Authorization](../architecture/persistence.md)
+for database roles and [Testing and Operations](../operations/testing.md) for
+migration and CI gates.

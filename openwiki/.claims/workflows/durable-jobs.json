@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:3cf42ade0f51ca36c4cad55beaacb16a5007a739c6b80507408a38622e748466",
+  "claims": [
+    {
+      "id": "claim_5af42249b0264dc4a63e1db37413f706",
+      "statement": "Worker jobs are claimed with a transactional SKIP LOCKED query and fenced by a worker-owned 180-second lease; heartbeat, completion, and failure operations require the current unexpired lease.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/jobs/worker_jobs.py",
+          "version": "repo-file-v1:sha256:9bff71f5d7eb8ff4a308dc7f354070d8230ff89549cbc03be4bc1204b44326a2"
+        }
+      ]
+    },
+    {
+      "id": "claim_5eb10113dbcb48978c7419393c90abed",
+      "statement": "Failed worker jobs retry with exponential backoff and jitter capped at one hour, then become dead after the configured attempt limit; completed and dead jobs have 30-day and 90-day retention respectively.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/jobs/worker_jobs.py",
+          "version": "repo-file-v1:sha256:9bff71f5d7eb8ff4a308dc7f354070d8230ff89549cbc03be4bc1204b44326a2"
+        }
+      ]
+    },
+    {
+      "id": "claim_417fc1b7746442b18557236322690f49",
+      "statement": "The periodic worker reconciler materializes schedules, recovers stuck deliveries, handles exhausted emergencies, prunes old jobs, and updates queue health metrics.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/reconciler.py",
+          "version": "repo-file-v1:sha256:8500be365f51c16255f4dd6c41eb57f97035c85bfd4afd670280ab15e9b5f37a"
+        }
+      ]
+    },
+    {
+      "id": "claim_ed638eb95cef41d999e5f713fbd6d50c",
+      "statement": "Worker loop health degrades after repeated failures, and readiness fails for stopped, degraded, or stale loops.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/status.py",
+          "version": "repo-file-v1:sha256:32584914c63b58a516185277f7bb6677a53e7408bc9ce07f343a1c12a31f9494"
+        },
+        {
+          "resource": "repo://services/worker/supervision.py",
+          "version": "repo-file-v1:sha256:ee3e013b5016b2af0d76bf6a1cf75f013790dd441eaa52c5d660b5dc42668eb8"
+        },
+        {
+          "resource": "repo://tests/test_worker_supervision.py",
+          "version": "repo-file-v1:sha256:d0b67f10b32d38b9794a47717e4c71c7ed857469e1407443a70e6c7b2174f385"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T18:50:29.981Z"
+  }
+}

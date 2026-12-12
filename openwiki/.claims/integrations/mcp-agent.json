@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:48be662fb9aa27f840e4f49395a7f739275cb3439e7f88bfc94d70ed57529569",
+  "claims": [
+    {
+      "id": "claim_a6165df3c950475c950e02f128161846",
+      "statement": "MCP middleware authenticates tool listing and calls, rejects caller-supplied identity fields, revalidates current membership, and places verified claims and a tool-specific database pool in the request context.",
+      "evidence": [
+        {
+          "resource": "repo://services/mcp/authentication.py#L1-L133",
+          "version": "repo-lines-v1:sha256:2e6c4e150f969dd8dcc058d8e3dd5d2a46c87a1677c06ade86fb2dfe67bd71a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3Y2JiNGQyZDg0ZGJiOTViNTRlZTE0Njg3YjhmNDg3M2Y2YTM1NGZhMWJjYTQyZTcwZjJiZDA2ZGQwM2FkNWJmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkNjM3MDNiOTU5NjIyMjY2YzYzOWQzY2RmNWUwMGYxZmMyYjUzYmI4MTY1ZDNlNDIwOTM2ZDQ4MGQxMzNlMTdmIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_c6208d47bd59432abfce14d037201986",
+      "statement": "The MCP catalog exposes a stable seven-tool set and filters the available tools by role and look-in permission; its generated contract is compared with the checked-in JSON artifact.",
+      "evidence": [
+        {
+          "resource": "repo://services/mcp/tool_catalog.py#L1-L162",
+          "version": "repo-lines-v1:sha256:97c88804e78126de696ecce1c3acdf61c8a33a7f03d8c98356759cdb0c91244f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwZDUwMDE0NzBhZmFiY2VjOTQ2NmI1NDE3ZDY4Mzg1MzA4MmQyMTBmMDQ2NWEzMTNlODM4MjU3NGE3MzcxNjJjIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIzMGMxZjE4OGYxNDJlZDdhODI0NjgwYjIwNzE3MmM1NTE5YmM2MTRhNDhmZGE3Y2YxNjdlZGI4ZGRmNzk5NTZjIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        },
+        {
+          "resource": "repo://tests/test_mcp_tool_contract.py#L1-L123",
+          "version": "repo-lines-v1:sha256:099fb03fc361788a61a91eb4b26f548b36c5ed359df294b43baccc4999bbf5d7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMzk2M2UyZTFiZmE0ODVkYmVkOGM2YTFlOTBkYmQ0ZjdmNjljYzY4NWI1NzI1MTdiYjAwMWNlY2UxZWIwOGU3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI5NjMwZDg3YWE5Zjc5ZTMzZmFkOTA4ZmQwYjdmNWM1Mzk4Y2ExNmU2ZGQ3Njc2MWRmZWQ0NTE2NDVkZjc0ZTQ5IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_bb9b0ca69156492f8748559bcde6996b",
+      "statement": "The agent graph applies model and tool call limits, retries transient failures, trims conversation history, and removes image blocks before messages are retained.",
+      "evidence": [
+        {
+          "resource": "repo://services/agent/graph.py#L1-L182",
+          "version": "repo-lines-v1:sha256:b32905794e9b81f05752605e79d278b4461d39b5de7f41953da11544f0c0c977:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzNTE2OGVjMTFkYzNjOWE2NWIwMGU2ZTY4ZTQ0M2ZhOWZlNTkyNTU1YmE1N2E5Mzc2Zjk3OWMyOWViZjRhODM2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwNGZmYjRkMDZiNTA0ZjAzM2ZkMTlmYTQwMjVmZjQyMDUyZGRjZmVlYjI3MWQ1OWIyMjNlM2QwNTcyYmIyYjJlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_9ff6a4fea0e24f2d9035d6e71aa5aaf0",
+      "statement": "The private resume route validates confirmation status against the requested action, requires an internal credential, mints a fresh session token, and resumes the checkpointed graph.",
+      "evidence": [
+        {
+          "resource": "repo://services/agent/resume.py#L1-L189",
+          "version": "repo-lines-v1:sha256:83bda1656368daa6ce444feff744981c2586c79c2c4bb2ab61946295aaaf7223:eyJzZWxlY3RlZExpbmVDb3VudCI6MTg5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0ZDA1OTUwODVmOGVhMzlhMGU5Zjk4MTQ2NTM3MTEzOTY4YWJkMWI0OWE4YjQ0NmY3MGExNmViNGFiYjU4YjAyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIxMjIxNjFjMzhjOTM4ZDE3YTFmMjQzY2U1NDNhNGZhYTAzMzc5YjRkNDIzMTBjMWFkZTFhNjQxY2I4ODY2MWQxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T18:50:29.981Z"
+  }
+}

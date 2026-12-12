@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:663497459c5191d9d117f5e3d137309cb67c937e9f9b6bea8e291ded1c9d056d",
+  "claims": [
+    {
+      "id": "claim_85a60b146f4840ba9956805d3f686a0f",
+      "statement": "Ring access and refresh tokens are encrypted with versioned AES-256-GCM keys, and ciphertext is bound to the Ring link, token kind, and key version.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/crypto.py",
+          "version": "repo-file-v1:sha256:87b99b4bae1700144245338bde0180e1c85cbcef2646390161b3cb7b68ed6bdc"
+        }
+      ]
+    },
+    {
+      "id": "claim_8e0f03cec0a44db2ae3424255c54a690",
+      "statement": "Ring token refresh is serialized by locking the link row; an invalid_grant marks the link broken and enqueues a relinking notification.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/tokens.py",
+          "version": "repo-file-v1:sha256:be095cf33c5b039787fb34683b28b25f1f9bbc4409289ea86f6dca2a2492f8ef"
+        }
+      ]
+    },
+    {
+      "id": "claim_d915795fe1054b2982ee18b04bbcedf0",
+      "statement": "The Ring webhook route verifies a signature over the raw body before persistence, and event deduplication plus the follow-up job are committed together.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/webhooks.py#L1-L90",
+          "version": "repo-lines-v1:sha256:cd332fc238f22513d2b0d89f3c1556bb20f94f4e67a4536f8fbccd32cacf6a45:eyJzZWxlY3RlZExpbmVDb3VudCI6OTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlMjBmZDY4YmRjZTkzMmNjNzdlZWU5N2ZhYTI3YzdjMzFhMmZiOWZmNjA3YTMyOWI0NGZhNWQ5ZDU0MDM2ZDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNmOTM0ODVkNDVkNDNlNTc1MzBlODU2YmJhYzg1NWYzOWY5YjJhMzIwODRjODRhZmY3NjRmOTNjZmM5OGNjYTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIxMTMyMmY5NGQ1ZGY4YTNiYzQ1Mzk1NDYzZWM5Y2UxYjY4MjM2NWRmMWExOWZmMjJjOGU0NmVmYzM4NGQ1ZTUifQ"
+        },
+        {
+          "resource": "repo://services/api/routes/ring_webhooks.py#L1-L59",
+          "version": "repo-lines-v1:sha256:f73a2b00147bb9c5d06829b2de0b4dd55a148115f04d8e5d56ffd03e57433019:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE5NDZkNmViNGRmN2M4YjNhZmRkYjYxOGY0YmZjN2Q4ZDQ1YTlmMzQwMjIwOTNkMWRlZmIzOWJmMzQ5NjA5YTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxMzQ5ZGJlMDFkNDRlYjAxN2ZiZGNhZDRjMjhiZmU1Nzc1NmMxNmEzNTJiNGZmZTNjNDM2ZmUwMjhjZGJjNTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8e3404c6e15845f19248eade2b6b372e",
+      "statement": "The worker processes Ring webhook follow-up jobs through the shared Ring core in a polling loop.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/ring_webhook_followups.py#L1-L77",
+          "version": "repo-lines-v1:sha256:b9dbb2c8e1e72ba31440ff73bd2befcaa8b5f4b359b01d6982491cd97581c8cc:eyJzZWxlY3RlZExpbmVDb3VudCI6NzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlMDYyMzcyODQwN2QxYmNlOGJmZTViYWFhZTY3ZWM3YmQ2Mzg2YmQxMTkyNWVlMDlmYzZlYjg2NTc3MGY1NzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T18:50:29.981Z"
+  }
+}

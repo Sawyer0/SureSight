@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:3ac2d354e0f121395acf942ee425fdd7dfa2de4ff3d5165feebe00df1b36ee4e",
+  "claims": [
+    {
+      "id": "claim_5102ec9ba1e54c23bcbfa58cc740eabc",
+      "statement": "The migration-cycle script verifies that its disposable test_migrations database is owned by the test admin and that migrations connect as the migrator, then runs upgrade, downgrade by one revision, and upgrade to head.",
+      "evidence": [
+        {
+          "resource": "repo://scripts/run_migration_cycle.py",
+          "version": "repo-file-v1:sha256:1377668d8a2e7fd6b239ce0bb91b54ab719aefe75bf66950941167415f2b95ce"
+        },
+        {
+          "resource": "repo://tests/test_migration_cycle.py",
+          "version": "repo-file-v1:sha256:29eb338af390ccc1f55d1402c64a4d62e1fb34922c74e7da17c59e9b3f97eeeb"
+        }
+      ]
+    },
+    {
+      "id": "claim_870009df769445efb57330e75279f831",
+      "statement": "The staging MCP inspector compares strict tools/list results against the checked-in contract for all ten role and look-in profiles.",
+      "evidence": [
+        {
+          "resource": "repo://scripts/check_staging_inspector.py",
+          "version": "repo-file-v1:sha256:4803e4053be7582e47590c8f77c98ec71815a3783942607f628df30257976e32"
+        },
+        {
+          "resource": "repo://tests/test_staging_inspector.py",
+          "version": "repo-file-v1:sha256:cada39bdffa9d321f825a11744c277776ee5d4514e1ca24b319f7318b952cde2"
+        }
+      ]
+    },
+    {
+      "id": "claim_e42c6d792bd8476ebe9fcb510d8b76d2",
+      "statement": "The Tier 1 gate script runs selected Python, web, contract, and database checks and enforces an initial fixed duration ceiling followed by a rolling p95 budget.",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/tier1-pr.yml",
+          "version": "repo-file-v1:sha256:523399d30c8348cda52cfd2e0887457da27a5cbb193f0bb1269fa3e8fba429f0"
+        },
+        {
+          "resource": "repo://scripts/run_tier1_gate.py",
+          "version": "repo-file-v1:sha256:fd1cd776f70f314b6018f1907ce6a31a82d10b0742cbfc362f768d4663edc00a"
+        },
+        {
+          "resource": "repo://tests/test_tier1_gate.py",
+          "version": "repo-file-v1:sha256:d8be45fcc76843d72c22019fb8fad75a39a464a73cced9b3b6e41b6752a6806e"
+        }
+      ]
+    },
+    {
+      "id": "claim_fccd5066bef44abdbc332a548989c8c2",
+      "statement": "The operations runbook documents procedures for worker readiness, delayed jobs, Ring token failures, provider outages, database recovery, and stuck agent confirmation threads.",
+      "evidence": [
+        {
+          "resource": "repo://docs/runbook.md",
+          "version": "repo-file-v1:sha256:0df6e8168382df4a6b06320a56fed3da2cb438b88d935323e3a489cd1f3fd7e8"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T18:50:29.981Z"
+  }
+}

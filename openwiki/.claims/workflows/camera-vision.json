@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:4e1012110e4f016c778eabdb6c1e6b7d69fd453e08c2ace9e5124e269cd76b7c",
+  "claims": [
+    {
+      "id": "claim_624cedd7af424e14bd4aa981f665ac45",
+      "statement": "Camera capture tries recent images, event-history frames, and recorded video before a live stream, which is rejected unless its transport is explicitly verified.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/vision/capture.py#L1-L95",
+          "version": "repo-lines-v1:sha256:9747752588117fd07b940c756a23bf360d32eef5bd92fbd1a5b47173b082dc52:eyJzZWxlY3RlZExpbmVDb3VudCI6OTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MGQwYTEyODEyZGVmODUwMGJjZWU2YmE4OTYzYWFhZDQxYmYzMDliZTQ0YWE5MTljNzExZjIxMDg0MjRhNjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmNmNlYzkxMjQwZjhmNjVlZDM3Y2QyYjc0NTMzZjZjZjgzMGZhYThjMjljZTAyMzU1OGFlZTZkOTU4NDI3MTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNlZmEwYTM4YWEwZGE1ZDdlYjVkMjQ4OTAzYTRkYjQ3ZDRlNjI4NTNmYTQ2NmMzMmU5OWRhZWE1MWEzNmI5YmIifQ"
+        },
+        {
+          "resource": "repo://tests/test_vision_pipeline.py#L1-L100",
+          "version": "repo-lines-v1:sha256:8c7657e11d74397a41c4f7cd39f216d33742bf18bb8606f5618eed5a2a7991a2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1Mzg0YmZkYjJkZjM4MGI2NTU3Y2M3YTcxZDE2ODkxNDE1YmNjYWE4NzY5OTQwNmUyMzZmNzUyYzY0MTUzODlmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1ZWE3Yzk4Y2MzYzgxY2YzMGE5ZTg5MmRhZDQ2YjIwZDAxMWVjZGZkZjVlYWQxM2U3M2ZkOTk3YWUzZDdjZmVkIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_2818ebe199704fe5a7669b38aef4a425",
+      "statement": "Bedrock vision is feature-gated and uses a prompt that limits answers to visible non-identifying details while prohibiting identity, routine, intruder, security, and emergency claims.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py#L1-L90",
+          "version": "repo-lines-v1:sha256:6cf909db375b0d0d216b0f6d57feed729bbf924cbb8150fb5ebbabbcf4db6b6b:eyJzZWxlY3RlZExpbmVDb3VudCI6OTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4MjE5ZWZkY2Y4ZTY0OWNlODVhNTM5ZTcyOTRhNzU0MDNlNDFjODE5ZTliYTczODgyYTFmOTMzZjRkZDBkNWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNiYzgwMzdlZTI0YTY3MGIyYjgyNGJhMzgxM2IxZjA5NmVlNzlmY2ZhNGI1YzRiODhlNTdmNDI0MWU4NWJjMDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwMDU3MGUxZTUxYjE5OTc2Y2I2MmFkMTFiMjMzZGYyNjk0NmVlNGM3NWIwZmMwNTQ2OWQ0NzlkOTM3OWRiMTkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_9e5e4e17eb72417d9beb9f44519847d5",
+      "statement": "The media store accepts JPEG or MP4 content only through an explicit delivery operation and produces a signed URL with a maximum ten-minute URL lifetime and a 30-day retention policy.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/vision/media_store.py#L1-L100",
+          "version": "repo-lines-v1:sha256:a85a62c151a9f98460677935a5cb27b71ef36c8e6384a2955d47e8ff369f59b5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyM2JmOTVmMWQ1Njg5ZjNjODczNWVhNDBmMTcxOTBhN2RlOTdhNmM4NDhkMWViOWYxYTlhY2ZhZGNiNTZkOGQ3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJlNzEzZTBkYzBkMzQwZmFjMGExYjMyZWMxMTUzY2Y0OTU5OTVhZDQwYTg3YTQyMGUwZjU4Zjc1YTkwYjY4MTdlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmNmEzYWVjODhkZThhMDg0M2IzMjQzNTE1Y2FlOTBjZTBlYTg1MmQ5M2Q0M2E5ZjhjZGU1NzM1OGQzY2IyZTM5In0"
+        },
+        {
+          "resource": "repo://tests/test_vision_delivery.py",
+          "version": "repo-file-v1:sha256:8023f0ee54bdf7e60b2189591ddbd5db7b7a99780d02fb9d68a8ae126d645754"
+        }
+      ]
+    },
+    {
+      "id": "claim_1fd7f7eb0c4342bda126c7461caa1afc",
+      "statement": "The camera executor does not persist raw frames and reports live capture as unverified when recent media is unavailable and hardware verification is absent.",
+      "evidence": [
+        {
+          "resource": "repo://services/worker/camera_executor.py",
+          "version": "repo-file-v1:sha256:41911aa6003f4762bf0225ce12ac2c8cd5cd2748fd380b438b37f60a7a4b1d48"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T18:50:29.981Z"
+  }
+}

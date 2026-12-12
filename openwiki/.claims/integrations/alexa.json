@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:5ba346dbcaa9d04236b111a35c30fda5312c0a82024d5d7ef529989d98e7ad12",
+  "claims": [
+    {
+      "id": "claim_b29081ee19ca45c18bee392e0b085230",
+      "statement": "The Smart Home directive route authenticates the bridge request and dispatches AcceptGrant, Discover, and ReportState directives; virtual sensor discovery and reporting are gated on active consent.",
+      "evidence": [
+        {
+          "resource": "repo://services/api/routes/alexa_smart_home.py#L1-L80",
+          "version": "repo-lines-v1:sha256:44744556025af88377878b22a85001181cd0bcc02d45844216e6dfa3beac6cff:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2ZWU4MzAwYzJjZjZhMTlmZGM0ZDY0ZTMwZTQ3YTYyNTllNGIxMTMwOGU2NzFiNDE4MzU5ZmViM2Q3ZDBmYzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk5ZmM1MGJlYjkyZWRmMTQ5MTQ1ZTQwOGM1M2ZkNWYzMDE1N2NlMjUzNjdhNzYzZWRhY2MyMmRmYzUyZGIzOGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0YmY2ZGJkOWFkN2NkYWM1NDU0ZThiNmM2MzM4MjRhNjY5YmY2Nzk0M2EwYTFlNTgwMDA4ODY5NTI5NmEwZTkifQ"
+        },
+        {
+          "resource": "repo://services/api/routes/alexa_smart_home.py#L190-L260",
+          "version": "repo-lines-v1:sha256:b789268de5166286fc7aa826612c803f517a5ac8a50591bb9c651723235908a8:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyNDljZDBlMDA0OTk1OGUxODBmNzViZTM0MGQwNTUzMTE5ZGZlNzgxOWUzOWFiNjcwYzllMmMyZGM4Nzc3YmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkZDI0NDU4MmI2ZmIwM2QyM2I4NDE1YWJlY2QzNDZiMGM5ZjQ2NmI2Zjc1MmIwNjgxODljZTdlOWEyZGMzNTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYxOGY1ZWEzMDI4Y2E1YWVjNzkzYzhmOWFhMWFjMGFhNTBmMDFjNzYxNjkxOGEyYjUwOWI5MmQxODVlNWNhNDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhkY2U2ZWQ2MTE4MjM5NWVkMmRlODg1MzYzNDE4ODQ3MTlmMDA5ZGMwNjQxOGRjYWMyM2Q4MDJjYTYyMWE3ZmUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a0fff3275d224094bd9fe9cc3a84beeb",
+      "statement": "Alexa virtual sensor state changes enqueue alexa_change_report jobs, and worker check-in processing opens the check-in trigger and schedules a reset.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/alexa/smart_home_store.py#L326-L390",
+          "version": "repo-lines-v1:sha256:35d5fd27aefe456f5b57a6eb4cc5a502e9c2cf47f0ba871025d40c497811c8bf:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkYzM4N2I2Yjg5M2ZjYTY5ZDc4NzZkYTRiZWNjZDIxOTgyZjFlYjBjNTE0ZTYwNTNhNDQzYmQ4ZTdkNjliNTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1ZTg2ZjM0MDUzYTAwZjZhMTJkMmNjODQ1ZTM3YjkwNzk4YzA5Yzk4NzViMzBiYzM0ODUxNGRjZTJiOTcxZjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMxZGRlN2M4MjFmZmY1Zjc1NWNjYjE4MzgxNTEyNTU1MzE1ZWUzZWUxMTg3YjQ5OWRmYzNiYWI1YmM0MjA4MGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1OTkzYjJiMmI2NDMxYzMyMjA0ODQ2N2U1ZDlhZjk1ZDFiMzEwMzE1YmY1NjRjNzdmZmNlNWQwOTBhOGZkOTYifQ"
+        },
+        {
+          "resource": "repo://services/worker/checkin_jobs.py#L210-L250",
+          "version": "repo-lines-v1:sha256:79ed68515721e33eea9960a532501ccd13a5accbff83ee2a222a17683d181d8f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkODA3ZGE1ZGQ0ZmRhMWUxOGQ4MWY0YjhiZTE5YzcwMTc3YWI5ZDk2NzNkOGY4NTI1MDQ0MzQ4ZmJiMzQ1MTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkN2ZmYzg4OWZhMjJlZjYyZWM5Njc0NTM1NWRmOTE1MzA5ZTcyYTMxNzhkYmY1ZDUyN2JlM2ZmOWNjMjIwNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3OTE5ZDQ3OTI3NDAxMzg1NWE4ZWE2M2NkYWZiYTBmYWY5MDViNWNjYTlmN2FjMDA2ZWVlYWM2ODc3ZmJkMTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlZmRhMGY1MDI0N2YyNDA3MjA2YzgzZDMyNjQ4NmQzODgzMDhlZmVhYTMzYTAxN2IxM2Q4NmEzZTQ1M2Y4MWIifQ"
+        },
+        {
+          "resource": "repo://tests/test_alexa_smart_home_triggers.py#L80-L160",
+          "version": "repo-lines-v1:sha256:bca068f1af017b984030105885f751949d205e589302ad08a61bba7422091dc0:eyJzZWxlY3RlZExpbmVDb3VudCI6ODEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViYmQ5ZTdlNDdmNDE1OWNiZTlhZjllN2ViYzlmMjQyYzUzZmRmNDdhMDg1N2Q3NjdiOTM4ZDFjYWZmMjllYWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM4MDJjZDA5MzM4YmVmYmI0MDI3ZjgzOWNmOWY2N2E3Nzc2NWNhMTE1ZmQ5ZTIxODY1ZGEyMTU3OWUxYWJkZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1MGQyYzQ0ZjZkYTQzMjViOWQ1MTIyOTVhN2NkM2YwNzc5YmM2YzkyNGFjNWQ0ZTMyNzY2YzNjOTc1N2Q2M2UifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_bfb17d9b6fda4d4e94478e44664134fe",
+      "statement": "The Alexa Smart Home client sends ContactSensor ChangeReport events and applies bounded retry behavior to HTTP 429 responses.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/alexa/smart_home.py#L1-L160",
+          "version": "repo-lines-v1:sha256:01ebf716f1a965524ba5fee5dfef1183814a8c032642796862585514b1642279:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4ZjE5NDU4ODc0MDg3OWEwZjBkNzJiZWRlYjFmMzNiYTI3YTk0ZmNhOTUwNTE5NGJmMTg1MzJiYjkyMmMxNDg0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJiZWNiZjQ1MGZhYjhjZjliNjZhZjhkOTYyMTgwM2ZlMGQ5MzU0MzliOTA3YzIzNjQyZDI4NTFkNGQwOGQ0MDk3IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyNDRlZTM3NjllMzQwOTRjNTgyNDExY2VhZmY2Yjk0YTc3N2VjNDJmOTAzMDU0MGFkMGQwYmZmYTZiMTgwYmUzIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_70db332e96724b60aaea5a350114aba5",
+      "statement": "The Alexa Reminders client synchronizes a daily reminder by updating a matching existing SureSight reminder or creating one when absent.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/alexa/reminders.py#L1-L75",
+          "version": "repo-lines-v1:sha256:179d856cc9e288e7ba3f648e8a01777e728090856b426037f00872e0dfcf76fe:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3YmRmOWJlY2RhNmFjM2VhMGIzOTc3Yjc3ZmIyZDgyNDg4MTIwMGM0MmM1ZTdmNDlmMTRkMjhkYWU2YmRhMTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjYTFmMTFkZjIxNmU0MjIzOWVhYjFhNjc2OWZjMjViYzFlNDk5ODRkNmNlOTQzZTc0NDU3NmQ4NDcwYTVlZjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmZTkyZTIzYTA5NjlhZmVkYmI0YjA0NTBmZmYwNGRiNDlkZGYwMTNkMDVmYmUzM2Y3YWFkNjBkYmYwNWMxZjkifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T18:50:29.981Z"
+  }
+}
