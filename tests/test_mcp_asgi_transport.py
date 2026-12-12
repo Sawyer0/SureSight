@@ -109,7 +109,7 @@ def _service_settings(signing_key: str, keys: SureSightTestKeys) -> Settings:
     return Settings(
         database_url=dsn,
         write_database_url=dsn,
-        app_alembic_head="030_membership_audit_context",
+        app_alembic_head="035_camera_event_checks",
         app_origin="https://app.example.test",
         session_signing_key=SecretStr(signing_key),
         invitation_token_encryption_keys={1: SecretStr(keys.base64("mcp-asgi-token-key"))},
