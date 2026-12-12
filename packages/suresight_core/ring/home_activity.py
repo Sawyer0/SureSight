@@ -11,6 +11,38 @@ from psycopg import Connection
 
 from suresight_core.ring.webhook_events import RingWebhookEvent
 
+KNOWN_RING_MOTION_SUBTYPES = (
+    "human",
+    "motion",
+    "other_motion",
+    "package_delivery",
+    "vehicle",
+)
+
+
+def query_unknown_ring_motion_subtype_counts(
+    connection: Connection[tuple[object, ...]],
+) -> dict[str, int]:
+    """Return durable exact-label counts without adding subtype metric dimensions."""
+    rows = connection.execute(
+        """SELECT event_subtype, COUNT(*)
+           FROM app.home_activity_events
+           WHERE source_type = 'ring_event' AND event_type = 'motion_detected'
+             AND event_subtype IS NOT NULL
+             AND NOT (event_subtype = ANY(%s::text[]))
+           GROUP BY event_subtype
+           ORDER BY event_subtype""",
+        (list(KNOWN_RING_MOTION_SUBTYPES),),
+    ).fetchall()
+    counts: dict[str, int] = {}
+    for row in rows:
+        if len(row) != 2 or not isinstance(row[0], str) or not isinstance(row[1], int):
+            raise RuntimeError("Postgres returned invalid Ring subtype count data")
+        if row[1] < 1:
+            raise RuntimeError("Postgres returned a non-positive Ring subtype count")
+        counts[row[0]] = row[1]
+    return counts
+
 
 def project_ring_home_activity_event(
     connection: Connection[tuple[object, ...]],
@@ -37,7 +69,12 @@ def project_ring_home_activity_event(
         "Ring provider device ID",
     )
     provider_timestamp = _provider_timestamp(attributes)
-    occurred_at = _parse_provider_timestamp(provider_timestamp) or event.received_at
+    if provider_timestamp is None:
+        occurred_at = event.received_at
+    else:
+        occurred_at = _parse_provider_timestamp(provider_timestamp)
+        if occurred_at is None:
+            raise ValueError("Ring provider timestamp is invalid when present")
 
     home_id: UUID | None = None
     device_id: UUID | None = None

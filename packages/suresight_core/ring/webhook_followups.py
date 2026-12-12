@@ -24,7 +24,10 @@ from suresight_core.jobs.worker_jobs import (
 )
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.device_discovery import RingStatusResponse
-from suresight_core.ring.home_activity import project_ring_home_activity_event
+from suresight_core.ring.home_activity import (
+    KNOWN_RING_MOTION_SUBTYPES,
+    project_ring_home_activity_event,
+)
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import RingLinkBrokenError
 from suresight_core.ring.webhook_events import (
@@ -40,13 +43,16 @@ from suresight_core.telemetry import current_traceparent, record_redacted_except
 logger = logging.getLogger(__name__)
 _DEVICE_STATUS_EVENTS = frozenset({"device_online", "device_offline"})
 _MOTION_EVENTS = frozenset({"motion_detected"})
+_DOORBELL_EVENTS = frozenset({"button_press"})
 _SUBSCRIPTION_EVENTS = frozenset({"subscription_activated", "subscription_deactivated"})
-_KNOWN_EVENT_TYPES = _DEVICE_STATUS_EVENTS | _MOTION_EVENTS | _SUBSCRIPTION_EVENTS | frozenset(
-    {"app_integration_removed"}
+_KNOWN_EVENT_TYPES = (
+    _DEVICE_STATUS_EVENTS
+    | _MOTION_EVENTS
+    | _DOORBELL_EVENTS
+    | _SUBSCRIPTION_EVENTS
+    | frozenset({"app_integration_removed"})
 )
-_KNOWN_MOTION_SUBTYPES = frozenset(
-    {"human", "motion", "other_motion", "package_delivery", "vehicle"}
-)
+_KNOWN_MOTION_SUBTYPES = frozenset(KNOWN_RING_MOTION_SUBTYPES)
 
 
 def process_one_ring_webhook_followup(
@@ -143,6 +149,15 @@ def _dispatch(
         ):
             unlink_ring_account(connection, worker_id, job, event, now)
         return None
+    if event.event_type in _DOORBELL_EVENTS:
+        logger.info(
+            "worker_ring_webhook_doorbell_event_recorded",
+            extra={
+                "event": "worker_ring_webhook_doorbell_event_recorded",
+                "event_type": event.event_type,
+            },
+        )
+        return {"doorbell_event_recorded": True, "event_type": event.event_type}
     if event.event_type in _MOTION_EVENTS:
         return _enqueue_motion_watch_looks(database_url, job, event, event_id, now)
     if event.event_type in _SUBSCRIPTION_EVENTS:

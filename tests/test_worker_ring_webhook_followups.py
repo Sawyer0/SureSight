@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -13,20 +14,30 @@ from uuid import UUID, uuid4
 import pytest
 from psycopg import connect
 from pydantic import SecretStr
+from services.worker.camera_contracts import CameraLookRequest
+from services.worker.package_watch_jobs import (
+    PackageCropResult,
+    PackageSnapshotExecutor,
+    dispatch_package_watch,
+)
 from services.worker.ring_webhook_followups import process_one_ring_webhook_followup
 from services.worker.settings import Settings as WorkerSettings
+from services.worker.worker_metrics import WorkerMetrics
 
 from database_settings import DatabaseSettings
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
+from suresight_core.jobs.job_records import WorkerJob, worker_job_from_row
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 from suresight_core.ring.crypto import TokenKeyring, encrypt_token
+from suresight_core.ring.home_activity import query_unknown_ring_motion_subtype_counts
 from suresight_core.ring.sessions import (
     register_ring_media_session,
     ring_media_session_is_active,
 )
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.webhooks import ingest_ring_webhook
+from suresight_core.vision.package_detection import PackageDetector
 
 pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
@@ -403,6 +414,294 @@ def test_unknown_ring_event_preserves_exact_activity_context(
         assert "worker_ring_webhook_unknown_event_type" in caplog.text
     finally:
         _cleanup(database_url, home_id, user_id, event_id, request_id)
+
+
+def test_button_press_is_retained_as_a_distinct_doorbell_event(
+    suresight_test_keys: SureSightTestKeys,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """OpenSpec ring-event-ingestion: retain button presses without motion inference."""
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
+    user_id, home_id, _link_id, device_id, _member_id, account_id = _insert_ring_home(
+        database_url, keyring, now, online=True
+    )
+    request_id = f"button-press-{uuid4()}"
+    caplog.set_level(logging.INFO, logger="suresight_core.ring.webhook_followups")
+    payload: dict[str, object] = {
+        "meta": {"request_id": request_id, "account_id": account_id},
+        "data": {
+            "type": "button_press",
+            "id": f"opaque-button-event-{uuid4()}",
+            "attributes": {"source": f"device-{device_id}"},
+        },
+    }
+    event_id = _store_event(database_url, payload, now)
+    try:
+        assert process_one_ring_webhook_followup(
+            _worker_settings(suresight_test_keys, database_url),
+            _ring_settings(suresight_test_keys, "https://ring.invalid"),
+            "ring-worker-test",
+            now,
+        )
+        with connect(database_url) as connection:
+            activity = connection.execute(
+                """SELECT event_type, event_subtype, device_id
+                   FROM app.home_activity_events WHERE ring_webhook_event_id = %s""",
+                (event_id,),
+            ).fetchone()
+            result = connection.execute(
+                "SELECT status, result FROM app.worker_jobs WHERE idempotency_key = %s",
+                (f"ring-webhook:{request_id}",),
+            ).fetchone()
+        assert activity == ("button_press", None, device_id)
+        assert result == (
+            "completed",
+            {"doorbell_event_recorded": True, "event_type": "button_press"},
+        )
+        assert "worker_ring_webhook_unknown_event_type" not in caplog.text
+        assert "worker_ring_webhook_doorbell_event_recorded" in caplog.text
+    finally:
+        _cleanup(database_url, home_id, user_id, event_id, request_id)
+
+
+def test_motion_subtype_labels_are_durably_queryable_and_bounded(
+    suresight_test_keys: SureSightTestKeys,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """OpenSpec ring-event-ingestion: count exact unknown labels without metric labels."""
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
+    user_id, home_id, _link_id, device_id, _member_id, account_id = _insert_ring_home(
+        database_url, keyring, now, online=True
+    )
+    request_ids: list[str] = []
+    event_ids: list[UUID] = []
+    unknown_labels = [f"provider-label/{uuid4()}", f"provider-label/{uuid4()}"]
+    test_subtypes: list[str | None] = ["human", None, *unknown_labels]
+    metrics = WorkerMetrics()
+    try:
+        for subtype in test_subtypes:
+            request_id = f"subtype-observation-{uuid4()}"
+            request_ids.append(request_id)
+            attributes: dict[str, object] = {
+                "source": f"device-{device_id}",
+                "timestamp": now.isoformat(),
+            }
+            if subtype is not None:
+                attributes["sub_type"] = subtype
+            payload: dict[str, object] = {
+                "meta": {"request_id": request_id, "account_id": account_id},
+                "data": {
+                    "type": "motion_detected",
+                    "id": f"opaque-motion-event-{uuid4()}",
+                    "attributes": attributes,
+                },
+            }
+            event_ids.append(_store_event(database_url, payload, now))
+
+        for _event_id in event_ids:
+            assert process_one_ring_webhook_followup(
+                _worker_settings(suresight_test_keys, database_url),
+                _ring_settings(suresight_test_keys, "https://ring.invalid"),
+                "ring-worker-test",
+                now,
+                metrics,
+            )
+
+        with connect(database_url) as connection:
+            counts = query_unknown_ring_motion_subtype_counts(connection)
+            event_rows = connection.execute(
+                """SELECT event_subtype FROM app.home_activity_events
+                   WHERE ring_webhook_event_id = ANY(%s::uuid[])""",
+                (event_ids,),
+            ).fetchall()
+
+        assert all(counts[label] == 1 for label in unknown_labels)
+        assert sorted(row[0] for row in event_rows if row[0] is not None) == sorted(
+            ["human", *unknown_labels]
+        )
+        unknown_records = [
+            record
+            for record in caplog.records
+            if record.getMessage() == "worker_ring_webhook_unknown_subtype"
+        ]
+        logged_labels = [
+            record.__dict__.get("event_subtype") for record in unknown_records
+        ]
+        assert all(isinstance(label, str) for label in logged_labels)
+        assert sorted(cast(list[str], logged_labels)) == sorted(unknown_labels)
+        assert metrics.snapshot()["ring_unknown_subtypes_total"] == len(unknown_labels)
+        assert "ring_unknown_subtype_labels" not in metrics.snapshot()
+    finally:
+        for event_id, request_id in zip(event_ids, request_ids, strict=True):
+            _cleanup(database_url, home_id, user_id, event_id, request_id)
+
+
+def test_motion_subtypes_reach_watch_package_and_visual_routes(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """OpenSpec tasks 1.2 and 2.2: retain exact subtype across feature routing."""
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
+    user_id, home_id, _link_id, device_id, member_id, account_id = _insert_ring_home(
+        database_url, keyring, now, online=True
+    )
+    watch_id = uuid4()
+    request_ids: list[str] = []
+    event_ids: list[UUID] = []
+    subtypes: list[str | None] = [
+        "human",
+        "motion",
+        f"provider-added/{uuid4()}",
+        "other_motion",
+        "vehicle",
+        None,
+    ]
+    with connect(database_url, autocommit=True, prepare_threshold=None) as connection:
+        connection.execute(
+            """UPDATE app.devices SET package_watch_enabled = TRUE,
+                      package_watch_enabled_at = %s,
+                      package_crop_bbox = '[0.1, 0.1, 0.9, 0.9]'::jsonb,
+                      human_event_check_enabled = TRUE,
+                      vehicle_event_check_enabled = TRUE
+               WHERE id = %s""",
+            (now, device_id),
+        )
+        connection.execute(
+            "UPDATE app.members SET is_person_at_home = TRUE WHERE id = %s", (member_id,)
+        )
+        for purpose in ("look_in", "virtual_sensors"):
+            connection.execute(
+                """INSERT INTO app.home_consents
+                   (home_id, member_id, purpose, accepted_at, channel, consent_text_version,
+                    actor_role, actor_is_person_at_home)
+                   VALUES (%s, %s, %s, %s, 'app', 'ring-routing-test-v1',
+                           'circle_member', TRUE)""",
+                (home_id, member_id, purpose, now),
+            )
+        connection.execute(
+            """INSERT INTO app.watches
+               (id, home_id, device_id, created_by_member_id, question, expires_at, status)
+               VALUES (%s, %s, %s, %s, 'Check the entry', %s, 'active')""",
+            (watch_id, home_id, device_id, member_id, now + timedelta(days=1)),
+        )
+
+    try:
+        for subtype in subtypes:
+            request_id = f"motion-route-{uuid4()}"
+            request_ids.append(request_id)
+            event_ids.append(
+                _store_motion_event(
+                    database_url,
+                    account_id,
+                    device_id,
+                    request_id,
+                    now,
+                    subtype,
+                )
+            )
+
+        for _event_id in event_ids:
+            assert process_one_ring_webhook_followup(
+                _worker_settings(suresight_test_keys, database_url),
+                _ring_settings(suresight_test_keys, "https://ring.invalid"),
+                "ring-worker-test",
+                now,
+            )
+
+        with connect(database_url) as connection:
+            rows = connection.execute(
+                """SELECT kind, payload->>'event_id', payload->>'event_subtype',
+                          payload->>'event_feature', id, home_id, payload, attempts,
+                          max_attempts, request_id, parent_job_id, pending_children, traceparent
+                   FROM app.worker_jobs
+                   WHERE home_id = %s AND kind IN ('watch', 'package_watch', 'camera_event_check')
+                     AND payload->>'event_id' = ANY(%s::text[])""",
+                (home_id, [str(event_id) for event_id in event_ids]),
+            ).fetchall()
+
+            by_event: dict[str, list[tuple[str, str | None, str | None]]] = {}
+            package_jobs_to_skip: list[WorkerJob] = []
+            for row in rows:
+                kind, raw_event_id, subtype, feature = row[:4]
+                assert isinstance(kind, str) and isinstance(raw_event_id, str)
+                by_event.setdefault(raw_event_id, []).append((kind, subtype, feature))
+                if kind == "package_watch" and subtype in {"other_motion", "vehicle"}:
+                    names = (
+                        "kind", "payload", "id", "home_id", "attempts", "max_attempts",
+                        "request_id", "parent_job_id", "pending_children", "traceparent",
+                    )
+                    package_jobs_to_skip.append(
+                        worker_job_from_row(
+                            dict(zip(names, (row[0], row[6], *row[4:6], *row[7:]), strict=True))
+                        )
+                    )
+
+        assert len(by_event) == len(event_ids)
+        for event_id, subtype in zip(event_ids, subtypes, strict=True):
+            event_rows = by_event[str(event_id)]
+            assert ("watch", subtype, None) in event_rows
+            assert ("package_watch", subtype, None) in event_rows
+            expected_visual = [("camera_event_check", subtype, subtype)] if subtype in {
+                "human", "vehicle"
+            } else []
+            assert [row for row in event_rows if row[0] == "camera_event_check"] == expected_visual
+
+        class NoPackageCapture:
+            def capture_package_crop(self, _request: CameraLookRequest) -> PackageCropResult:
+                raise AssertionError("Irrelevant Ring subtype reached package capture")
+
+        assert len(package_jobs_to_skip) == 2
+        with connect(database_url) as connection:
+            for package_job in package_jobs_to_skip:
+                result = dispatch_package_watch(
+                    connection,
+                    package_job,
+                    now,
+                    _worker_settings(suresight_test_keys, database_url),
+                    cast(PackageSnapshotExecutor, NoPackageCapture()),
+                    cast(PackageDetector, object()),
+                )
+                assert result == {"status": "skipped_package_subtype"}
+    finally:
+        for event_id, request_id in zip(event_ids, request_ids, strict=True):
+            _cleanup(database_url, home_id, user_id, event_id, request_id)
+
+
+def _store_motion_event(
+    database_url: str,
+    account_id: str,
+    device_id: UUID,
+    request_id: str,
+    now: datetime,
+    subtype: str | None,
+) -> UUID:
+    """Store one typed or subtype-less motion event for routing integration tests."""
+    attributes: dict[str, object] = {
+        "source": f"device-{device_id}",
+        "timestamp": now.isoformat(),
+    }
+    if subtype is not None:
+        attributes["sub_type"] = subtype
+    payload: dict[str, object] = {
+        "meta": {"request_id": request_id, "account_id": account_id},
+        "data": {
+            "type": "motion_detected",
+            "id": f"opaque-motion-event-{uuid4()}",
+            "attributes": attributes,
+        },
+    }
+    return _store_event(database_url, payload, now)
 
 
 @pytest.mark.parametrize(
