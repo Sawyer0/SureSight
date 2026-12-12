@@ -10,7 +10,11 @@ from fastmcp import Context
 from fastmcp.tools.base import ToolResult
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
-from services.mcp.camera_tool_access import camera_tool_state, media_get_access_error
+from services.mcp.camera_tool_access import (
+    camera_tool_state,
+    media_delivery_access_error,
+    media_get_access_error,
+)
 from services.mcp.camera_tool_queries import CameraRecord, media_sharing_state, select_cameras
 from services.mcp.camera_tool_runtime import CameraToolRuntime
 from services.mcp.camera_tool_sources import create_frame_source
@@ -164,6 +168,9 @@ async def _fetch_and_deliver(
         return ToolResult(
             content="MEDIA_NOT_FOUND: no authorized recording was available", is_error=True
         )
+    access_error = media_delivery_access_error(read_pool, claims, kind=kind)
+    if access_error is not None:
+        return ToolResult(content=access_error, is_error=True)
     try:
         store = runtime.media_store()
         delivered = (

@@ -96,6 +96,46 @@ def media_get_access_error(claims: SessionClaims) -> str | None:
     return None
 
 
+def media_delivery_access_error(
+    pool: ConnectionPool[Connection[tuple[object, ...]]],
+    claims: SessionClaims,
+    *,
+    kind: str,
+) -> str | None:
+    """Revalidate current membership permissions and the matching sharing setting."""
+    if claims.home_id is None or claims.member_id is None or claims.user_id is None:
+        return "NOT_ALLOWED: media access requires a verified home member"
+    with pool.connection() as connection:
+        row = connection.execute(
+            """SELECT member.role, member.can_look_in, member.is_person_at_home,
+                      home.media_photos_enabled, home.media_clips_enabled
+               FROM app.members AS member
+               JOIN app.homes AS home ON home.id = member.home_id
+               WHERE member.id = %s AND member.user_id = %s AND member.home_id = %s
+                 AND member.invite_status = 'accepted'""",
+            (claims.member_id, claims.user_id, claims.home_id),
+        ).fetchone()
+    if row is None:
+        return "NOT_ALLOWED: current home membership is unavailable"
+    role, can_look_in, is_person_at_home, photos_enabled, clips_enabled = row
+    if (
+        not isinstance(role, str)
+        or type(can_look_in) is not bool
+        or type(is_person_at_home) is not bool
+        or type(photos_enabled) is not bool
+        or type(clips_enabled) is not bool
+    ):
+        raise RuntimeError("Postgres returned invalid current media authorization state")
+    if role != "holder" and not is_person_at_home and not (
+        role in {"manager", "circle_member"} and can_look_in
+    ):
+        return "NOT_ALLOWED: current membership cannot request recorded camera media"
+    sharing_enabled = photos_enabled if kind == "snapshot" else clips_enabled
+    if not sharing_enabled:
+        return "MEDIA_NOT_ALLOWED: ask the person at home to enable media sharing"
+    return None
+
+
 def consume_camera_check(
     connection: Connection[tuple[object, ...]], claims: SessionClaims, now: datetime
 ) -> bool:

@@ -66,11 +66,13 @@ class CameraToolFixture:
     runtime: CameraToolRuntime
     s3: FakeS3
     notification_provider: FakeNotificationProvider
+    frame_source: FakeFrameSource
 
 
 class FakeFrameSource:
     def __init__(self, frame: bytes) -> None:
         self.frame = frame
+        self.before_timestamp_result: Callable[[], None] | None = None
 
     async def latest_in_range(self, device_id: str, start: datetime, end: datetime) -> bytes:
         assert device_id.startswith("ring-") and start < end
@@ -81,6 +83,8 @@ class FakeFrameSource:
 
     async def at_timestamp(self, device_id: str, timestamp_ms: int) -> bytes:
         assert device_id.startswith("ring-") and timestamp_ms > 0
+        if self.before_timestamp_result is not None:
+            self.before_timestamp_result()
         return self.frame
 
     async def recorded_mp4(self, device_id: str, timestamp_ms: int) -> None:
@@ -239,6 +243,7 @@ def camera_tool_fixture(
         runtime,
         s3,
         notification_provider,
+        source,
     )
     pools.close()
     with connect(database_url, autocommit=True) as connection:
@@ -327,6 +332,49 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     assert getattr(denied_check, "is_error", False)
     assert getattr(denied_media, "is_error", False)
     assert len(s3.objects) == 2
+
+
+@pytest.mark.parametrize(
+    ("revoke_access", "expected_code"),
+    [(False, "MEDIA_NOT_ALLOWED"), (True, "NOT_ALLOWED")],
+)
+@pytest.mark.asyncio
+async def test_media_get_rechecks_access_and_sharing_after_retrieval(
+    camera_tool_fixture: CameraToolFixture,
+    revoke_access: bool,
+    expected_code: str,
+) -> None:
+    fixture = camera_tool_fixture
+    frame_source = fixture.frame_source
+    frame_source.before_timestamp_result = lambda: _change_media_authorization(
+        fixture.database_url, fixture.home_id, fixture.member_id, revoke_access=revoke_access
+    )
+    media_get = cast(Callable[..., Awaitable[object]], create_media_get_tool(fixture.runtime))
+
+    result = await media_get(
+        kind="snapshot",
+        device=fixture.camera_ref,
+        context=fixture.context,
+        at="2026-01-01T00:00:00Z",
+    )
+
+    assert isinstance(result, ToolResult) and result.is_error
+    assert expected_code in str(result.content)
+    assert fixture.s3.objects == []
+
+
+def _change_media_authorization(
+    database_url: str, home_id: UUID, member_id: UUID, *, revoke_access: bool
+) -> None:
+    with connect(database_url, autocommit=True) as connection:
+        if revoke_access:
+            connection.execute(
+                "UPDATE app.members SET is_person_at_home = FALSE WHERE id = %s", (member_id,)
+            )
+        else:
+            connection.execute(
+                "UPDATE app.homes SET media_photos_enabled = FALSE WHERE id = %s", (home_id,)
+            )
 
 
 @pytest.mark.asyncio
