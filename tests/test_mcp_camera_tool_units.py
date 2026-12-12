@@ -16,7 +16,7 @@ from services.mcp.camera_tool_access import (
 )
 from services.mcp.media_get_tool import parse_media_timestamp
 
-from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.authz.session_tokens import MemberAccessRole, SessionClaims
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.vision.media_store import MediaStore
 
@@ -57,7 +57,11 @@ class FakeS3:
         return f"https://media.invalid/{Params['Key']}?ttl={ExpiresIn}"
 
 
-def _claims(role: str = "holder", can_look_in: bool = False) -> SessionClaims:
+def _claims(
+    role: MemberAccessRole = "holder",
+    can_look_in: bool = False,
+    is_person_at_home: bool = False,
+) -> SessionClaims:
     now = int(datetime.now(UTC).timestamp())
     return SessionClaims(
         iss="suresight-host",
@@ -68,7 +72,8 @@ def _claims(role: str = "holder", can_look_in: bool = False) -> SessionClaims:
         user_id=uuid4(),
         member_id=uuid4(),
         home_id=uuid4(),
-        role=role,  # type: ignore[arg-type]
+        role=role,
+        is_person_at_home=is_person_at_home,
         can_look_in=can_look_in,
         channel="app",
     )
@@ -111,9 +116,30 @@ def test_camera_access_rejects_circle_member_without_grant_before_query() -> Non
     assert connection.sql == ""
 
 
-@pytest.mark.parametrize("role", ["holder", "manager", "person_at_home", "circle_member"])
-def test_media_get_access_matches_registered_read_roles(role: str) -> None:
-    assert media_get_access_error(_claims(role)) is None
+@pytest.mark.parametrize(
+    ("role", "is_person_at_home", "can_look_in", "allowed"),
+    [
+        ("holder", False, False, True),
+        ("holder", True, False, True),
+        ("manager", False, False, False),
+        ("manager", False, True, True),
+        ("manager", True, False, True),
+        ("circle_member", False, False, False),
+        ("circle_member", False, True, True),
+        ("circle_member", True, False, True),
+    ],
+)
+def test_media_get_access_matches_registered_read_roles(
+    role: MemberAccessRole,
+    is_person_at_home: bool,
+    can_look_in: bool,
+    allowed: bool,
+) -> None:
+    result = media_get_access_error(_claims(role, can_look_in, is_person_at_home=is_person_at_home))
+    if allowed:
+        assert result is None
+    else:
+        assert result == "NOT_ALLOWED: this member cannot request recorded camera media"
 
 
 def test_media_get_rejects_system_agent() -> None:

@@ -94,7 +94,8 @@ def test_active_watch_persists_first_look_and_notifies_on_yes(
             one_time=True,
         )
         recipient_row = connection.execute(
-            "SELECT id FROM app.members WHERE home_id = %s AND role = 'person_at_home'",
+            "SELECT id FROM app.members "
+            "WHERE home_id = %s AND is_person_at_home IS TRUE AND invite_status = 'accepted'",
             (home_id,),
         ).fetchone()
         assert recipient_row is not None and isinstance(recipient_row[0], UUID)

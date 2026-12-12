@@ -68,20 +68,17 @@ def active_ring_link(
 
 def media_sharing_state(
     pool: ConnectionPool[Connection[tuple[object, ...]]], home_id: UUID
-) -> tuple[bool, bool, bool]:
-    """Read photo/clip sharing flags and whether the home has an active emergency."""
+) -> tuple[bool, bool]:
+    """Read the home photo and clip sharing flags."""
     with pool.connection() as connection:
         row = connection.execute(
-            """SELECT home.media_photos_enabled, home.media_clips_enabled,
-                      EXISTS (SELECT 1 FROM app.emergencies AS emergency
-                              WHERE emergency.home_id = home.id
-                                AND emergency.status IN ('open', 'claimed', 'circle_unreached'))
+            """SELECT home.media_photos_enabled, home.media_clips_enabled
                FROM app.homes AS home WHERE home.id = %s""",
             (home_id,),
         ).fetchone()
-    if row is None or not all(type(value) is bool for value in row):
+    if row is None or len(row) != 2 or not all(type(value) is bool for value in row):
         raise RuntimeError("Postgres returned invalid home media settings")
-    return cast(bool, row[0]), cast(bool, row[1]), cast(bool, row[2])
+    return cast(bool, row[0]), cast(bool, row[1])
 
 
 def _camera_record(row: tuple[object, ...], home_id: UUID) -> CameraRecord:

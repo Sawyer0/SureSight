@@ -113,13 +113,15 @@ def issue_live_view_link(
         home_id=claims.home_id,
         camera_id=camera_id,
         role=_ticket_role(claims.role),
+        is_person_at_home=claims.is_person_at_home,
         snapshot_url=snapshot_url,
         now=int(now.timestamp()),
     )
     connection.execute(
         """INSERT INTO app.live_camera_sessions
-           (ticket_id, user_id, member_id, home_id, device_id, role, ticket_expires_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+           (ticket_id, user_id, member_id, home_id, device_id, role,
+            is_person_at_home, ticket_expires_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
         (
             ticket.jti,
             claims.user_id,
@@ -127,6 +129,7 @@ def issue_live_view_link(
             claims.home_id,
             camera_id,
             ticket.role,
+            ticket.is_person_at_home,
             datetime.fromtimestamp(ticket.exp, UTC),
         ),
     )
@@ -184,7 +187,7 @@ def notify_live_view_owner(
 
 def _ticket_role(role: str) -> LiveViewRole:
     """Narrow authenticated role values to roles eligible for live viewing."""
-    if role not in {"holder", "manager", "person_at_home", "circle_member"}:
+    if role not in {"holder", "manager", "circle_member"}:
         raise SureSightError("FORBIDDEN_ROLE", "This member cannot start live camera viewing")
     return cast(LiveViewRole, role)
 

@@ -49,8 +49,8 @@ class _Connection:
             return _Rows([("cam-7", False, None)])
         if "SELECT id, role FROM app.members" in query:
             return _Rows(self.approvers)
-        if "SELECT can_look_in FROM app.members" in query:
-            return _Rows([(True,)])
+        if "SELECT can_look_in, is_person_at_home FROM app.members" in query:
+            return _Rows([(True, False)])
         raise AssertionError("Unexpected query in settings route test")
 
 
@@ -182,3 +182,51 @@ def test_settings_body_rejects_client_supplied_identity_fields() -> None:
         PackageCameraSettingsInput.model_validate(
             {"is_solar": True, "member_id": str(uuid4()), "approver_id": str(uuid4())}
         )
+
+
+def test_resident_preferences_apply_directly_without_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec task 6.1 applies resident camera preferences with direct actor audit."""
+    home_id, device_id = uuid4(), uuid4()
+    user_id, resident_id = uuid4(), uuid4()
+    connection = _Connection([])
+    direct: dict[str, object] = {}
+
+    def fake_connect(*args: object, **kwargs: object) -> _Connection:
+        return connection
+
+    def fake_member(*args: object) -> tuple[UUID, str]:
+        return resident_id, "circle_member"
+
+    def fake_consent(*args: object) -> bool:
+        return True
+
+    monkeypatch.setattr(route_module, "connect", fake_connect)
+    monkeypatch.setattr(route_module, "active_member", fake_member)
+    monkeypatch.setattr(route_module, "virtual_sensor_consent_active", fake_consent)
+
+    def actor_claims(*args: object, **kwargs: object):
+        return SimpleNamespace(is_person_at_home=True)
+
+    def direct_apply(_connection: object, **kwargs: object) -> None:
+        direct.update(kwargs)
+
+    def unexpected_confirmation(*args: object, **kwargs: object) -> object:
+        pytest.fail("Resident preferences must not create a self-approved confirmation")
+
+    monkeypatch.setattr(route_module, "_api_member_claims", actor_claims)
+    monkeypatch.setattr(route_module, "apply_resident_camera_preferences", direct_apply)
+    monkeypatch.setattr(route_module, "create_pending_confirmation", unexpected_confirmation)
+    response = package_camera_settings_confirmation_endpoint(_settings())(
+        home_id,
+        device_id,
+        PackageCameraSettingsInput(is_solar=True),
+        _request(user_id),
+    )
+
+    assert response == {"status": "applied"}
+    assert direct["actor_user_id"] == user_id
+    assert direct["actor_member_id"] == resident_id
+    assert direct["actor_role"] == "circle_member"
+    assert direct["device_id"] == device_id

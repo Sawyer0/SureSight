@@ -11,7 +11,7 @@ from services.mcp.tool_schema import ToolName, input_schema_for
 
 from mcp.types import ToolAnnotations
 from suresight_core.authz.session_tokens import SessionRole
-from suresight_core.changes.contracts import CHANGE_TYPES_BY_ROLE
+from suresight_core.changes.contracts import allowed_change_types
 
 _TOOL_ORDER: tuple[ToolName, ...] = (
     "home_read",
@@ -22,8 +22,23 @@ _TOOL_ORDER: tuple[ToolName, ...] = (
     "emergency_act",
     "camera_check",
 )
-_CAMERA_ROLES = frozenset({"holder", "person_at_home"})
-_READ_ROLES = frozenset({"holder", "manager", "person_at_home", "circle_member"})
+_CAMERA_ROLES = frozenset({"holder"})
+_ACCESS_ROLES = frozenset({"holder", "manager", "circle_member"})
+_SYSTEM_PROFILE: tuple[SessionRole, bool, bool] = ("system_agent", False, False)
+_HUMAN_PROFILES: tuple[tuple[SessionRole, bool, bool], ...] = (
+    ("holder", False, False),
+    ("holder", False, True),
+    ("holder", True, False),
+    ("holder", True, True),
+    ("manager", False, False),
+    ("manager", False, True),
+    ("manager", True, False),
+    ("manager", True, True),
+    ("circle_member", False, False),
+    ("circle_member", False, True),
+    ("circle_member", True, False),
+    ("circle_member", True, True),
+)
 _DESCRIPTIONS: dict[str, str] = {
     "home_read": (
         "Read setup, overview, events, circle, settings, or recent changes. No media or writes."
@@ -46,36 +61,29 @@ _DESCRIPTIONS: dict[str, str] = {
 }
 
 
-def list_profile_tools(role: SessionRole, can_look_in: bool) -> list[Tool]:
+def list_profile_tools(
+    role: SessionRole, can_look_in: bool, is_person_at_home: bool = False
+) -> list[Tool]:
     """Return fresh FastMCP definitions in stable order for one role profile."""
     selected: list[ToolName] = [
-        name for name in _TOOL_ORDER if _tool_allowed(name, role, can_look_in)
+        name for name in _TOOL_ORDER if _tool_allowed(name, role, can_look_in, is_person_at_home)
     ]
-    return [_build_tool(name, role) for name in selected]
+    return [_build_tool(name, role, is_person_at_home) for name in selected]
 
 
-def tool_contract(role: SessionRole, can_look_in: bool) -> list[dict[str, object]]:
+def tool_contract(
+    role: SessionRole, can_look_in: bool, is_person_at_home: bool = False
+) -> list[dict[str, object]]:
     """Return the serialized MCP tool definitions used by contract generation."""
     return [
         tool.to_mcp_tool().model_dump(mode="json", by_alias=True, exclude_none=True)
-        for tool in list_profile_tools(role, can_look_in)
+        for tool in list_profile_tools(role, can_look_in, is_person_at_home)
     ]
 
 
-def profiles() -> tuple[tuple[SessionRole, bool], ...]:
-    """Return every valid role and look-in profile in deterministic order."""
-    return (
-        ("holder", False),
-        ("holder", True),
-        ("manager", False),
-        ("manager", True),
-        ("person_at_home", False),
-        ("person_at_home", True),
-        ("circle_member", False),
-        ("circle_member", True),
-        ("system_agent", False),
-        ("system_agent", True),
-    )
+def profiles() -> tuple[tuple[SessionRole, bool, bool], ...]:
+    """Return every access, look-in, and resident profile in deterministic order."""
+    return _HUMAN_PROFILES + (_SYSTEM_PROFILE,)
 
 
 def contract_artifact() -> dict[str, object]:
@@ -83,12 +91,13 @@ def contract_artifact() -> dict[str, object]:
     return {
         "draft": "3.8",
         "profiles": {
-            f"{role}|{str(can_look_in).lower()}": {
+            f"{role}|{str(can_look_in).lower()}|{str(is_person_at_home).lower()}": {
                 "role": role,
                 "can_look_in": can_look_in,
-                "tools": tool_contract(role, can_look_in),
+                "is_person_at_home": is_person_at_home,
+                "tools": tool_contract(role, can_look_in, is_person_at_home),
             }
-            for role, can_look_in in profiles()
+            for role, can_look_in, is_person_at_home in profiles()
         },
     }
 
@@ -104,40 +113,68 @@ def write_contract(path: Path | None = None) -> Path:
     return target
 
 
-def _tool_allowed(name: ToolName, role: SessionRole, can_look_in: bool) -> bool:
+def _tool_allowed(
+    name: ToolName,
+    role: SessionRole,
+    can_look_in: bool,
+    is_person_at_home: bool,
+) -> bool:
     """Apply the fixed role matrix and camera permission rule."""
     if name == "home_read":
         return True
     if name == "media_get":
-        return role in _READ_ROLES
+        return (
+            role == "holder"
+            or is_person_at_home
+            or (role in {"manager", "circle_member"} and can_look_in)
+        )
     if name == "change":
-        return bool(CHANGE_TYPES_BY_ROLE[role])
+        return bool(allowed_change_types(role, is_person_at_home))
     if name == "message_send":
         return role in MESSAGE_TYPES_BY_ROLE
     if name == "check_in_act":
         return True
     if name == "emergency_act":
-        return role in {"holder", "manager", "circle_member", "system_agent"}
+        return role in {*_ACCESS_ROLES, "system_agent"}
     if name == "camera_check":
-        return role in _CAMERA_ROLES or (role in {"manager", "circle_member"} and can_look_in)
+        return (
+            role in _CAMERA_ROLES
+            or is_person_at_home
+            or (role in {"manager", "circle_member"} and can_look_in)
+        )
     return False
 
 
-def _build_tool(name: ToolName, role: SessionRole) -> Tool:
+def _build_tool(name: ToolName, role: SessionRole, is_person_at_home: bool) -> Tool:
     """Build one role-specific MCP definition from its concise input schema."""
-    schema = input_schema_for(name, role)
+    schema = input_schema_for(name, role, is_person_at_home)
     description = _DESCRIPTIONS[name]
     if name == "change":
-        allowed_changes = CHANGE_TYPES_BY_ROLE[role]
+        allowed_changes = allowed_change_types(role, is_person_at_home)
         description = (
             f"{description} Allowed types: {', '.join(allowed_changes)}. "
             "set_daily_check_in uses an Alexa ContactSensor routine as primary when enabled; "
             "the Alexa Reminders API remains the backup."
         )
         if "set_camera_virtual_sensors" in allowed_changes:
+            if is_person_at_home:
+                description += " Resident camera-view preferences are applied directly and audited."
+            else:
+                description += (
+                    " set_camera_virtual_sensors requires approval from a different accepted "
+                    "holder or manager."
+                )
+        independent_types = {
+            "invite_person_at_home",
+            "invite_member",
+            "set_manager",
+            "set_person_at_home",
+            "set_look_in_access",
+        }
+        if independent_types.intersection(allowed_changes):
             description += (
-                " set_camera_virtual_sensors requires approval from a different accepted "
-                "holder or manager."
+                " Invitations, manager changes, resident-status assignments, and look-in access "
+                "changes require approval from a different accepted holder or manager."
             )
     if name == "message_send":
         allowed_messages = MESSAGE_TYPES_BY_ROLE[role]

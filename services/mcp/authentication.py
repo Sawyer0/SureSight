@@ -23,7 +23,15 @@ from suresight_core.authz.session_tokens import (
 from suresight_core.authz.thread_registry import register_verified_session_thread
 
 _IDENTITY_ARGUMENTS = frozenset(
-    {"user_id", "member_id", "role", "can_look_in", "channel", "thread_id"}
+    {
+        "user_id",
+        "member_id",
+        "role",
+        "is_person_at_home",
+        "can_look_in",
+        "channel",
+        "thread_id",
+    }
 )
 
 
@@ -69,7 +77,7 @@ class SessionAuthMiddleware(Middleware):
         """Require an authenticated current member before listing available tools."""
         claims = self._authenticate_header()
         await asyncio.to_thread(self._verify_current_membership, claims)
-        return list_profile_tools(claims.role, claims.can_look_in)
+        return list_profile_tools(claims.role, claims.can_look_in, claims.is_person_at_home)
 
     async def on_call_tool(
         self,

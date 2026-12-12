@@ -9,18 +9,6 @@ from pathlib import Path
 from typing import Any, cast
 
 CONTRACT_PATH = Path(__file__).parents[1] / "evals" / "suresight-mcp-tools.json"
-PROFILES = (
-    "holder|false",
-    "holder|true",
-    "manager|false",
-    "manager|true",
-    "person_at_home|false",
-    "person_at_home|true",
-    "circle_member|false",
-    "circle_member|true",
-    "system_agent|false",
-    "system_agent|true",
-)
 
 
 def _tools(output: str) -> list[dict[str, Any]]:
@@ -41,12 +29,13 @@ def main() -> None:
 
     expected_contract = cast(dict[str, Any], json.loads(CONTRACT_PATH.read_text(encoding="utf-8")))
     expected_profiles = cast(dict[str, dict[str, Any]], expected_contract["profiles"])
+    profile_keys = tuple(expected_profiles)
     tokens = cast(dict[str, str], json.loads(serialized_tokens))
-    missing = set(PROFILES) - tokens.keys()
+    missing = set(profile_keys) - tokens.keys()
     if missing:
         raise SystemExit(f"Missing staging bearer token profiles: {', '.join(sorted(missing))}")
 
-    for profile in PROFILES:
+    for profile in profile_keys:
         command = [
             "npx",
             "--yes",

@@ -92,11 +92,12 @@ class ScenarioRecords:
                 connection.execute(
                     """INSERT INTO app.pending_confirmations (
                            id, home_id, actor_member_id, actor_user_id, actor_role,
-                           actor_can_look_in, elicitation_id, approval_mode, channel,
-                           required_approver_ids, approved_by_ids, changes, batch_hash,
+                           actor_can_look_in, actor_is_person_at_home, elicitation_id,
+                           approval_mode, channel, required_approver_ids, approved_by_ids,
+                           changes, batch_hash,
                            status, expires_at
                        ) VALUES (
-                           %s, %s, %s, %s, 'holder', FALSE, %s, 'multi_party', 'app',
+                           %s, %s, %s, %s, 'holder', FALSE, FALSE, %s, 'multi_party', 'app',
                            %s, ARRAY[]::uuid[], %s, %s, 'pending', %s
                        )""",
                     (

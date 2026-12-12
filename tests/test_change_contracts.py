@@ -22,6 +22,7 @@ _SAMPLES: dict[str, dict[str, object]] = {
     "update_member": {"member_id": "m-2"},
     "remove_member": {"member_id": "m-2"},
     "set_manager": {"member_id": "m-2", "is_manager": True},
+    "set_person_at_home": {"member_id": "m-2", "is_person_at_home": True},
     "set_escalation_order": {"member_ids": [str(uuid4())]},
     "set_daily_check_in": {"enabled": True},
     "set_look_in_access": {"member_id": "m-2", "allowed": True},
@@ -52,11 +53,10 @@ _SAMPLES: dict[str, dict[str, object]] = {
 
 
 def test_every_v1_change_type_has_a_strict_validated_contract() -> None:
-    """Each exposed type validates against its PDF parameter requirements."""
-    assert len(allowed_change_types("holder")) == 20
-    assert len(allowed_change_types("manager")) == 16
-    assert len(allowed_change_types("person_at_home")) == 6
-    assert len(allowed_change_types("circle_member")) == 3
+    """Each allowed access-level type validates against its parameter contract."""
+    assert len(allowed_change_types("holder")) == 21
+    assert len(allowed_change_types("manager")) == 17
+    assert allowed_change_types("circle_member") == ()
     assert set(_SAMPLES) == set(allowed_change_types("holder"))
 
     for kind, params in _SAMPLES.items():
@@ -67,7 +67,7 @@ def test_every_v1_change_type_has_a_strict_validated_contract() -> None:
 
 def test_invite_family_home_is_rejected_before_persistence() -> None:
     """The excluded Draft 3.8 multi-home type never enters a batch."""
-    for role in ("holder", "manager", "person_at_home", "circle_member"):
+    for role in ("holder", "manager", "circle_member"):
         with pytest.raises(ChangeValidationError):
             validate_change_batch(
                 role,
@@ -76,9 +76,11 @@ def test_invite_family_home_is_rejected_before_persistence() -> None:
 
 
 def test_alexa_daily_check_in_is_an_explicit_resident_voice_exception() -> None:
-    """Alexa permits only the documented low-risk resident voice changes."""
+    """Alexa voice changes require the resident flag regardless of access level."""
     change = validate_alexa_voice_change(
-        "person_at_home", {"type": "set_daily_check_in", "params": {"enabled": True}}
+        "circle_member",
+        {"type": "set_daily_check_in", "params": {"enabled": True}},
+        is_person_at_home=True,
     )
     assert change.kind == "set_daily_check_in"
     assert change.params["days"] == [1, 2, 3, 4, 5, 6, 7]
@@ -87,7 +89,36 @@ def test_alexa_daily_check_in_is_an_explicit_resident_voice_exception() -> None:
             "holder", {"type": "set_daily_check_in", "params": {"enabled": True}}
         )
     with pytest.raises(ChangeValidationError):
-        validate_alexa_voice_change("person_at_home", {"type": "delete_all_data", "params": {}})
+        validate_alexa_voice_change(
+            "circle_member", {"type": "delete_all_data", "params": {}}, is_person_at_home=True
+        )
+
+
+def test_resident_flag_adds_only_resident_permissions_to_each_access_level() -> None:
+    """The flag adds resident changes while preserving the access-level boundary."""
+    restricted = {"remove_member", "set_alert_preferences", "export_data"}
+    resident_only = {"set_look_in_pause", "set_away", "undo"}
+
+    holder_types = set(allowed_change_types("holder"))
+    manager_types = set(allowed_change_types("manager"))
+    circle_types = set(allowed_change_types("circle_member"))
+    circle_nonresident_types = set(allowed_change_types("circle_member", False))
+    circle_resident_types = set(allowed_change_types("circle_member", True))
+    manager_resident_types = set(allowed_change_types("manager", True))
+
+    assert manager_types <= holder_types
+    assert circle_types <= manager_types
+    assert not (restricted & circle_types)
+    assert restricted <= circle_resident_types
+    assert resident_only <= circle_resident_types
+    assert resident_only <= manager_resident_types
+    assert "set_camera_virtual_sensors" not in circle_nonresident_types
+    assert "set_camera_virtual_sensors" in circle_resident_types
+    assert "set_manager" not in manager_resident_types
+    assert "delete_all_data" not in manager_resident_types
+    assert "set_person_at_home" in manager_resident_types
+    assert "set_person_at_home" not in circle_resident_types
+    assert allowed_change_types("holder", True) == allowed_change_types("holder")
 
 
 def test_batch_defaults_hash_and_rejects_ambiguous_or_duplicate_actions() -> None:

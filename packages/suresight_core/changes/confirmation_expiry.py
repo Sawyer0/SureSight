@@ -29,7 +29,7 @@ def expire_pending_confirmations(
         rows = connection.execute(
             """
             SELECT id, home_id, actor_member_id, actor_user_id, actor_role,
-                   actor_can_look_in, elicitation_id,
+                   actor_can_look_in, actor_is_person_at_home, elicitation_id,
                    langgraph_thread_id, approval_mode, channel,
                    required_approver_ids, approved_by_ids, changes,
                    batch_hash, status, expires_at

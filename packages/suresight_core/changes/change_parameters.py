@@ -16,6 +16,7 @@ CHANGE_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "update_member": (frozenset({"member_id"}), frozenset({"gets", "escalation_rank"})),
     "remove_member": (frozenset({"member_id"}), frozenset()),
     "set_manager": (frozenset({"member_id", "is_manager"}), frozenset()),
+    "set_person_at_home": (frozenset({"member_id", "is_person_at_home"}), frozenset()),
     "set_escalation_order": (frozenset({"member_ids"}), frozenset()),
     "set_daily_check_in": (
         frozenset({"enabled"}),

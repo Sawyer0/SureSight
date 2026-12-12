@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
-from psycopg import connect
+from psycopg import Connection, connect
 from pydantic import BaseModel, ConfigDict
 from services.api.authentication import trusted_user_id
 from services.api.checkin_access import active_member
@@ -43,9 +43,8 @@ def get_consent_endpoint(settings: Settings) -> Callable[[UUID, Request], dict[s
     def get_consent(home_id: UUID, request: Request) -> dict[str, bool]:
         user_id = trusted_user_id(request)
         with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
-            member_id, role = active_member(conn, home_id, user_id)
-            if role != "person_at_home":
-                raise HTTPException(status_code=403, detail="Resident access is required")
+            member_id, _role = active_member(conn, home_id, user_id)
+            _require_resident_flag(conn, home_id, member_id, user_id)
             row = conn.execute(
                 """SELECT revoked_at IS NULL FROM app.home_consents
                    WHERE home_id = %s AND member_id = %s AND purpose = 'virtual_sensors'""",
@@ -66,11 +65,8 @@ def set_consent_endpoint(
         with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
             try:
                 with conn.transaction():
-                    member_id, role = active_member(conn, home_id, user_id)
-                    if role != "person_at_home":
-                        raise HTTPException(
-                            status_code=403, detail="Only the person at home can set this consent"
-                        )
+                    member_id, _role = active_member(conn, home_id, user_id)
+                    _require_resident_flag(conn, home_id, member_id, user_id)
                     record_person_at_home_consent(
                         conn,
                         home_id=home_id,
@@ -87,3 +83,18 @@ def set_consent_endpoint(
         return {"accepted": body.accepted}
 
     return set_consent
+
+
+def _require_resident_flag(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    member_id: UUID,
+    user_id: UUID,
+) -> None:
+    row = connection.execute(
+        """SELECT role, is_person_at_home FROM app.members
+           WHERE id = %s AND home_id = %s AND user_id = %s AND invite_status = 'accepted'""",
+        (member_id, home_id, user_id),
+    ).fetchone()
+    if row is None or row[0] not in {"holder", "manager", "circle_member"} or row[1] is not True:
+        raise HTTPException(status_code=403, detail="Resident access is required")

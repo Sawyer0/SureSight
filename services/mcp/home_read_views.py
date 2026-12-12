@@ -86,7 +86,7 @@ def view_rows(
             "WHERE home_id = %s AND status = 'active')), "
             "('camera', EXISTS (SELECT 1 FROM app.devices WHERE home_id = %s)), "
             "('person_at_home', EXISTS (SELECT 1 FROM app.members WHERE home_id = %s "
-            "AND role = 'person_at_home' AND invite_status = 'accepted')), "
+            "AND is_person_at_home IS TRUE AND invite_status = 'accepted')), "
             "('check_ins', (SELECT checkins_enabled FROM app.homes WHERE id = %s)), "
             "('weather_location', EXISTS (SELECT 1 FROM app.homes WHERE id = %s "
             "AND weather_location_source IS NOT NULL AND weather_location_geoid IS NOT NULL))"

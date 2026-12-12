@@ -37,13 +37,18 @@ def create_extra_check_in(
         raise CheckInError("FORBIDDEN_ROLE", "This member cannot start a check-in")
     member = connection.execute(
         """
-        SELECT user_id, role FROM app.members
+        SELECT user_id, role, is_person_at_home FROM app.members
         WHERE id = %s AND home_id = %s AND invite_status = 'accepted'
         FOR SHARE
         """,
         (member_id, home_id),
     ).fetchone()
-    if member is None or member[0] != user_id or member[1] != member_role:
+    if (
+        member is None
+        or member[0] != user_id
+        or member[1] != member_role
+        or type(member[2]) is not bool
+    ):
         raise CheckInError("FORBIDDEN_ROLE", "The verified membership is no longer active")
     resident_id = resident_check_in_consent_member(connection, home_id)
     home = connection.execute(
@@ -62,10 +67,22 @@ def create_extra_check_in(
     scheduled_for = now + timedelta(microseconds=daily_count - 1)
     connection.execute(
         """
-        INSERT INTO app.check_ins (id, home_id, short_ref, kind, scheduled_for, status)
-        VALUES (%s, %s, %s, 'extra', %s, 'scheduled')
+        INSERT INTO app.check_ins (
+            id, home_id, short_ref, kind, scheduled_for, status,
+            created_by_member_id, created_by_user_id, created_by_role,
+            created_by_is_person_at_home
+        ) VALUES (%s, %s, %s, 'extra', %s, 'scheduled', %s, %s, %s, %s)
         """,
-        (check_in_id, home_id, short_ref, scheduled_for),
+        (
+            check_in_id,
+            home_id,
+            short_ref,
+            scheduled_for,
+            member_id,
+            user_id,
+            member_role,
+            member[2],
+        ),
     )
     enqueue_worker_job(
         connection,
@@ -122,11 +139,12 @@ def answer_check_in(
     changed = connection.execute(
         """
         UPDATE app.check_ins SET status = %s, confirmed_at = %s, confirmed_via = %s,
-            updated_at = %s
+            updated_at = %s, confirmed_by_member_id = %s, confirmed_by_user_id = %s,
+            confirmed_by_role = %s, confirmed_by_is_person_at_home = TRUE
         WHERE id = %s AND home_id = %s AND status IN ('scheduled', 'prompted', 'later_used')
         RETURNING id
         """,
-        (status, now, channel, now, check_in_id, home_id),
+        (status, now, channel, now, member_id, user_id, member_role, check_in_id, home_id),
     ).fetchone()
     if changed is None:
         raise CheckInError("CONFLICT", "The check-in is no longer awaiting an answer")
@@ -135,6 +153,9 @@ def answer_check_in(
             connection,
             home_id=home_id,
             check_in_id=check_in_id,
+            actor_member_id=member_id,
+            actor_user_id=user_id,
+            actor_role=member_role,
             now=now,
         )
         return "HELP"
@@ -196,20 +217,26 @@ def _require_answer_permission(
     channel: VerifiedResidentChannel,
 ) -> None:
     """Require the current signed-in resident and an accepted answer channel."""
-    if member_role != "person_at_home":
-        raise CheckInError("FORBIDDEN_ROLE", "Only the person at home can answer")
+    if member_role not in {"holder", "manager", "circle_member"}:
+        raise CheckInError("FORBIDDEN_ROLE", "Only a resident-flagged member can answer")
     if channel not in {"app", "sms", "alexa"}:
         raise CheckInError("FORBIDDEN_ROLE", "This channel cannot answer check-ins")
     member = connection.execute(
         """
-        SELECT user_id, role FROM app.members
+        SELECT user_id, role, is_person_at_home FROM app.members
         WHERE id = %s AND home_id = %s AND invite_status = 'accepted'
         FOR UPDATE
         """,
         (member_id, home_id),
     ).fetchone()
-    if member is None or member[0] != user_id or member[1] != "person_at_home":
-        raise CheckInError("FORBIDDEN_ROLE", "Only the verified person at home can answer")
+    if (
+        member is None
+        or member[0] != user_id
+        or member[1] != member_role
+        or member[1] not in {"holder", "manager", "circle_member"}
+        or member[2] is not True
+    ):
+        raise CheckInError("FORBIDDEN_ROLE", "Only the verified resident can answer")
 
 
 def _require_checkins_enabled(connection: Connection[tuple[object, ...]], home_id: UUID) -> None:

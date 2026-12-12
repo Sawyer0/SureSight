@@ -7,6 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 from psycopg import Connection
+from psycopg.types.json import Jsonb
 
 from suresight_core.checkins.errors import CheckInError
 
@@ -26,16 +27,21 @@ def record_person_at_home_consent(
     consent_text_version: str,
     now: datetime,
 ) -> None:
-    """Persist or revoke consent from the active person-at-home member."""
+    """Persist or revoke consent from an accepted resident-flagged member."""
     member = connection.execute(
         """
-        SELECT user_id, role FROM app.members
+        SELECT user_id, role, is_person_at_home FROM app.members
         WHERE id = %s AND home_id = %s AND invite_status = 'accepted'
         FOR UPDATE
         """,
         (member_id, home_id),
     ).fetchone()
-    if member is None or member[0] != user_id or member[1] != "person_at_home":
+    if (
+        member is None
+        or member[0] != user_id
+        or member[1] not in {"holder", "manager", "circle_member"}
+        or member[2] is not True
+    ):
         raise CheckInError("FORBIDDEN_ROLE", "Only the person at home can set this consent")
     if channel not in {"app", "sms", "alexa"}:
         raise CheckInError("FORBIDDEN_ROLE", "This channel cannot record resident consent")
@@ -46,13 +52,15 @@ def record_person_at_home_consent(
             """
             INSERT INTO app.home_consents (
                 home_id, member_id, purpose, accepted_at, channel,
-                consent_text_version, revoked_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, NULL)
+                consent_text_version, revoked_at, actor_role, actor_is_person_at_home
+            ) VALUES (%s, %s, %s, %s, %s, %s, NULL, %s, %s)
             ON CONFLICT (home_id, member_id, purpose)
             DO UPDATE SET accepted_at = EXCLUDED.accepted_at, channel = EXCLUDED.channel,
-                consent_text_version = EXCLUDED.consent_text_version, revoked_at = NULL
+                consent_text_version = EXCLUDED.consent_text_version, revoked_at = NULL,
+                actor_role = EXCLUDED.actor_role,
+                actor_is_person_at_home = EXCLUDED.actor_is_person_at_home
             """,
-            (home_id, member_id, purpose, now, channel, consent_text_version),
+            (home_id, member_id, purpose, now, channel, consent_text_version, member[1], member[2]),
         )
         if purpose == "check_ins":
             connection.execute(
@@ -62,16 +70,37 @@ def record_person_at_home_consent(
     else:
         connection.execute(
             """
-            UPDATE app.home_consents SET revoked_at = %s
+            UPDATE app.home_consents
+               SET revoked_at = %s, actor_role = %s, actor_is_person_at_home = %s
             WHERE home_id = %s AND member_id = %s AND purpose = %s AND revoked_at IS NULL
             """,
-            (now, home_id, member_id, purpose),
+            (now, member[1], member[2], home_id, member_id, purpose),
         )
         if purpose == "check_ins":
             connection.execute(
                 "UPDATE app.homes SET checkins_enabled = FALSE, updated_at = %s WHERE id = %s",
                 (now, home_id),
             )
+    connection.execute(
+        """INSERT INTO app.direct_action_audit (
+               home_id, actor_member_id, actor_user_id, actor_role,
+               actor_is_person_at_home, action_type, detail
+           ) VALUES (%s, %s, %s, %s, TRUE, 'set_resident_consent', %s)""",
+        (
+            home_id,
+            member_id,
+            user_id,
+            member[1],
+            Jsonb(
+                {
+                    "purpose": purpose,
+                    "accepted": accepted,
+                    "channel": channel,
+                    "consent_text_version": consent_text_version,
+                }
+            ),
+        ),
+    )
 
 
 def check_in_consent_active(connection: Connection[tuple[object, ...]], home_id: UUID) -> bool:
@@ -82,7 +111,7 @@ def check_in_consent_active(connection: Connection[tuple[object, ...]], home_id:
             SELECT 1 FROM app.home_consents consent
             JOIN app.members resident ON resident.id = consent.member_id
             WHERE consent.home_id = h.id AND consent.purpose = 'check_ins'
-              AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
+              AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
               AND resident.invite_status = 'accepted'
         )
         FROM app.homes h WHERE h.id = %s
@@ -104,7 +133,7 @@ def resident_check_in_consent_active(
             SELECT 1 FROM app.home_consents consent
             JOIN app.members resident ON resident.id = consent.member_id
             WHERE consent.home_id = %s AND consent.purpose = 'check_ins'
-              AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
+              AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
               AND resident.invite_status = 'accepted'
               AND (%s IS NULL OR resident.id = %s)
         )
@@ -123,7 +152,7 @@ def resident_check_in_consent_member(
         SELECT consent.member_id FROM app.home_consents consent
         JOIN app.members resident ON resident.id = consent.member_id
         WHERE consent.home_id = %s AND consent.purpose = 'check_ins'
-          AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
+          AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
           AND resident.invite_status = 'accepted'
         FOR SHARE OF resident
         """,
@@ -148,7 +177,7 @@ def virtual_sensor_consent_active(
             SELECT 1 FROM app.home_consents AS consent
             JOIN app.members AS resident ON resident.id = consent.member_id
             WHERE consent.home_id = %s AND consent.purpose = 'virtual_sensors'
-              AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
+              AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
               AND resident.invite_status = 'accepted'
         )
         """,

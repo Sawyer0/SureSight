@@ -20,6 +20,7 @@ from suresight_core.changes.camera_settings_approvers import (
 )
 from suresight_core.changes.confirmations import create_pending_confirmation
 from suresight_core.changes.contracts import validate_change_batch
+from suresight_core.changes.device_changes import apply_resident_camera_preferences
 from suresight_core.checkins.consent import virtual_sensor_consent_active
 from suresight_core.jobs.ids import new_ulid
 
@@ -59,7 +60,7 @@ def package_camera_settings_confirmation_endpoint(
             try:
                 with connection.transaction():
                     member_id, role = active_member(connection, home_id, user_id)
-                    if role not in {"holder", "manager"}:
+                    if role not in {"holder", "manager", "circle_member"}:
                         raise HTTPException(
                             status_code=403,
                             detail="Only a holder or manager can change camera settings",
@@ -67,14 +68,6 @@ def package_camera_settings_confirmation_endpoint(
                     short_ref, current_enabled, current_crop = _camera_settings_state(
                         connection, home_id, device_id
                     )
-                    approver_ids = _distinct_camera_approvers(connection, home_id, member_id)
-                    if not approver_ids:
-                        raise HTTPException(
-                            status_code=409,
-                            detail=(
-                                "Another accepted holder or manager must approve camera settings"
-                            ),
-                        )
                     params = body.model_dump(exclude_unset=True)
                     _validate_camera_settings(
                         connection,
@@ -84,10 +77,6 @@ def package_camera_settings_confirmation_endpoint(
                         params,
                     )
                     params["device_id"] = short_ref
-                    validated = validate_change_batch(
-                        cast(Literal["holder", "manager"], role),
-                        [{"type": "set_camera_virtual_sensors", "params": params}],
-                    )
                     claims = _api_member_claims(
                         connection,
                         user_id=user_id,
@@ -96,6 +85,31 @@ def package_camera_settings_confirmation_endpoint(
                         role=role,
                         now=now,
                     )
+                    validated = validate_change_batch(
+                        cast(Literal["holder", "manager", "circle_member"], role),
+                        [{"type": "set_camera_virtual_sensors", "params": params}],
+                        is_person_at_home=claims.is_person_at_home,
+                    )
+                    if claims.is_person_at_home:
+                        apply_resident_camera_preferences(
+                            connection,
+                            home_id=home_id,
+                            device_id=device_id,
+                            actor_member_id=member_id,
+                            actor_user_id=user_id,
+                            actor_role=role,
+                            params=params,
+                            now=now,
+                        )
+                        return {"status": "applied"}
+                    approver_ids = _distinct_camera_approvers(connection, home_id, member_id)
+                    if not approver_ids:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=(
+                                "Another accepted holder or manager must approve camera settings"
+                            ),
+                        )
                     confirmation, _created = create_pending_confirmation(
                         connection,
                         claims=claims,
@@ -166,12 +180,12 @@ def _api_member_claims(
     now: datetime,
 ) -> SessionClaims:
     row = connection.execute(
-        """SELECT can_look_in FROM app.members
+        """SELECT can_look_in, is_person_at_home FROM app.members
            WHERE id = %s AND home_id = %s AND user_id = %s AND invite_status = 'accepted'
            FOR SHARE""",
         (member_id, home_id, user_id),
     ).fetchone()
-    if row is None or type(row[0]) is not bool:
+    if row is None or type(row[0]) is not bool or type(row[1]) is not bool:
         raise HTTPException(status_code=403, detail="Active home membership is required")
     issued_at = int(now.timestamp())
     return SessionClaims(
@@ -183,7 +197,8 @@ def _api_member_claims(
         user_id=user_id,
         member_id=member_id,
         home_id=home_id,
-        role=cast(Literal["holder", "manager"], role),
+        role=cast(Literal["holder", "manager", "circle_member"], role),
+        is_person_at_home=row[1],
         can_look_in=row[0],
         channel="app",
         request_id=new_ulid(),

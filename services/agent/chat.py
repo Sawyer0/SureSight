@@ -174,6 +174,7 @@ def _claims_for_turn(request: ChatTurnRequest, settings: Settings, now: int) -> 
         member_id=request.member_id,
         home_id=request.home_id,
         role=request.role,
+        is_person_at_home=request.is_person_at_home,
         can_look_in=request.can_look_in,
         channel=session_channel(request.channel),
         thread_id=request.thread_id,

@@ -116,7 +116,7 @@ def active_ring_link() -> Iterator[RingLinkFixture]:
     dsn = DatabaseSettings.load().database_url
     user_id = uuid4()
     home_id = uuid4()
-    link_id = uuid4()
+    link_id, member_id = uuid4(), uuid4()
     with connect(dsn) as connection:
         connection.execute(
             "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
@@ -125,6 +125,12 @@ def active_ring_link() -> Iterator[RingLinkFixture]:
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
             (home_id, user_id, "Ring linking test home"),
+        )
+        connection.execute(
+            """INSERT INTO app.members (
+                   id, home_id, user_id, short_ref, display_name, role, invite_status
+               ) VALUES (%s, %s, %s, %s, 'Ring holder', 'holder', 'accepted')""",
+            (member_id, home_id, user_id, f"m-{member_id}"),
         )
         connection.execute(
             """

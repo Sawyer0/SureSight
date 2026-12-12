@@ -148,32 +148,51 @@ def _require_paid_entitlement_for_enabled_features(
 def _require_distinct_camera_settings_approval(
     connection: Connection[tuple[object, ...]], confirmation: PendingConfirmation
 ) -> None:
-    """Recheck a separate current holder/manager approved camera sensor settings."""
-    is_camera_settings = any(
-        change.get("type") == "set_camera_virtual_sensors" for change in confirmation.changes
+    """Recheck the independent actor required for access and resident changes."""
+    access_change_types = {
+        "invite_person_at_home",
+        "invite_member",
+        "set_manager",
+        "set_person_at_home",
+        "set_look_in_access",
+        "set_camera_virtual_sensors",
+    }
+    needs_independent_approval = any(
+        change.get("type") in access_change_types | {"set_media_sharing"}
+        for change in confirmation.changes
     )
-    if not is_camera_settings:
+    if not needs_independent_approval:
         return
     approver_ids = set(confirmation.required_approver_ids)
-    if (
-        confirmation.actor_member_id in approver_ids
-        or not approver_ids
-        or not approver_ids.intersection(confirmation.approved_by_ids)
+    approved_external_ids = set(confirmation.approved_by_ids) - {confirmation.actor_member_id}
+    if not approver_ids or not (approver_ids - {confirmation.actor_member_id}).intersection(
+        approved_external_ids
     ):
         raise ChangeApplicationError(
-            "FORBIDDEN_ROLE", "Camera settings require approval from a different member"
+            "FORBIDDEN_ROLE", "This change requires approval from a different member"
         )
     rows = connection.execute(
-        """SELECT id, role FROM app.members
+        """SELECT id, user_id, role, is_person_at_home FROM app.members
            WHERE home_id = %s AND id = ANY(%s) AND invite_status = 'accepted'
            FOR SHARE""",
         (confirmation.home_id, list(approver_ids)),
     ).fetchall()
-    if {row[0] for row in rows} != approver_ids or any(
-        row[1] not in {"holder", "manager"} for row in rows
-    ):
+    is_media_change = any(
+        change.get("type") == "set_media_sharing" for change in confirmation.changes
+    )
+    is_access_change = any(
+        change.get("type") in access_change_types for change in confirmation.changes
+    )
+    external_approvers = [row for row in rows if row[0] != confirmation.actor_member_id]
+    invalid_approver = any(
+        row[1] == confirmation.actor_user_id
+        or (is_access_change and row[2] not in {"holder", "manager"})
+        or (is_media_change and row[3] is not True)
+        for row in external_approvers
+    )
+    if {row[0] for row in rows} != approver_ids or not external_approvers or invalid_approver:
         raise ChangeApplicationError(
-            "FORBIDDEN_ROLE", "Camera settings require an active holder or manager approver"
+            "FORBIDDEN_ROLE", "This change requires a different active eligible approver"
         )
 
 
@@ -275,8 +294,9 @@ def _insert_change_log(
     connection.execute(
         """
         INSERT INTO app.change_log (
-            id, home_id, short_ref, confirmation_id, actor_member_id, change_type, detail
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+            id, home_id, short_ref, confirmation_id, actor_member_id,
+            actor_role, actor_is_person_at_home, change_type, detail
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             entry_id,
@@ -284,6 +304,8 @@ def _insert_change_log(
             short_ref,
             confirmation.id,
             confirmation.actor_member_id,
+            confirmation.actor_role,
+            confirmation.actor_is_person_at_home,
             kind,
             Jsonb({"targets": snapshots, "reversible": reversible}),
         ),

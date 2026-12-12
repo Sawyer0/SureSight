@@ -10,7 +10,11 @@ from fastmcp import Context
 from fastmcp.tools.base import ToolResult
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
-from services.mcp.camera_tool_access import camera_tool_state, media_get_access_error
+from services.mcp.camera_tool_access import (
+    camera_tool_state,
+    media_delivery_access_error,
+    media_get_access_error,
+)
 from services.mcp.camera_tool_queries import CameraRecord, media_sharing_state, select_cameras
 from services.mcp.camera_tool_runtime import CameraToolRuntime
 from services.mcp.camera_tool_sources import create_frame_source
@@ -114,9 +118,9 @@ def _authorized_camera(
     access_error = media_get_access_error(claims)
     if access_error is not None:
         return ToolResult(content=access_error, is_error=True)
-    photos_enabled, clips_enabled, emergency_active = media_sharing_state(read_pool, claims.home_id)
+    photos_enabled, clips_enabled = media_sharing_state(read_pool, claims.home_id)
     sharing_enabled = photos_enabled if kind == "snapshot" else clips_enabled
-    if not sharing_enabled and not emergency_active:
+    if not sharing_enabled:
         return ToolResult(
             content="MEDIA_NOT_ALLOWED: ask the person at home to enable media sharing",
             is_error=True,
@@ -164,6 +168,9 @@ async def _fetch_and_deliver(
         return ToolResult(
             content="MEDIA_NOT_FOUND: no authorized recording was available", is_error=True
         )
+    access_error = media_delivery_access_error(read_pool, claims, kind=kind)
+    if access_error is not None:
+        return ToolResult(content=access_error, is_error=True)
     try:
         store = runtime.media_store()
         delivered = (

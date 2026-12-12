@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
+from suresight_core.authz.session_tokens import MemberAccessRole
 from suresight_core.changes.application import apply_confirmed_changes
 from suresight_core.changes.confirmation_types import PendingConfirmation
 from suresight_core.changes.contracts import (
@@ -31,7 +32,7 @@ def answer_latest_check_in(
     now: datetime,
 ) -> tuple[UUID, str, UUID]:
     """Apply a person-at-home answer to the latest active check-in."""
-    member_id, user_id, home_id = _resident_identity(connection, alexa_account_id)
+    member_id, user_id, home_id, role = _resident_identity(connection, alexa_account_id)
     row = connection.execute(
         """SELECT id FROM app.check_ins WHERE home_id = %s
            AND status IN ('scheduled', 'prompted', 'later_used')
@@ -46,7 +47,7 @@ def answer_latest_check_in(
         check_in_id=row[0],
         member_id=member_id,
         user_id=user_id,
-        member_role="person_at_home",
+        member_role=role,
         channel="alexa",
         answer=answer,
         now=now,
@@ -63,7 +64,7 @@ def apply_alexa_voice_change(
     now: datetime,
 ) -> tuple[UUID, UUID]:
     """Record explicit resident approval and apply one low-risk change atomically."""
-    member_id, user_id, home_id = _resident_identity(connection, alexa_account_id)
+    member_id, user_id, home_id, role = _resident_identity(connection, alexa_account_id)
     raw_change: dict[str, object]
     if change == "pause":
         if value not in {"pause", "resume"}:
@@ -77,17 +78,23 @@ def apply_alexa_voice_change(
             "params": _checkin_time_params(connection, home_id, value),
         }
 
-    validated = (validate_alexa_voice_change("person_at_home", raw_change),)
+    validated = (validate_alexa_voice_change(role, raw_change, is_person_at_home=True),)
     actor_row = connection.execute(
-        """SELECT user_id, can_look_in FROM app.members
-           WHERE id = %s AND home_id = %s AND role = 'person_at_home'
+        """SELECT user_id, role, is_person_at_home, can_look_in FROM app.members
+           WHERE id = %s AND home_id = %s
              AND invite_status = 'accepted' FOR UPDATE""",
         (member_id, home_id),
     ).fetchone()
-    if actor_row is None or not isinstance(actor_row[0], UUID) or type(actor_row[1]) is not bool:
+    if (
+        actor_row is None
+        or not isinstance(actor_row[0], UUID)
+        or actor_row[1] != role
+        or actor_row[2] is not True
+        or type(actor_row[3]) is not bool
+    ):
         raise CheckInError("FORBIDDEN_ROLE", "Alexa account is not an accepted resident")
     user_id = actor_row[0]
-    can_look_in = actor_row[1]
+    can_look_in = actor_row[3]
     changes: tuple[ValidatedChange, ...] = cast(tuple[ValidatedChange, ...], validated)
     digest = canonical_batch_hash(changes)
     confirmation_id = uuid4()
@@ -96,15 +103,17 @@ def apply_alexa_voice_change(
     connection.execute(
         """INSERT INTO app.pending_confirmations (
                id, home_id, actor_member_id, actor_user_id, actor_role, actor_can_look_in,
+               actor_is_person_at_home,
                elicitation_id, langgraph_thread_id, approval_mode, channel,
                required_approver_ids, approved_by_ids, changes, batch_hash, status, expires_at
-           ) VALUES (%s, %s, %s, %s, 'person_at_home', %s, %s, NULL,
+           ) VALUES (%s, %s, %s, %s, %s, %s, TRUE, %s, NULL,
                      'caller_only', 'alexa', %s, %s, %s, %s, 'approved', %s)""",
         (
             confirmation_id,
             home_id,
             member_id,
             user_id,
+            role,
             can_look_in,
             elicitation_id,
             [member_id],
@@ -119,8 +128,9 @@ def apply_alexa_voice_change(
         home_id=home_id,
         actor_member_id=member_id,
         actor_user_id=user_id,
-        actor_role="person_at_home",
+        actor_role=role,
         actor_can_look_in=can_look_in,
+        actor_is_person_at_home=True,
         elicitation_id=elicitation_id,
         langgraph_thread_id=None,
         approval_mode="caller_only",
@@ -140,10 +150,11 @@ def apply_alexa_voice_change(
 
 def _resident_identity(
     connection: Connection[tuple[object, ...]], alexa_account_id: str
-) -> tuple[UUID, UUID, UUID]:
+) -> tuple[UUID, UUID, UUID, MemberAccessRole]:
     row = connection.execute(
-        """SELECT member.id, member.user_id, member.home_id FROM app.members AS member
-           WHERE member.alexa_account_id = %s AND member.role = 'person_at_home'
+        """SELECT member.id, member.user_id, member.home_id, member.role,
+                  member.is_person_at_home FROM app.members AS member
+           WHERE member.alexa_account_id = %s AND member.is_person_at_home IS TRUE
              AND member.invite_status = 'accepted'""",
         (alexa_account_id,),
     ).fetchone()
@@ -152,9 +163,11 @@ def _resident_identity(
         or not isinstance(row[0], UUID)
         or not isinstance(row[1], UUID)
         or not isinstance(row[2], UUID)
+        or row[3] not in {"holder", "manager", "circle_member"}
+        or row[4] is not True
     ):
         raise CheckInError("FORBIDDEN_ROLE", "Alexa account is not linked to an accepted resident")
-    return row[0], row[1], row[2]
+    return row[0], row[1], row[2], cast(MemberAccessRole, row[3])
 
 
 def _checkin_time_params(

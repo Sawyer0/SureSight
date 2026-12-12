@@ -22,8 +22,10 @@ from suresight_core.changes.home_changes import set_daily_check_in, set_storm_ch
 from suresight_core.changes.home_jobs import create_export, create_watch, queue_ring_unlink
 from suresight_core.changes.invitation_changes import create_invitation
 from suresight_core.changes.member_changes import (
+    remove_member,
     set_escalation_order,
     set_manager,
+    set_person_at_home,
     update_member,
     update_member_fields,
 )
@@ -74,7 +76,8 @@ def apply_member_change(
                 connection,
                 confirmation,
                 params,
-                "person_at_home",
+                "circle_member",
+                True,
                 now,
                 invitation_keyring,
                 request_id,
@@ -88,6 +91,7 @@ def apply_member_change(
                 confirmation,
                 params,
                 "circle_member",
+                False,
                 now,
                 invitation_keyring,
                 request_id,
@@ -98,21 +102,17 @@ def apply_member_change(
         return update_member(connection, confirmation.home_id, params, now), True
     if kind == "remove_member":
         target_id = resolve_action_member(connection, confirmation, params, self_only=False)
-        return update_member_fields(
+        return remove_member(
             connection,
             confirmation.home_id,
+            confirmation.actor_member_id,
+            confirmation.actor_role,
+            confirmation.actor_is_person_at_home,
             target_id,
-            "members",
-            {"invite_status": "revoked"},
-            excluded_roles={"holder"},
-            now=now,
+            now,
         ), True
-    if kind == "set_manager":
-        member_id = resolve_member(
-            connection, confirmation.home_id, string_param(params, "member_id")
-        )
-        is_manager = boolean_param(params, "is_manager")
-        return set_manager(connection, confirmation.home_id, member_id, is_manager, now), True
+    if kind in {"set_manager", "set_person_at_home"}:
+        return _apply_membership_role_change(connection, confirmation, kind, params, now)
     if kind == "set_escalation_order":
         return set_escalation_order(connection, confirmation.home_id, params, now), True
     if kind == "set_daily_check_in":
@@ -124,9 +124,7 @@ def apply_member_change(
             resolve_member(connection, confirmation.home_id, string_param(params, "member_id")),
             "members",
             {"can_look_in": boolean_param(params, "allowed")},
-            excluded_roles={"holder", "person_at_home"}
-            if boolean_param(params, "allowed")
-            else set(),
+            excluded_roles={"holder"} if boolean_param(params, "allowed") else set(),
             now=now,
         ), True
     if kind == "set_alert_preferences":
@@ -143,6 +141,42 @@ def apply_member_change(
             now=now,
         ), True
     return None
+
+
+def _apply_membership_role_change(
+    connection: Connection[tuple[object, ...]],
+    confirmation: PendingConfirmation,
+    kind: str,
+    params: Mapping[str, object],
+    now: datetime,
+) -> tuple[list[dict[str, object]], bool]:
+    if kind == "set_manager":
+        target_id = resolve_member(
+            connection, confirmation.home_id, string_param(params, "member_id")
+        )
+        return (
+            set_manager(
+                connection,
+                confirmation.home_id,
+                target_id,
+                boolean_param(params, "is_manager"),
+                now,
+            ),
+            True,
+        )
+    target_id = resolve_member(connection, confirmation.home_id, string_param(params, "member_id"))
+    return (
+        set_person_at_home(
+            connection,
+            confirmation.home_id,
+            confirmation.actor_member_id,
+            confirmation.actor_role,
+            target_id,
+            boolean_param(params, "is_person_at_home"),
+            now,
+        ),
+        True,
+    )
 
 
 def resolve_action_member(

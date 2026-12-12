@@ -135,6 +135,7 @@ def test_parallel_camera_checks_never_exceed_three_per_utc_hour(
         home_id=counter_home.home_id,
         role="holder",
         can_look_in=False,
+        is_person_at_home=False,
         channel="app",
         request_id=new_ulid(),
     )

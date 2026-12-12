@@ -91,9 +91,9 @@ def camera_consented_home() -> Iterator[tuple[UUID, UUID, UUID]]:
         )
         connection.execute(
             """INSERT INTO app.members (id, home_id, user_id, short_ref, display_name,
-                       role, invite_status, escalation_rank)
-               VALUES (%s, %s, %s, %s, 'Holder', 'holder', 'accepted', 1),
-                      (%s, %s, %s, %s, 'Resident', 'person_at_home', 'accepted', NULL)""",
+                       role, is_person_at_home, invite_status, escalation_rank)
+               VALUES (%s, %s, %s, %s, 'Holder', 'holder', FALSE, 'accepted', 1),
+                      (%s, %s, %s, %s, 'Resident', 'circle_member', TRUE, 'accepted', NULL)""",
             (
                 holder_id,
                 home_id,

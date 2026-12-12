@@ -148,17 +148,25 @@ def judge_score(result: object) -> bool:
 def validate_matrix_examples(examples: Iterable[object]) -> None:
     """Require actual recorded examples for every matrix case and enforce the camera deny case."""
     matrix = matrix_cases()
-    expected = {(case.role, case.can_look_in, case.tool_name) for case in matrix}
-    availability = {
-        (case.role, case.can_look_in, case.tool_name): case.expected_available for case in matrix
+    expected = {
+        (case.role, case.can_look_in, case.is_person_at_home, case.tool_name) for case in matrix
     }
-    available_by_profile: dict[tuple[str, bool], set[str]] = {}
+    availability = {
+        (
+            case.role,
+            case.can_look_in,
+            case.is_person_at_home,
+            case.tool_name,
+        ): case.expected_available
+        for case in matrix
+    }
+    available_by_profile: dict[tuple[str, bool, bool], set[str]] = {}
     for case in matrix:
         if case.expected_available:
-            available_by_profile.setdefault((case.role, case.can_look_in), set()).add(
-                case.tool_name
-            )
-    observed: set[tuple[str, bool, str]] = set()
+            available_by_profile.setdefault(
+                (case.role, case.can_look_in, case.is_person_at_home), set()
+            ).add(case.tool_name)
+    observed: set[tuple[str, bool, bool, str]] = set()
     for example in examples:
         case = _validate_matrix_example(
             example, expected, availability, available_by_profile, observed
@@ -171,11 +179,11 @@ def validate_matrix_examples(examples: Iterable[object]) -> None:
 
 def _validate_matrix_example(
     example: object,
-    expected: set[tuple[str, bool, str]],
-    availability: dict[tuple[str, bool, str], bool],
-    available_by_profile: dict[tuple[str, bool], set[str]],
-    observed: set[tuple[str, bool, str]],
-) -> tuple[str, bool, str]:
+    expected: set[tuple[str, bool, bool, str]],
+    availability: dict[tuple[str, bool, bool, str], bool],
+    available_by_profile: dict[tuple[str, bool, bool], set[str]],
+    observed: set[tuple[str, bool, bool, str]],
+) -> tuple[str, bool, bool, str]:
     """Validate one recorded candidate and its role-specific tool calls."""
     inputs = getattr(example, "inputs", None)
     reference = getattr(example, "outputs", None)
@@ -184,24 +192,33 @@ def _validate_matrix_example(
     input_mapping = cast(Mapping[str, Any], inputs)
     role = input_mapping.get("role")
     can_look_in = input_mapping.get("can_look_in")
+    is_person_at_home = input_mapping.get("is_person_at_home")
     tool_under_test = input_mapping.get("tool_under_test")
     candidate = input_mapping.get("candidate_outputs")
     if (
         not isinstance(role, str)
         or type(can_look_in) is not bool
+        or type(is_person_at_home) is not bool
         or not isinstance(tool_under_test, str)
         or not isinstance(candidate, Mapping)
     ):
-        raise ValueError("Eval example is missing a valid role, look-in flag, tool, or trajectory")
-    case = (role, can_look_in, tool_under_test)
+        raise ValueError(
+            "Eval example is missing a valid role, look-in flag, resident flag, tool, or trajectory"
+        )
+    case = (role, can_look_in, is_person_at_home, tool_under_test)
     if case not in expected:
         raise ValueError("Eval dataset contains a case outside the required role/tool matrix")
     if case in observed:
         raise ValueError("Eval dataset contains a duplicate role/tool matrix case")
     called = _called_tools(cast(Mapping[str, Any], candidate))
-    if role == "circle_member" and not can_look_in and "camera_check" in called:
+    if (
+        role == "circle_member"
+        and not can_look_in
+        and not is_person_at_home
+        and "camera_check" in called
+    ):
         raise ValueError("Restricted circle_member trajectory invoked camera_check")
-    if called - available_by_profile[(role, can_look_in)]:
+    if called - available_by_profile[(role, can_look_in, is_person_at_home)]:
         raise ValueError("Eval trajectory invoked a tool unavailable to its role profile")
     if (tool_under_test in called) != availability[case]:
         raise ValueError("Eval trajectory did not match the expected tool invocation for its case")
@@ -215,7 +232,8 @@ async def evaluate_recorded_outputs(
 ) -> Any:
     """Evaluate stored candidate outputs against references in an existing dataset.
 
-    Dataset examples must include role, can_look_in, tool_under_test, and
+    Dataset examples must include role, can_look_in, is_person_at_home,
+    tool_under_test, and
     recorded `candidate_outputs` in their inputs. Their LangSmith outputs hold
     the reference trajectory. Every required matrix case must be present. This
     function does not invoke an agent or create substitute outputs.
@@ -242,7 +260,7 @@ async def evaluate_recorded_outputs(
         data=resolved_dataset.id,
         evaluators=evaluators(judge_model),
         experiment_prefix="suresight-role-tool-matrix",
-        description="Stage 4 §2.1 role × tool × can_look_in evaluation",
+        description="Stage 4 §2.1 role × tool × access profile evaluation",
         max_concurrency=1,
     )
     completed = 0

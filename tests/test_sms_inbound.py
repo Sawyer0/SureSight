@@ -30,7 +30,7 @@ class ResumeRecorder:
     """Capture confirmation resume dispatches without a live agent service."""
 
     def __init__(self) -> None:
-        self.requests: list[tuple[UUID, ConfirmationAction, str | None]] = []
+        self.requests: list[tuple[UUID, ConfirmationAction, bool, str | None]] = []
 
     def resume(
         self,
@@ -38,7 +38,9 @@ class ResumeRecorder:
         action: ConfirmationAction,
         request_id: str | None = None,
     ) -> None:
-        self.requests.append((confirmation.id, action, request_id))
+        self.requests.append(
+            (confirmation.id, action, confirmation.actor_is_person_at_home, request_id)
+        )
 
 
 class ReplyRecorder:
@@ -79,12 +81,12 @@ def sms_confirmation() -> Iterator[tuple[UUID, UUID, str]]:
         connection.execute(
             """INSERT INTO app.pending_confirmations (
                    id, home_id, actor_member_id, actor_user_id, actor_role,
-                   actor_can_look_in, elicitation_id, langgraph_thread_id,
+                   actor_can_look_in, actor_is_person_at_home, elicitation_id, langgraph_thread_id,
                    approval_mode, channel,
                    required_approver_ids, approved_by_ids, changes, batch_hash,
                    status, expires_at
                ) VALUES (
-                   %s, %s, %s, %s, 'holder', FALSE, %s, %s, 'caller_only', 'sms',
+                   %s, %s, %s, %s, 'holder', FALSE, FALSE, %s, %s, 'caller_only', 'sms',
                    %s, ARRAY[]::uuid[], %s, %s, 'pending', %s
                )""",
             (
@@ -173,8 +175,9 @@ def test_inbound_sms_records_approval_once_and_rejects_duplicate_message(
     assert len(recorder.requests) == 1
     assert recorder.requests[0][0] == confirmation_id
     assert recorder.requests[0][1] == "accept"
-    assert isinstance(recorder.requests[0][2], str)
-    assert require_ulid(recorder.requests[0][2]) == recorder.requests[0][2]
+    assert recorder.requests[0][2] is False
+    assert isinstance(recorder.requests[0][3], str)
+    assert require_ulid(recorder.requests[0][3]) == recorder.requests[0][3]
     with connect(DatabaseSettings.load().database_url) as connection:
         assert connection.execute(
             "SELECT status FROM app.pending_confirmations WHERE id = %s", (confirmation_id,)
@@ -203,12 +206,12 @@ def test_multiple_pending_sms_requests_reply_with_confirmation_links(
         connection.execute(
             """INSERT INTO app.pending_confirmations (
                    id, home_id, actor_member_id, actor_user_id, actor_role,
-                   actor_can_look_in, elicitation_id, langgraph_thread_id,
+                   actor_can_look_in, actor_is_person_at_home, elicitation_id, langgraph_thread_id,
                    approval_mode, channel, required_approver_ids, approved_by_ids,
                    changes, batch_hash, status, expires_at
                )
                SELECT %s, home_id, actor_member_id, actor_user_id, actor_role,
-                      actor_can_look_in, %s, %s, approval_mode, channel,
+                      actor_can_look_in, actor_is_person_at_home, %s, %s, approval_mode, channel,
                       required_approver_ids, approved_by_ids, %s, %s,
                       status, expires_at
                FROM app.pending_confirmations WHERE id = %s""",

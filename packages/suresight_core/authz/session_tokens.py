@@ -15,13 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import require_ulid
 
-SessionRole = Literal[
-    "holder",
-    "manager",
-    "person_at_home",
-    "circle_member",
-    "system_agent",
-]
+MemberAccessRole = Literal["holder", "manager", "circle_member"]
+SessionRole = Literal["holder", "manager", "circle_member", "system_agent"]
 SessionChannel = Literal["app", "sms", "system"]
 _MAX_TTL_SECONDS = 120
 _CLOCK_SKEW_SECONDS = 5
@@ -45,6 +40,7 @@ class SessionClaims(BaseModel):
     member_id: UUID | None
     home_id: UUID | None
     role: SessionRole
+    is_person_at_home: bool
     can_look_in: bool
     channel: SessionChannel
     thread_id: str | None = Field(default=None, min_length=1, max_length=254)
@@ -60,8 +56,10 @@ class SessionClaims(BaseModel):
         if self.exp <= now:
             raise SessionTokenError("Session token has expired")
         if self.role == "system_agent":
-            if self.user_id is not None or self.member_id is not None:
-                raise SessionTokenError("System-agent tokens cannot claim a user or member")
+            if self.user_id is not None or self.member_id is not None or self.is_person_at_home:
+                raise SessionTokenError(
+                    "System-agent tokens cannot claim member identity or resident status"
+                )
         elif self.user_id is None or self.member_id is None:
             raise SessionTokenError("Member tokens require user and member identifiers")
         try:

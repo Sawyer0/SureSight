@@ -71,7 +71,7 @@ class Metrics:
 @pytest.fixture
 def delivery_fixture() -> Iterator[tuple[UUID, UUID, UUID]]:
     """Create a home, accepted member, and emergency row in real Postgres."""
-    user_id, home_id, member_id, emergency_id = uuid4(), uuid4(), uuid4(), uuid4()
+    user_id, home_id, member_id, emergency_id, holder_member_id = (uuid4() for _ in range(5))
     with connect(_dsn()) as connection:
         connection.execute(
             "INSERT INTO app.users (id, email) VALUES (%s, %s)",
@@ -82,11 +82,13 @@ def delivery_fixture() -> Iterator[tuple[UUID, UUID, UUID]]:
             (home_id, user_id),
         )
         connection.execute(
-            """INSERT INTO app.members (id, home_id, short_ref, display_name, role,
+            """INSERT INTO app.members (id, home_id, user_id, short_ref, display_name, role,
                        invite_status, channels, quiet_hours)
-               VALUES (%s, %s, 'm-delivery', 'Delivery recipient', 'circle_member',
+               VALUES (%s, %s, %s, 'h-delivery', 'Delivery holder', 'holder',
+                       'accepted', ARRAY['text','push','email'], NULL),
+                      (%s, %s, NULL, 'm-delivery', 'Delivery recipient', 'circle_member',
                        'accepted', ARRAY['text','push','email'], NULL)""",
-            (member_id, home_id),
+            (holder_member_id, home_id, user_id, member_id, home_id),
         )
         connection.execute(
             """INSERT INTO app.emergencies (id, home_id, short_ref, reason)

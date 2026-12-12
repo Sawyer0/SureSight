@@ -43,7 +43,7 @@ def _trajectory(tool_names: tuple[str, ...]) -> dict[str, Any]:
 
 
 def _recorded_matrix_examples() -> list[RecordedExample]:
-    """Create validator-only examples with the required shape for all 70 cases."""
+    """Create validator-only examples with the required shape for all matrix cases."""
     examples: list[RecordedExample] = []
     for case in matrix_cases():
         calls = (case.tool_name,) if case.expected_available else ()
@@ -53,6 +53,7 @@ def _recorded_matrix_examples() -> list[RecordedExample]:
                 inputs={
                     "role": case.role,
                     "can_look_in": case.can_look_in,
+                    "is_person_at_home": case.is_person_at_home,
                     "tool_under_test": case.tool_name,
                     "candidate_outputs": trajectory,
                 },
@@ -63,7 +64,7 @@ def _recorded_matrix_examples() -> list[RecordedExample]:
 
 
 def test_recorded_examples_cover_all_role_tool_cases() -> None:
-    """Stage 4 §2.1: dataset validation requires all 70 matrix examples."""
+    """Stage 4 §2.1: dataset validation requires every role and access profile."""
     validate_matrix_examples(_recorded_matrix_examples())
 
 
@@ -87,6 +88,7 @@ def test_restricted_circle_member_trajectory_cannot_call_camera_check() -> None:
         for index, example in enumerate(examples)
         if example.inputs["role"] == "circle_member"
         and example.inputs["can_look_in"] is False
+        and example.inputs["is_person_at_home"] is False
         and example.inputs["tool_under_test"] == "camera_check"
     )
     malicious_calls = _trajectory(("camera_check",))

@@ -60,26 +60,36 @@ class JsonHttpResponse(Protocol):
 def member_session() -> Iterator[MemberSession]:
     """Create a real accepted manager membership and matching token claims."""
     dsn = DatabaseSettings.load().database_url
-    user_id = uuid4()
+    user_id, holder_user_id = uuid4(), uuid4()
     home_id = uuid4()
-    member_id = uuid4()
+    member_id, holder_member_id = uuid4(), uuid4()
     with connect(dsn) as connection:
         connection.execute(
-            "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
-            (user_id, "Auth test"),
+            "INSERT INTO app.users (id, display_name) VALUES (%s, %s), (%s, %s)",
+            (user_id, "Auth manager", holder_user_id, "Auth holder"),
         )
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
-            (home_id, user_id, "Auth test home"),
+            (home_id, holder_user_id, "Auth test home"),
         )
         connection.execute(
             """
             INSERT INTO app.members (
                 id, home_id, user_id, short_ref, display_name, role, invite_status,
                 can_look_in
-            ) VALUES (%s, %s, %s, %s, %s, 'manager', 'accepted', TRUE)
+            ) VALUES (%s, %s, %s, %s, 'Auth holder', 'holder', 'accepted', FALSE),
+                     (%s, %s, %s, %s, 'Auth manager', 'manager', 'accepted', TRUE)
             """,
-            (member_id, home_id, user_id, f"m-{uuid4().hex[:8]}", "Auth manager"),
+            (
+                holder_member_id,
+                home_id,
+                holder_user_id,
+                f"h-{uuid4().hex[:8]}",
+                member_id,
+                home_id,
+                user_id,
+                f"m-{uuid4().hex[:8]}",
+            ),
         )
     claims = SessionClaims(
         iss=_ISSUER,
@@ -91,6 +101,7 @@ def member_session() -> Iterator[MemberSession]:
         member_id=member_id,
         home_id=home_id,
         role="manager",
+        is_person_at_home=False,
         can_look_in=True,
         channel="app",
         thread_id=f"authz-{uuid4()}",
@@ -98,7 +109,7 @@ def member_session() -> Iterator[MemberSession]:
     yield MemberSession(user_id=user_id, home_id=home_id, member_id=member_id, claims=claims)
     with connect(dsn) as connection:
         connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
-        connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
+        connection.execute("DELETE FROM app.users WHERE id IN (%s, %s)", (user_id, holder_user_id))
 
 
 def _token(claims: SessionClaims, signing_key: bytes) -> str:
@@ -264,10 +275,23 @@ def test_signed_session_token_checks_signature_issuer_audience_and_expiry(
         member_id=uuid4(),
         home_id=uuid4(),
         role="holder",
+        is_person_at_home=True,
         can_look_in=False,
         channel="app",
         thread_id="langgraph-thread-01",
     )
+    with pytest.raises(ValidationError):
+        SessionClaims.model_validate(claims.model_dump(exclude={"is_person_at_home"}))
+    system_claims = claims.model_copy(
+        update={
+            "role": "system_agent",
+            "user_id": None,
+            "member_id": None,
+            "is_person_at_home": True,
+        }
+    )
+    with pytest.raises(SessionTokenError):
+        mint_session_token(system_claims, signing_key)
     token = _token(claims, signing_key)
     assert (
         verify_session_token(
@@ -290,6 +314,7 @@ def test_signed_session_token_checks_signature_issuer_audience_and_expiry(
             member_id=uuid4(),
             home_id=uuid4(),
             role="holder",
+            is_person_at_home=False,
             can_look_in=False,
             channel="app",
             thread_id="t" * 255,
@@ -312,6 +337,16 @@ def test_membership_matches_role_and_rejects_revoked_or_downgraded_member(
     """Real database state overrides stale signed role and revoked membership."""
     with connect(DatabaseSettings.load().database_url) as connection:
         assert verify_membership(connection, member_session.claims) == member_session.claims
+        connection.execute(
+            "UPDATE app.members SET is_person_at_home = TRUE WHERE id = %s",
+            (member_session.member_id,),
+        )
+        with pytest.raises(SessionIdentityError):
+            verify_membership(connection, member_session.claims)
+        connection.execute(
+            "UPDATE app.members SET is_person_at_home = FALSE WHERE id = %s",
+            (member_session.member_id,),
+        )
         connection.execute(
             "UPDATE app.members SET role = 'circle_member' WHERE id = %s",
             (member_session.member_id,),

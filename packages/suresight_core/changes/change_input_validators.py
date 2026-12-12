@@ -54,6 +54,7 @@ _VALUE_VALIDATORS: dict[str, Callable[[str, object], object]] = {
     "allowed": validate_boolean,
     "paused": validate_boolean,
     "is_manager": validate_boolean,
+    "is_person_at_home": validate_boolean,
     "photos": validate_boolean,
     "clips": validate_boolean,
     "can_look_in": validate_boolean,

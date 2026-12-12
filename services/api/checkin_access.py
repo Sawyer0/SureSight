@@ -15,7 +15,6 @@ def active_member(
     row = conn.execute(
         """SELECT id, role FROM app.members
            WHERE home_id = %s AND user_id = %s AND invite_status = 'accepted'
-           ORDER BY CASE role WHEN 'person_at_home' THEN 0 WHEN 'holder' THEN 1 ELSE 2 END
            LIMIT 1""",
         (home_id, user_id),
     ).fetchone()

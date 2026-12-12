@@ -19,6 +19,7 @@ from database_settings import DatabaseSettings
 _BASE_REVISION = "025_slo_evaluations"
 _TARGET_REVISION = "026_alexa_smart_home_sensors"
 _PACKAGE_REVISION = "027_package_watch_and_solar"
+_HEAD_REVISION = "030_membership_audit_context"
 
 
 def _alembic_config() -> Config:
@@ -49,9 +50,10 @@ def test_smart_home_migration_upgrade_downgrade_and_token_role_isolation(
     monkeypatch.setenv("DATABASE_URL_DIRECT", migration_url.render_as_string(hide_password=False))
     config = _alembic_config()
     revision = _current_revision(database_url)
-    if revision not in {_BASE_REVISION, _TARGET_REVISION, _PACKAGE_REVISION}:
+    if revision not in {_BASE_REVISION, _TARGET_REVISION, _PACKAGE_REVISION, _HEAD_REVISION}:
         raise AssertionError(
-            f"Expected {_BASE_REVISION}, {_TARGET_REVISION}, or {_PACKAGE_REVISION}, got {revision}"
+            f"Expected {_BASE_REVISION}, {_TARGET_REVISION}, {_PACKAGE_REVISION}, "
+            f"or {_HEAD_REVISION}, got {revision}"
         )
     if revision != _BASE_REVISION:
         command.downgrade(config, _BASE_REVISION)
@@ -83,8 +85,8 @@ def test_smart_home_migration_upgrade_downgrade_and_token_role_isolation(
         with pytest.raises(InsufficientPrivilege), connection.transaction():
             connection.execute("SELECT home_id FROM app.alexa_smart_home_links")
 
-    command.upgrade(config, _PACKAGE_REVISION)
-    assert _current_revision(database_url) == _PACKAGE_REVISION
+    command.upgrade(config, "head")
+    assert _current_revision(database_url) == _HEAD_REVISION
     with connect(database_url, autocommit=True) as connection:
         assert connection.execute(
             """SELECT to_regclass('app.device_battery_samples'),
@@ -119,8 +121,8 @@ def test_smart_home_migration_upgrade_downgrade_and_token_role_isolation(
             is None
         )
 
-    command.upgrade(config, _PACKAGE_REVISION)
-    assert _current_revision(database_url) == _PACKAGE_REVISION
+    command.upgrade(config, "head")
+    assert _current_revision(database_url) == _HEAD_REVISION
     with connect(database_url, autocommit=True) as connection:
         assert connection.execute(
             """SELECT to_regclass('app.alexa_smart_home_links'),

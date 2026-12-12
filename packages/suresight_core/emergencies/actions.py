@@ -21,6 +21,9 @@ def open_check_in_help_emergency(
     *,
     home_id: UUID,
     check_in_id: UUID,
+    actor_member_id: UUID,
+    actor_user_id: UUID,
+    actor_role: str,
     now: datetime,
 ) -> UUID:
     """Persist a resident's help request and enqueue its first escalation wave."""
@@ -28,10 +31,13 @@ def open_check_in_help_emergency(
     short_ref = allocate_short_ref(connection, home_id, "emergency")
     connection.execute(
         """
-        INSERT INTO app.emergencies (id, home_id, short_ref, check_in_id, reason, status)
-        VALUES (%s, %s, %s, %s, 'check_in_help', 'open')
+        INSERT INTO app.emergencies (
+            id, home_id, short_ref, check_in_id, reason, status,
+            opened_by_member_id, opened_by_user_id, opened_by_role,
+            opened_by_is_person_at_home
+        ) VALUES (%s, %s, %s, %s, 'check_in_help', 'open', %s, %s, %s, TRUE)
         """,
-        (emergency_id, home_id, short_ref, check_in_id),
+        (emergency_id, home_id, short_ref, check_in_id, actor_member_id, actor_user_id, actor_role),
     )
     enqueue_worker_job(
         connection,
@@ -118,23 +124,41 @@ def apply_emergency_action(
     member_id: UUID | None,
     user_id: UUID | None,
     member_role: str,
+    member_is_person_at_home: bool = False,
     reason: EmergencyReason | None,
     now: datetime,
 ) -> UUID:
     """Apply one role-scoped emergency action and return its durable ID."""
     if action == "send":
-        if member_role != "system_agent" or member_id is not None or user_id is not None:
-            raise EmergencyError("FORBIDDEN_ROLE", "Only the system agent can open an emergency")
+        resident_actor = _resident_emergency_sender(
+            connection,
+            home_id=home_id,
+            member_id=member_id,
+            user_id=user_id,
+            member_role=member_role,
+            member_is_person_at_home=member_is_person_at_home,
+        )
         if reason is None:
             raise EmergencyError("VALIDATION", "An emergency reason is required")
         emergency_id = uuid4()
         short_ref = allocate_short_ref(connection, home_id, "emergency")
         connection.execute(
             """
-            INSERT INTO app.emergencies (id, home_id, short_ref, reason, status)
-            VALUES (%s, %s, %s, %s, 'open')
+            INSERT INTO app.emergencies (
+                id, home_id, short_ref, reason, status, opened_by_member_id,
+                opened_by_user_id, opened_by_role, opened_by_is_person_at_home
+            ) VALUES (%s, %s, %s, %s, 'open', %s, %s, %s, %s)
             """,
-            (emergency_id, home_id, short_ref, reason),
+            (
+                emergency_id,
+                home_id,
+                short_ref,
+                reason,
+                resident_actor[0] if resident_actor else None,
+                resident_actor[1] if resident_actor else None,
+                resident_actor[2] if resident_actor else None,
+                True if resident_actor else None,
+            ),
         )
         enqueue_worker_job(
             connection,
@@ -150,13 +174,18 @@ def apply_emergency_action(
         raise EmergencyError("FORBIDDEN_ROLE", "Only a circle member can update an emergency")
     member = connection.execute(
         """
-        SELECT user_id, role FROM app.members
+        SELECT user_id, role, is_person_at_home FROM app.members
         WHERE id = %s AND home_id = %s AND invite_status = 'accepted'
         FOR SHARE
         """,
         (member_id, home_id),
     ).fetchone()
-    if member is None or member[0] != user_id or member[1] != member_role:
+    if (
+        member is None
+        or member[0] != user_id
+        or member[1] != member_role
+        or member[2] is not member_is_person_at_home
+    ):
         raise EmergencyError("FORBIDDEN_ROLE", "The verified circle membership is no longer active")
     if emergency_id is None:
         raise EmergencyError("VALIDATION", "An emergency reference is required")
@@ -164,11 +193,21 @@ def apply_emergency_action(
         row = connection.execute(
             """
             UPDATE app.emergencies SET status = 'claimed', claimed_by_member_id = %s,
-                claimed_at = %s, updated_at = %s
+                claimed_by_user_id = %s, claimed_by_role = %s,
+                claimed_by_is_person_at_home = %s, claimed_at = %s, updated_at = %s
             WHERE id = %s AND home_id = %s AND status = 'open'
             RETURNING id
             """,
-            (member_id, now, now, emergency_id, home_id),
+            (
+                member_id,
+                user_id,
+                member_role,
+                member_is_person_at_home,
+                now,
+                now,
+                emergency_id,
+                home_id,
+            ),
         ).fetchone()
         if row is None:
             _raise_emergency_state(connection, emergency_id, home_id)
@@ -176,15 +215,55 @@ def apply_emergency_action(
     row = connection.execute(
         """
         UPDATE app.emergencies SET status = 'resolved', resolved_by_member_id = %s,
-            resolved_at = %s, updated_at = %s
+            resolved_by_user_id = %s, resolved_by_role = %s,
+            resolved_by_is_person_at_home = %s, resolved_at = %s, updated_at = %s
         WHERE id = %s AND home_id = %s AND status IN ('open', 'claimed')
         RETURNING id
         """,
-        (member_id, now, now, emergency_id, home_id),
+        (
+            member_id,
+            user_id,
+            member_role,
+            member_is_person_at_home,
+            now,
+            now,
+            emergency_id,
+            home_id,
+        ),
     ).fetchone()
     if row is None:
         _raise_emergency_state(connection, emergency_id, home_id)
     return emergency_id
+
+
+def _resident_emergency_sender(
+    connection: Connection[tuple[object, ...]],
+    *,
+    home_id: UUID,
+    member_id: UUID | None,
+    user_id: UUID | None,
+    member_role: str,
+    member_is_person_at_home: bool,
+) -> tuple[UUID, UUID, str] | None:
+    if member_role == "system_agent" and member_id is None and user_id is None:
+        return None
+    if (
+        member_role not in {"holder", "manager", "circle_member"}
+        or member_id is None
+        or user_id is None
+        or not member_is_person_at_home
+    ):
+        raise EmergencyError(
+            "FORBIDDEN_ROLE", "Only the system agent or resident can open an emergency"
+        )
+    actor = connection.execute(
+        """SELECT user_id, role, is_person_at_home FROM app.members
+           WHERE id = %s AND home_id = %s AND invite_status = 'accepted' FOR SHARE""",
+        (member_id, home_id),
+    ).fetchone()
+    if actor != (user_id, member_role, True):
+        raise EmergencyError("FORBIDDEN_ROLE", "The verified resident membership changed")
+    return member_id, user_id, member_role
 
 
 def _raise_emergency_state(

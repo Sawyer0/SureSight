@@ -50,7 +50,7 @@ def ring_link(suresight_test_keys: SureSightTestKeys) -> Iterator[RingFixture]:
     dsn = DatabaseSettings.load().database_url
     user_id = uuid4()
     home_id = uuid4()
-    link_id = uuid4()
+    link_id, member_id = uuid4(), uuid4()
     keyring = TokenKeyring(
         current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
     )
@@ -63,6 +63,12 @@ def ring_link(suresight_test_keys: SureSightTestKeys) -> Iterator[RingFixture]:
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
             (home_id, user_id, "Ring test home"),
+        )
+        connection.execute(
+            """INSERT INTO app.members (
+                   id, home_id, user_id, short_ref, display_name, role, invite_status
+               ) VALUES (%s, %s, %s, %s, 'Ring holder', 'holder', 'accepted')""",
+            (member_id, home_id, user_id, f"m-{member_id}"),
         )
         connection.execute(
             """

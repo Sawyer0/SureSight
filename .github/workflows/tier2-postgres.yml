@@ -131,12 +131,12 @@ jobs:
       - name: Start API and MCP under Uvicorn and probe readiness
         env:
           SURESIGHT_API_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
-          SURESIGHT_API_APP_ALEMBIC_HEAD: 027_package_watch_and_solar
+          SURESIGHT_API_APP_ALEMBIC_HEAD: 030_membership_audit_context
           SURESIGHT_API_HEALTH_PORT: "18080"
           SURESIGHT_API_LANGGRAPH_DATABASE_URL: postgresql://langgraph_rw@127.0.0.1:6432/test_gw0
           SURESIGHT_MCP_DATABASE_URL: postgresql://suresight_ro@127.0.0.1:6432/test_gw0
           SURESIGHT_MCP_WRITE_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
-          SURESIGHT_MCP_APP_ALEMBIC_HEAD: 027_package_watch_and_solar
+          SURESIGHT_MCP_APP_ALEMBIC_HEAD: 030_membership_audit_context
           SURESIGHT_MCP_HEALTH_PORT: "18081"
           SURESIGHT_MCP_APP_ORIGIN: http://localhost
         run: |

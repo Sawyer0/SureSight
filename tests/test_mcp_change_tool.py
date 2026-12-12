@@ -74,6 +74,7 @@ def _claims(thread_id: str | None = None) -> SessionClaims:
         member_id=uuid4(),
         home_id=uuid4(),
         role="holder",
+        is_person_at_home=False,
         can_look_in=False,
         channel="app",
         thread_id=thread_id,
@@ -107,7 +108,7 @@ def test_person_at_home_lookup_is_home_scoped_and_deterministic() -> None:
     result = active_person_at_home_ids(connection, home_id)  # type: ignore[arg-type]
 
     assert result == (first_member_id, second_member_id)
-    assert "role = 'person_at_home'" in connection.query
+    assert "is_person_at_home IS TRUE" in connection.query
     assert "invite_status = 'accepted'" in connection.query
     assert "ORDER BY id" in connection.query
     assert connection.parameters == (home_id,)
@@ -206,6 +207,7 @@ def test_terminal_batch_can_be_proposed_again(
         member_id=member_id,
         home_id=home_id,
         role="holder",
+        is_person_at_home=False,
         can_look_in=False,
         channel="app",
         thread_id=thread_id,
@@ -307,6 +309,7 @@ def test_caller_only_resume_routes_exact_confirmation(
         member_id=member_id,
         home_id=home_id,
         role="holder",
+        is_person_at_home=False,
         can_look_in=False,
         channel="app",
         thread_id=thread_id,

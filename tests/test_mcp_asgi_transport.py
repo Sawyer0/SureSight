@@ -34,23 +34,35 @@ from test_authz import MemberSession
 @pytest.fixture
 def asgi_member_session() -> Iterator[MemberSession]:
     dsn = DatabaseSettings.load().database_url
-    user_id, home_id, member_id = uuid4(), uuid4(), uuid4()
+    user_id, holder_user_id = uuid4(), uuid4()
+    home_id, member_id, holder_member_id = uuid4(), uuid4(), uuid4()
     with connect(dsn) as connection:
         connection.execute(
-            "INSERT INTO app.users (id, display_name) VALUES (%s, 'ASGI MCP test')",
-            (user_id,),
+            "INSERT INTO app.users (id, display_name) VALUES (%s, 'ASGI MCP manager'), "
+            "(%s, 'ASGI MCP holder')",
+            (user_id, holder_user_id),
         )
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) "
             "VALUES (%s, %s, 'ASGI MCP test home')",
-            (home_id, user_id),
+            (home_id, holder_user_id),
         )
         connection.execute(
             """INSERT INTO app.members (
                    id, home_id, user_id, short_ref, display_name, role, invite_status,
                    can_look_in
-               ) VALUES (%s, %s, %s, %s, 'ASGI MCP manager', 'manager', 'accepted', TRUE)""",
-            (member_id, home_id, user_id, f"m-{uuid4().hex[:8]}"),
+               ) VALUES (%s, %s, %s, %s, 'ASGI MCP holder', 'holder', 'accepted', FALSE),
+                        (%s, %s, %s, %s, 'ASGI MCP manager', 'manager', 'accepted', TRUE)""",
+            (
+                holder_member_id,
+                home_id,
+                holder_user_id,
+                f"h-{uuid4().hex[:8]}",
+                member_id,
+                home_id,
+                user_id,
+                f"m-{uuid4().hex[:8]}",
+            ),
         )
     now = int(datetime.now(UTC).timestamp())
     claims = SessionClaims(
@@ -63,6 +75,7 @@ def asgi_member_session() -> Iterator[MemberSession]:
         member_id=member_id,
         home_id=home_id,
         role="manager",
+        is_person_at_home=False,
         can_look_in=True,
         channel="app",
         thread_id=f"asgi-{new_ulid()}",
@@ -70,7 +83,7 @@ def asgi_member_session() -> Iterator[MemberSession]:
     yield MemberSession(user_id, home_id, member_id, claims)
     with connect(dsn) as connection:
         connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
-        connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
+        connection.execute("DELETE FROM app.users WHERE id IN (%s, %s)", (user_id, holder_user_id))
 
 
 def _expired_token(claims: SessionClaims, signing_key: bytes) -> str:
@@ -96,7 +109,7 @@ def _service_settings(signing_key: str, keys: SureSightTestKeys) -> Settings:
     return Settings(
         database_url=dsn,
         write_database_url=dsn,
-        app_alembic_head="027_package_watch_and_solar",
+        app_alembic_head="030_membership_audit_context",
         app_origin="https://app.example.test",
         session_signing_key=SecretStr(signing_key),
         invitation_token_encryption_keys={1: SecretStr(keys.base64("mcp-asgi-token-key"))},

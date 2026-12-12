@@ -207,8 +207,7 @@ def _me_endpoint(settings: Settings) -> Callable[[Request], dict[str, object]]:
                           COALESCE(jsonb_agg(jsonb_build_object(
                             'home_id', member_row.home_id, 'member_id', member_row.id,
                             'role', member_row.role
-                          ) ORDER BY CASE member_row.role WHEN 'person_at_home' THEN 0
-                                          WHEN 'holder' THEN 1 ELSE 2 END,
+                          ) ORDER BY member_row.is_person_at_home DESC,
                                      member_row.home_id)
                             FILTER (WHERE member_row.id IS NOT NULL), '[]'::jsonb)
                    FROM app.users user_row LEFT JOIN app.members member_row

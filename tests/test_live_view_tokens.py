@@ -24,6 +24,7 @@ def test_live_view_ticket_round_trip_binds_member_role_home_and_camera(
         home_id=home_id,
         camera_id=camera_id,
         role="circle_member",
+        is_person_at_home=True,
         snapshot_url="https://suresight-media.s3.us-east-1.amazonaws.com/frame.jpg?signature=abc",
         now=1_800_000_000,
     )
@@ -38,6 +39,7 @@ def test_live_view_ticket_round_trip_binds_member_role_home_and_camera(
     assert verified.home_id == home_id
     assert verified.camera_id == camera_id
     assert verified.role == "circle_member"
+    assert verified.is_person_at_home is True
     assert (
         verified.snapshot_url
         == "https://suresight-media.s3.us-east-1.amazonaws.com/frame.jpg?signature=abc"
@@ -55,6 +57,7 @@ def test_live_view_ticket_rejects_expiry_and_tampering(
         home_id=uuid4(),
         camera_id=uuid4(),
         role="holder",
+        is_person_at_home=False,
         now=1_800_000_000,
     )
     altered = f"{token[:-1]}{'A' if token[-1] != 'A' else 'B'}"
@@ -101,6 +104,7 @@ def test_live_view_ticket_rejects_untrusted_snapshot_origins(
             home_id=uuid4(),
             camera_id=uuid4(),
             role="holder",
+            is_person_at_home=False,
             snapshot_url=snapshot_url,
             now=1_800_000_000,
         )

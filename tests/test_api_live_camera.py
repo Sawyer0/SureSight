@@ -86,6 +86,7 @@ def _ticket(user_id: UUID, camera_id: UUID, signing_key: str) -> str:
         home_id=uuid4(),
         camera_id=camera_id,
         role="holder",
+        is_person_at_home=False,
         now=int(datetime.now(UTC).timestamp()),
     )
     return token

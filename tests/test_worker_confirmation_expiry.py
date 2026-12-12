@@ -96,10 +96,10 @@ def test_postgres_expiry_sweep_uses_injected_instant_and_queues_terminal_jobs(
             """
             INSERT INTO app.pending_confirmations (
                 id, home_id, actor_member_id, actor_user_id, actor_role,
-                actor_can_look_in, elicitation_id, approval_mode, channel,
+                actor_can_look_in, actor_is_person_at_home, elicitation_id, approval_mode, channel,
                 langgraph_thread_id, required_approver_ids, changes, batch_hash, expires_at
             ) VALUES (
-                %s, %s, %s, %s, 'holder', FALSE, %s, 'caller_only', 'app', %s,
+                %s, %s, %s, %s, 'holder', FALSE, FALSE, %s, 'caller_only', 'app', %s,
                 %s, %s, %s, %s
             )
             """,

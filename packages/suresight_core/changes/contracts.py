@@ -21,6 +21,7 @@ _ALL_CHANGE_TYPES: tuple[str, ...] = (
     "update_member",
     "remove_member",
     "set_manager",
+    "set_person_at_home",
     "set_escalation_order",
     "set_daily_check_in",
     "set_look_in_access",
@@ -43,19 +44,27 @@ CHANGE_TYPES_BY_ROLE: dict[SessionRole, tuple[str, ...]] = {
     "manager": tuple(
         kind
         for kind in _ALL_CHANGE_TYPES
-        if kind not in {"set_manager", "set_look_in_access", "set_look_in_pause", "delete_all_data"}
+        if kind
+        not in {
+            "set_manager",
+            "set_look_in_access",
+            "set_look_in_pause",
+            "delete_all_data",
+        }
     ),
-    "person_at_home": (
-        "remove_member",
-        "set_look_in_pause",
-        "set_away",
-        "set_alert_preferences",
-        "undo",
-        "export_data",
-    ),
-    "circle_member": ("remove_member", "set_alert_preferences", "export_data"),
+    "circle_member": (),
     "system_agent": (),
 }
+
+_PERSON_AT_HOME_CHANGE_TYPES: tuple[str, ...] = (
+    "remove_member",
+    "set_look_in_pause",
+    "set_away",
+    "set_alert_preferences",
+    "undo",
+    "export_data",
+    "set_camera_virtual_sensors",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,19 +79,26 @@ class ValidatedChange:
         return {"type": self.kind, "params": dict(self.params)}
 
 
-def allowed_change_types(role: SessionRole) -> tuple[str, ...]:
-    """Return the stable V1 change types for one verified role."""
-    return CHANGE_TYPES_BY_ROLE[role]
+def allowed_change_types(role: SessionRole, is_person_at_home: bool = False) -> tuple[str, ...]:
+    """Return access-level changes plus any permissions granted by the resident flag."""
+    base_types = CHANGE_TYPES_BY_ROLE[role]
+    if role == "system_agent" or not is_person_at_home:
+        return base_types
+    return tuple(
+        kind for kind in _ALL_CHANGE_TYPES if kind in {*base_types, *_PERSON_AT_HOME_CHANGE_TYPES}
+    )
 
 
 def validate_change_batch(
     role: SessionRole,
     changes: Sequence[Mapping[str, object]],
+    *,
+    is_person_at_home: bool = False,
 ) -> tuple[ValidatedChange, ...]:
     """Validate and normalize one batch without touching persistence."""
     if not changes or len(changes) > 5:
         raise ChangeValidationError("A change batch must contain between one and five items")
-    allowed = set(allowed_change_types(role))
+    allowed = set(allowed_change_types(role, is_person_at_home))
     normalized: list[ValidatedChange] = []
     seen: set[str] = set()
     for entry in changes:
@@ -109,9 +125,14 @@ def validate_change_batch(
     return tuple(normalized)
 
 
-def validate_alexa_voice_change(role: SessionRole, change: Mapping[str, object]) -> ValidatedChange:
+def validate_alexa_voice_change(
+    role: SessionRole,
+    change: Mapping[str, object],
+    *,
+    is_person_at_home: bool = False,
+) -> ValidatedChange:
     """Validate only the low-risk voice changes available to an accepted resident."""
-    if role != "person_at_home":
+    if role == "system_agent" or not is_person_at_home:
         raise ChangeValidationError("Alexa voice changes require an accepted resident")
     if set(change) != {"type", "params"}:
         raise ChangeValidationError("A voice change must contain only type and params")

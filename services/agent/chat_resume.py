@@ -44,6 +44,7 @@ async def resume_superseded(
         member_id=confirmation.member_id,
         home_id=confirmation.home_id,
         role=confirmation.role,
+        is_person_at_home=confirmation.is_person_at_home,
         can_look_in=confirmation.can_look_in,
         channel=session_channel(confirmation.channel),
         thread_id=confirmation.thread_id,

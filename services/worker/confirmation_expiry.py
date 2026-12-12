@@ -63,6 +63,15 @@ def _resume_expired_confirmation(settings: Settings, confirmation: PendingConfir
     """Request cancellation of an expired open agent thread over the private network."""
     if confirmation.langgraph_thread_id is None:
         return
+    with connect_worker_database(settings.database_url) as connection:
+        row = connection.execute(
+            """SELECT is_person_at_home FROM app.members
+               WHERE id = %s AND home_id = %s AND user_id = %s
+                 AND invite_status = 'accepted'""",
+            (confirmation.actor_member_id, confirmation.home_id, confirmation.actor_user_id),
+        ).fetchone()
+    if row is None or type(row[0]) is not bool:
+        raise RuntimeError("Expired confirmation member has no active resident status")
     payload = {
         "confirmation_id": str(confirmation.id),
         "action": "cancel",
@@ -73,6 +82,7 @@ def _resume_expired_confirmation(settings: Settings, confirmation: PendingConfir
         "member_id": str(confirmation.actor_member_id),
         "home_id": str(confirmation.home_id),
         "role": confirmation.actor_role,
+        "is_person_at_home": row[0],
         "can_look_in": confirmation.actor_can_look_in,
         "channel": confirmation.channel,
     }

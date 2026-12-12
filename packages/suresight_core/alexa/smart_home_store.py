@@ -166,7 +166,7 @@ def link_home_for_lwa_user(
     """Resolve a verified LWA profile ID to an accepted resident's home."""
     row = connection.execute(
         """SELECT home_id FROM app.members
-           WHERE alexa_account_id = %s AND role = 'person_at_home'
+           WHERE alexa_account_id = %s AND is_person_at_home IS TRUE
              AND invite_status = 'accepted'""",
         (lwa_user_id,),
     ).fetchone()

@@ -68,7 +68,8 @@ def add_watch(
     question: str = "Is the door closed?",
 ) -> UUID:
     row = connection.execute(
-        "SELECT id FROM app.members WHERE home_id = %s AND role = 'holder' LIMIT 1",
+        "SELECT id, role, is_person_at_home FROM app.members "
+        "WHERE home_id = %s AND role = 'holder' LIMIT 1",
         (home_id,),
     ).fetchone()
     if row is None or not isinstance(row[0], UUID):
@@ -76,14 +77,17 @@ def add_watch(
     watch_id = uuid4()
     connection.execute(
         """INSERT INTO app.watches
-           (id, home_id, device_id, created_by_member_id, question, one_time, status,
-            expires_at, created_at, updated_at, every_minutes, notify_member_ids)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 30, ARRAY[]::uuid[])""",
+           (id, home_id, device_id, created_by_member_id, created_by_role,
+            created_by_is_person_at_home, question, one_time, status, expires_at,
+            created_at, updated_at, every_minutes, notify_member_ids)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 30, ARRAY[]::uuid[])""",
         (
             watch_id,
             home_id,
             device_id,
             row[0],
+            row[1],
+            row[2],
             question,
             one_time,
             status,

@@ -64,6 +64,7 @@ def update_target_row(
             "gets",
             "escalation_rank",
             "role",
+            "is_person_at_home",
             "invite_status",
             "can_look_in",
             "channels",

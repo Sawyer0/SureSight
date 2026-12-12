@@ -57,8 +57,10 @@ def camera_access_error(
     staging_override: bool = False,
 ) -> str | None:
     """Check role, pause, and resident look-in consent before any camera call."""
-    if claims.role not in {"holder", "person_at_home"} and not (
-        claims.role in {"manager", "circle_member"} and claims.can_look_in
+    if (
+        claims.role != "holder"
+        and not claims.is_person_at_home
+        and not (claims.role in {"manager", "circle_member"} and claims.can_look_in)
     ):
         return "NOT_ALLOWED: this member cannot look in"
     row = connection.execute(
@@ -67,7 +69,7 @@ def camera_access_error(
                       SELECT 1 FROM app.home_consents AS consent
                       JOIN app.members AS resident ON resident.id = consent.member_id
                       WHERE consent.home_id = home.id AND consent.purpose = 'look_in'
-                        AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
+                        AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
                         AND resident.invite_status = 'accepted'
                   )
            FROM app.homes AS home WHERE home.id = %s""",
@@ -89,9 +91,55 @@ def camera_access_error(
 
 
 def media_get_access_error(claims: SessionClaims) -> str | None:
-    """Allow recorded-media reads only for member roles exposed by the tool catalog."""
-    if claims.role not in {"holder", "manager", "person_at_home", "circle_member"}:
+    """Require holder or resident status, or look-in access for other roles."""
+    if (
+        claims.role != "holder"
+        and not claims.is_person_at_home
+        and not (claims.role in {"manager", "circle_member"} and claims.can_look_in)
+    ):
         return "NOT_ALLOWED: this member cannot request recorded camera media"
+    return None
+
+
+def media_delivery_access_error(
+    pool: ConnectionPool[Connection[tuple[object, ...]]],
+    claims: SessionClaims,
+    *,
+    kind: str,
+) -> str | None:
+    """Revalidate current membership permissions and the matching sharing setting."""
+    if claims.home_id is None or claims.member_id is None or claims.user_id is None:
+        return "NOT_ALLOWED: media access requires a verified home member"
+    with pool.connection() as connection:
+        row = connection.execute(
+            """SELECT member.role, member.can_look_in, member.is_person_at_home,
+                      home.media_photos_enabled, home.media_clips_enabled
+               FROM app.members AS member
+               JOIN app.homes AS home ON home.id = member.home_id
+               WHERE member.id = %s AND member.user_id = %s AND member.home_id = %s
+                 AND member.invite_status = 'accepted'""",
+            (claims.member_id, claims.user_id, claims.home_id),
+        ).fetchone()
+    if row is None:
+        return "NOT_ALLOWED: current home membership is unavailable"
+    role, can_look_in, is_person_at_home, photos_enabled, clips_enabled = row
+    if (
+        not isinstance(role, str)
+        or type(can_look_in) is not bool
+        or type(is_person_at_home) is not bool
+        or type(photos_enabled) is not bool
+        or type(clips_enabled) is not bool
+    ):
+        raise RuntimeError("Postgres returned invalid current media authorization state")
+    if (
+        role != "holder"
+        and not is_person_at_home
+        and not (role in {"manager", "circle_member"} and can_look_in)
+    ):
+        return "NOT_ALLOWED: current membership cannot request recorded camera media"
+    sharing_enabled = photos_enabled if kind == "snapshot" else clips_enabled
+    if not sharing_enabled:
+        return "MEDIA_NOT_ALLOWED: ask the person at home to enable media sharing"
     return None
 
 
@@ -132,13 +180,13 @@ def notify_person_at_home(
     staging_override: bool = False,
 ) -> str:
     """Deliver a generic camera-use notice without naming the requesting member."""
-    if claims.role == "person_at_home":
+    if claims.is_person_at_home:
         return "not_required"
     require_ulid(request_id)
     recipients = connection.execute(
         """SELECT resident.id FROM app.members AS resident
            JOIN app.home_consents AS consent ON consent.member_id = resident.id
-           WHERE resident.home_id = %s AND resident.role = 'person_at_home'
+           WHERE resident.home_id = %s AND resident.is_person_at_home IS TRUE
              AND resident.invite_status = 'accepted' AND consent.purpose = 'look_in'
              AND consent.revoked_at IS NULL ORDER BY resident.id""",
         (claims.home_id,),

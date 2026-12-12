@@ -49,6 +49,7 @@ async def test_new_message_cancels_pending_interrupt_with_old_confirmation_token
             member_id=uuid4(),
             home_id=uuid4(),
             role="holder",
+            is_person_at_home=False,
             can_look_in=False,
             channel="app",
             request_id=request_id,
@@ -101,6 +102,7 @@ async def test_new_message_cancels_pending_interrupt_with_old_confirmation_token
         audience="suresight-mcp",
     )
     assert resume_claims.confirmation_id == confirmation_id
+    assert resume_claims.is_person_at_home is False
     assert new_turn_claims.confirmation_id is None
     assert resume_claims.request_id == request_id == new_turn_claims.request_id
     command, config = ResumeGraph.calls[0]

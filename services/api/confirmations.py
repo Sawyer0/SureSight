@@ -196,7 +196,7 @@ def verify_confirmation_actor(
 ) -> None:
     row = connection.execute(
         """
-        SELECT user_id, role, can_look_in FROM app.members
+        SELECT user_id, role, can_look_in, is_person_at_home FROM app.members
         WHERE id = %s AND home_id = %s AND invite_status = 'accepted'
         FOR SHARE
         """,
@@ -206,6 +206,7 @@ def verify_confirmation_actor(
         confirmation.actor_user_id,
         confirmation.actor_role,
         confirmation.actor_can_look_in,
+        confirmation.actor_is_person_at_home,
     )
     if row != expected:
         raise HTTPException(
@@ -250,6 +251,7 @@ def _resume_payload(
         "member_id": str(confirmation.actor_member_id),
         "home_id": str(confirmation.home_id),
         "role": confirmation.actor_role,
+        "is_person_at_home": confirmation.actor_is_person_at_home,
         "can_look_in": confirmation.actor_can_look_in,
         "channel": confirmation.channel,
         "request_id": request_id if request_id is not None else new_ulid(),
