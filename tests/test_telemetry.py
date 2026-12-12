@@ -12,14 +12,21 @@ from suresight_core import telemetry
 from suresight_core.telemetry import (
     JsonLogFormatter,
     RequestCorrelationMiddleware,
+    RequestIdSpanProcessor,
+    TrackingLogExporter,
+    bind_request_id,
     bounded_metric_attributes,
+    configure_psycopg_instrumentation,
     create_counter,
     create_histogram,
     current_request_id,
     current_trace_id,
+    exporter_health_observations,
+    exporter_health_snapshot,
     internal_trace_headers,
     span_link_for_traceparent,
     trace_context_for_parent,
+    validate_telemetry_configuration,
     worker_job_span,
 )
 
@@ -177,6 +184,230 @@ def test_metric_attributes_accept_alexa_change_report_job_kind() -> None:
     assert bounded_metric_attributes({"job_kind": "alexa_change_report"}) == {
         "job_kind": "alexa_change_report"
     }
+
+
+def test_production_telemetry_requires_otlp_destination() -> None:
+    with pytest.raises(ValueError, match="SURESIGHT_OTLP_ENDPOINT is required"):
+        validate_telemetry_configuration("production", None)
+
+    validate_telemetry_configuration("development", None)
+    validate_telemetry_configuration("production", "https://telemetry.example/v1")
+
+
+def test_otlp_log_handler_redacts_messages_and_structured_fields() -> None:
+    import logging
+
+    from suresight_core.telemetry import RedactingOTelLoggingHandler
+
+    class FakeLogger:
+        def emit(self, **record: Any) -> None:
+            captured_records.append(record)
+
+    captured_records: list[dict[str, Any]] = []
+
+    class FakeLoggerProvider:
+        def get_logger(self, _name: str) -> object:
+            return FakeLogger()
+
+    handler = RedactingOTelLoggingHandler(FakeLoggerProvider())  # type: ignore[arg-type]
+    source = logging.LogRecord(
+        "suresight.test",
+        logging.ERROR,
+        __file__,
+        1,
+        "Bearer %s",
+        ("very-secret-token",),
+        None,
+    )
+    source.phone_number = "+1 206 555 0144"
+    original_message = source.getMessage()
+    handler.emit(source)
+
+    assert source.getMessage() == original_message
+    assert captured_records[0]["body"] == "[REDACTED]"
+    assert captured_records[0]["attributes"]["phone_number"] == "[REDACTED]"
+
+
+def test_otlp_log_handler_does_not_reexport_exporter_failures() -> None:
+    import logging
+
+    from suresight_core.telemetry import RedactingOTelLoggingHandler
+
+    captured: list[dict[str, Any]] = []
+
+    class FakeLogger:
+        def emit(self, **record: Any) -> None:
+            captured.append(record)
+
+    class FakeLoggerProvider:
+        def get_logger(self, _name: str) -> FakeLogger:
+            return FakeLogger()
+
+    handler = RedactingOTelLoggingHandler(FakeLoggerProvider())  # type: ignore[arg-type]
+    record = logging.LogRecord(
+        "opentelemetry.exporter.otlp.proto.http.log_exporter",
+        logging.ERROR,
+        __file__,
+        1,
+        "export failed",
+        (),
+        None,
+    )
+    handler.emit(record)
+
+    assert captured == []
+
+
+def test_otlp_log_handler_adds_searchable_request_and_trace_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import logging
+    from types import SimpleNamespace
+
+    from suresight_core.telemetry import RedactingOTelLoggingHandler
+
+    captured: list[dict[str, Any]] = []
+
+    class FakeLogger:
+        def emit(self, **record: Any) -> None:
+            captured.append(record)
+
+    class FakeLoggerProvider:
+        def get_logger(self, _name: str) -> FakeLogger:
+            return FakeLogger()
+
+    span_context = SimpleNamespace(
+        is_valid=True,
+        trace_id=int("1" * 32, 16),
+        span_id=int("2" * 16, 16),
+    )
+    monkeypatch.setattr(
+        telemetry.trace,
+        "get_current_span",
+        lambda: SimpleNamespace(get_span_context=lambda: span_context),
+    )
+    handler = RedactingOTelLoggingHandler(FakeLoggerProvider())  # type: ignore[arg-type]
+    record = logging.LogRecord(
+        "suresight.api", logging.ERROR, __file__, 1, "request failed", (), None
+    )
+
+    with bind_request_id("01ARZ3NDEKTSV4RRFFQ69G5FAV"):
+        handler.emit(record)
+
+    assert captured[0]["attributes"] == {
+        "logger.name": "suresight.api",
+        "request_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "trace_id": "1" * 32,
+        "span_id": "2" * 16,
+    }
+
+
+def test_otlp_signal_endpoints_cover_logs_metrics_and_traces() -> None:
+    endpoint = "https://collector.example/otlp"
+
+    assert {
+        signal: telemetry._signal_endpoint(endpoint, signal)
+        for signal in ("logs", "metrics", "traces")
+    } == {
+        "logs": "https://collector.example/otlp/v1/logs",
+        "metrics": "https://collector.example/otlp/v1/metrics",
+        "traces": "https://collector.example/otlp/v1/traces",
+    }
+
+
+def test_exporter_health_metric_reflects_each_signal() -> None:
+    from opentelemetry.sdk.logs.export import LogRecordExporter, LogRecordExportResult
+
+    class FakeExporter(LogRecordExporter):
+        def export(self, batch: Any) -> LogRecordExportResult:
+            del batch
+            return LogRecordExportResult.SUCCESS
+
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            del timeout_millis
+            return True
+
+        def shutdown(self, timeout_millis: float = 30000, **kwargs: Any) -> None:
+            del timeout_millis, kwargs
+
+    TrackingLogExporter(FakeExporter(), "logs").export([])
+    observations = exporter_health_observations(telemetry.CallbackOptions())
+
+    assert {
+        item.attributes["signal"]: item.value
+        for item in observations
+        if item.attributes is not None
+    } == {
+        "logs": 1,
+        "metrics": 0,
+        "traces": 0,
+    }
+    assert exporter_health_snapshot()["logs"] == 1
+
+
+def test_exporter_wrapper_records_success_and_failure() -> None:
+    from opentelemetry.sdk.logs.export import LogRecordExporter, LogRecordExportResult
+
+    class FakeExporter(LogRecordExporter):
+        fail = False
+
+        def export(self, batch: Any) -> LogRecordExportResult:
+            del batch
+            if self.fail:
+                raise RuntimeError("collector unavailable")
+            return LogRecordExportResult.SUCCESS
+
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            del timeout_millis
+            return True
+
+        def shutdown(self, timeout_millis: float = 30000, **kwargs: Any) -> None:
+            del timeout_millis, kwargs
+
+    fake_exporter = FakeExporter()
+    exporter = TrackingLogExporter(fake_exporter, "logs")
+    exporter.export([])
+    assert exporter_health_snapshot()["logs"] == 1
+    fake_exporter.fail = True
+    with pytest.raises(RuntimeError, match="collector unavailable"):
+        exporter.export([])
+    assert exporter_health_snapshot()["logs"] == 0
+
+
+def test_psycopg_instrumentation_disables_parameter_capture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
+
+    calls: list[dict[str, Any]] = []
+
+    def instrument(self: Any, **kwargs: Any) -> None:
+        calls.append(kwargs)
+
+    monkeypatch.setattr(PsycopgInstrumentor, "instrument", instrument)
+    configure_psycopg_instrumentation(telemetry.trace.get_tracer_provider())  # type: ignore[arg-type]
+
+    assert calls[0]["capture_parameters"] is False
+    assert calls[0]["enable_commenter"] is False
+
+
+def test_request_id_is_attached_to_database_child_spans() -> None:
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(RequestIdSpanProcessor())
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    tracer = provider.get_tracer("test.database")
+    request_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+    with bind_request_id(request_id), tracer.start_as_current_span("db.query"):
+        pass
+
+    span = exporter.get_finished_spans()[0]
+    assert span.attributes["request_id"] == request_id
 
 
 def test_json_log_formatter_redacts_secrets_and_contact_fields() -> None:

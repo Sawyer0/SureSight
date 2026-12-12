@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import os
+from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from suresight_core.telemetry import validate_telemetry_configuration
 
 
 class InspectSettingsError(ValueError):
@@ -43,6 +46,9 @@ class Settings(BaseSettings):
     internal_token: SecretStr = Field()
     mcp_url: str = Field()
     session_signing_key: SecretStr = Field(validation_alias="SURESIGHT_MCP_SESSION_SIGNING_KEY")
+    app_env: Literal["local", "development", "test", "staging", "production"] = Field(
+        default="development", validation_alias="APP_ENV"
+    )
     token_issuer: str = "suresight-host"
     token_audience: str = "suresight-mcp"
     langsmith_tracing: bool = Field(
@@ -82,6 +88,12 @@ class Settings(BaseSettings):
         if len(value.get_secret_value().encode("utf-8")) < 32:
             raise ValueError("SURESIGHT_MCP_SESSION_SIGNING_KEY must contain 32 bytes")
         return value
+
+    @model_validator(mode="after")
+    def validate_telemetry(self) -> Settings:
+        """Require central telemetry in staging and production deployments."""
+        validate_telemetry_configuration(self.app_env, self.otlp_endpoint)
+        return self
 
     @classmethod
     def load(cls) -> Settings:

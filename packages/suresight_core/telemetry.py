@@ -11,14 +11,16 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from logging import LogRecord
 from time import perf_counter
-from typing import Any
+from typing import Any, cast
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from opentelemetry import context, metrics, propagate, trace
 from opentelemetry.context import Context
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.logs import SeverityNumber, set_logger_provider
 from opentelemetry.metrics import (
     CallbackOptions,
     Counter,
@@ -26,11 +28,13 @@ from opentelemetry.metrics import (
     ObservableGauge,
     Observation,
 )
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor, LogRecordExporter
 from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+from opentelemetry.sdk.metrics.export import MetricExporter, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import Link, Span, SpanContext, SpanKind, TraceFlags, TraceState
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -43,6 +47,8 @@ from suresight_core.redaction import redact_sensitive_data
 _REQUEST_ID: ContextVar[str | None] = ContextVar("suresight_request_id", default=None)
 _SDK_LOCK = threading.Lock()
 _sdk_endpoint: str | None = None
+_logger_provider: LoggerProvider | None = None
+_EXPORTER_STATE = {"logs": 0, "metrics": 0, "traces": 0}
 _STANDARD_LOG_RECORD_FIELDS = frozenset(logging.LogRecord("", 0, "", 0, "", (), None).__dict__)
 _METRIC_VALUE_ALLOWLIST: dict[str, frozenset[str]] = {
     "service_name": frozenset({"api", "mcp", "agent", "worker"}),
@@ -238,9 +244,9 @@ def configure_service_telemetry(
     endpoint: str | None,
     headers: str | None,
 ) -> None:
-    """Configure bounded OTLP exporters when enabled and add request correlation."""
-    _configure_log_output()
+    """Configure bounded OTLP exporters and add request correlation."""
     _configure_sdk(service_name, endpoint, headers)
+    _configure_log_output()
     meter = metrics.get_meter(f"suresight.{service_name}")
     app.add_middleware(
         RequestCorrelationMiddleware,
@@ -251,7 +257,7 @@ def configure_service_telemetry(
 
 
 def _configure_sdk(service_name: str, endpoint: str | None, headers: str | None) -> None:
-    global _sdk_endpoint
+    global _logger_provider, _sdk_endpoint
     if endpoint is None or not endpoint.strip():
         return
     if not endpoint.startswith(("http://", "https://")):
@@ -264,11 +270,13 @@ def _configure_sdk(service_name: str, endpoint: str | None, headers: str | None)
             return
         resource = Resource.create({"service.name": service_name})
         tracer_provider = TracerProvider(resource=resource)
+        tracer_provider.add_span_processor(RequestIdSpanProcessor())
         span_exporter = OTLPSpanExporter(
             endpoint=_signal_endpoint(endpoint, "traces"),
             headers=selected_headers,
             timeout=3,
         )
+        span_exporter = _TrackingSpanExporter(span_exporter, "traces")
         tracer_provider.add_span_processor(
             BatchSpanProcessor(
                 span_exporter,
@@ -283,13 +291,39 @@ def _configure_sdk(service_name: str, endpoint: str | None, headers: str | None)
             headers=selected_headers,
             timeout=3,
         )
+        metric_exporter = _TrackingMetricExporter(metric_exporter, "metrics")
         metric_reader = PeriodicExportingMetricReader(
             metric_exporter,
             export_interval_millis=10000,
             export_timeout_millis=3000,
         )
+        log_exporter = OTLPLogExporter(
+            endpoint=_signal_endpoint(endpoint, "logs"),
+            headers=selected_headers,
+            timeout=3,
+        )
+        log_exporter = TrackingLogExporter(log_exporter, "logs")
+        logger_provider = LoggerProvider(resource=resource)
+        logger_provider.add_log_record_processor(
+            BatchLogRecordProcessor(
+                log_exporter,
+                max_queue_size=512,
+                max_export_batch_size=128,
+                schedule_delay_millis=5000,
+                export_timeout_millis=3000,
+            )
+        )
         trace.set_tracer_provider(tracer_provider)
         metrics.set_meter_provider(MeterProvider(resource=resource, metric_readers=[metric_reader]))
+        set_logger_provider(logger_provider)
+        meter = metrics.get_meter(f"suresight.{service_name}")
+        meter.create_observable_gauge(
+            "suresight_telemetry_exporter_healthy",
+            callbacks=[exporter_health_observations],
+            description="Whether the most recent export succeeded for each OTLP signal.",
+        )
+        configure_psycopg_instrumentation(tracer_provider)
+        _logger_provider = logger_provider
         _sdk_endpoint = endpoint
 
 
@@ -300,6 +334,173 @@ def _configure_log_output() -> None:
     for selected in root.handlers:
         if isinstance(selected, logging.StreamHandler):
             selected.setFormatter(JsonLogFormatter())
+    if _logger_provider is not None and not any(
+        isinstance(selected, RedactingOTelLoggingHandler) for selected in root.handlers
+    ):
+        root.addHandler(RedactingOTelLoggingHandler(_logger_provider))
+
+
+class RedactingOTelLoggingHandler(logging.Handler):
+    """Export a sanitized copy of each structured log record through OTLP."""
+
+    def __init__(self, logger_provider: LoggerProvider) -> None:
+        super().__init__(level=logging.NOTSET)
+        self._logger = logger_provider.get_logger("suresight")
+
+    def emit(self, record: LogRecord) -> None:
+        if record.name.startswith(("opentelemetry.exporter.otlp", "opentelemetry.sdk.logs")):
+            return
+        safe_record = logging.makeLogRecord(record.__dict__.copy())
+        safe_record.msg = redact_sensitive_data(record.getMessage())
+        safe_record.args = ()
+        safe_record.exc_info = None
+        safe_record.exc_text = None
+        safe_record.stack_info = None
+        attributes: dict[str, Any] = {"logger.name": record.name}
+        for field_name, value in tuple(safe_record.__dict__.items()):
+            if field_name not in _STANDARD_LOG_RECORD_FIELDS and not field_name.startswith("_"):
+                attributes[field_name] = redact_sensitive_data(value)
+        request_id = attributes.get("request_id") or _REQUEST_ID.get()
+        if request_id is not None:
+            attributes["request_id"] = request_id
+        span_context = trace.get_current_span().get_span_context()
+        if span_context.is_valid:
+            attributes["trace_id"] = f"{span_context.trace_id:032x}"
+            attributes["span_id"] = f"{span_context.span_id:016x}"
+        severity_name = {logging.WARNING: "WARN", logging.CRITICAL: "FATAL"}.get(
+            record.levelno, record.levelname
+        )
+        severity = getattr(SeverityNumber, severity_name, SeverityNumber.UNSPECIFIED)
+        self._logger.emit(
+            body=safe_record.getMessage(),
+            severity_number=severity,
+            severity_text=record.levelname,
+            attributes=attributes,
+        )
+
+
+def validate_telemetry_configuration(app_env: str, endpoint: str | None) -> None:
+    """Require a central OTLP destination for staging and production services."""
+    if app_env in {"staging", "production"} and (endpoint is None or not endpoint.strip()):
+        raise ValueError(
+            "SURESIGHT_OTLP_ENDPOINT is required when APP_ENV is staging or production"
+        )
+
+
+def configure_psycopg_instrumentation(tracer_provider: TracerProvider) -> None:
+    """Trace psycopg operations without SQL parameters or injected SQL comments."""
+    from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
+
+    PsycopgInstrumentor().instrument(
+        tracer_provider=tracer_provider,
+        capture_parameters=False,
+        enable_commenter=False,
+    )
+
+
+def exporter_health_observations(options: CallbackOptions) -> Sequence[Observation]:
+    del options
+    return [
+        Observation(value, {"signal": signal})
+        for signal, value in _EXPORTER_STATE.items()
+    ]
+
+
+def exporter_health_snapshot() -> dict[str, int]:
+    """Return fixed-signal success state for health routes and contract tests."""
+    return _EXPORTER_STATE.copy()
+
+
+class RequestIdSpanProcessor(SpanProcessor):
+    """Attach the bounded, validated request ID to every child span in context."""
+
+    def on_start(self, span: Span, parent_context: Context | None = None) -> None:
+        del parent_context
+        request_id = _REQUEST_ID.get()
+        if request_id is not None:
+            span.set_attribute("request_id", request_id)
+
+
+class _TrackingSpanExporter(SpanExporter):
+    def __init__(self, exporter: SpanExporter, signal: str) -> None:
+        super().__init__()
+        self._exporter = exporter
+        self._signal = signal
+
+    def export(self, spans: Sequence[Any]) -> Any:
+        try:
+            result = self._exporter.export(spans)
+        except Exception:
+            _EXPORTER_STATE[self._signal] = 0
+            raise
+        _EXPORTER_STATE[self._signal] = int(result.name == "SUCCESS")
+        return result
+
+    def shutdown(self) -> None:
+        self._exporter.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return self._exporter.force_flush(timeout_millis)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._exporter, name)
+
+
+class _TrackingMetricExporter(MetricExporter):
+    def __init__(self, exporter: MetricExporter, signal: str) -> None:
+        super().__init__(
+            preferred_temporality=cast(Any, exporter)._preferred_temporality,
+            preferred_aggregation=cast(Any, exporter)._preferred_aggregation,
+        )
+        self._exporter = exporter
+        self._signal = signal
+
+    def export(self, metrics_data: Any, timeout_millis: float = 10000, **kwargs: Any) -> Any:
+        try:
+            result = cast(Any, self._exporter).export(metrics_data, timeout_millis, **kwargs)
+        except Exception:
+            _EXPORTER_STATE[self._signal] = 0
+            raise
+        _EXPORTER_STATE[self._signal] = int(result.name == "SUCCESS")
+        return result
+
+    def shutdown(self, timeout_millis: float = 30000, **kwargs: Any) -> None:
+        cast(Any, self._exporter).shutdown(timeout_millis, **kwargs)
+
+    def force_flush(self, timeout_millis: float = 30000) -> bool:
+        return self._exporter.force_flush(timeout_millis)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._exporter, name)
+
+
+class TrackingLogExporter(LogRecordExporter):
+    def __init__(self, exporter: LogRecordExporter, signal: str) -> None:
+        super().__init__()
+        self._exporter = exporter
+        self._signal = signal
+
+    def export(self, batch: Sequence[Any]) -> Any:
+        try:
+            result = self._exporter.export(batch)
+        except Exception:
+            _EXPORTER_STATE[self._signal] = 0
+            raise
+        _EXPORTER_STATE[self._signal] = int(result.name == "SUCCESS")
+        return result
+
+    def shutdown(self, timeout_millis: float = 30000, **kwargs: Any) -> None:
+        self._exporter.shutdown(timeout_millis=timeout_millis, **kwargs)
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return self._exporter.force_flush(timeout_millis)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._exporter, name)
+
+    @property
+    def wrapped_exporter(self) -> LogRecordExporter:
+        return self._exporter
 
 
 def _parse_headers(value: str | None) -> dict[str, str]:
