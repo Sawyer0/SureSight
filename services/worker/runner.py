@@ -53,6 +53,7 @@ _JOB_KINDS = (
     "alexa_change_report",
     "battery_solar_sample",
     "package_watch",
+    "camera_event_check",
 )
 _SCHEDULED_JOB_KINDS = frozenset(
     {

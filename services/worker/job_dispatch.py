@@ -14,9 +14,12 @@ from services.worker.camera_sweep_aggregate import dispatch_sweep_aggregate
 from services.worker.camera_sweep_jobs import dispatch_nightly_sweep
 from services.worker.checkin_jobs import dispatch_check_in_due, dispatch_missed_check_in
 from services.worker.emergency_jobs import dispatch_emergency_wave
+from services.worker.event_visual_checks import dispatch_camera_event_check
 from services.worker.package_watch_jobs import (
     PackageSnapshotExecutor,
+    dispatch_package_delivery,
     dispatch_package_watch,
+    is_package_delivery_event,
 )
 from services.worker.ring_link_jobs import dispatch_ring_link_lapsed
 from services.worker.settings import Settings
@@ -56,9 +59,16 @@ def process_job(
         connection, job.home_id, settings
     ):
         return {"status": "skipped_subscription_inactive"}
-    if job.kind == "package_watch":
-        return _process_package_watch_job(
-            connection, job, now, settings, camera_executor, package_detector
+    if job.kind in {"package_watch", "camera_event_check"}:
+        return _process_camera_feature_job(
+            connection,
+            job,
+            now,
+            settings,
+            providers,
+            metrics,
+            camera_executor,
+            package_detector,
         )
     if job.kind in {"watch", "camera_look"}:
         return _process_camera_job(
@@ -83,6 +93,7 @@ _PAID_WORKER_JOB_KINDS = frozenset(
         "watch",
         "camera_look",
         "package_watch",
+        "camera_event_check",
     }
 )
 
@@ -96,6 +107,8 @@ def _process_package_watch_job(
     detector: PackageDetector | None,
 ) -> dict[str, object]:
     """Run package analysis only with the configured in-memory camera and model clients."""
+    if is_package_delivery_event(job):
+        return dispatch_package_delivery(connection, job, now)
     if camera_executor is None or not callable(
         getattr(camera_executor, "capture_package_crop", None)
     ):
@@ -110,6 +123,30 @@ def _process_package_watch_job(
         cast(PackageSnapshotExecutor, camera_executor),
         detector,
     )
+
+
+def _process_camera_feature_job(
+    connection: Connection[tuple[object, ...]],
+    job: WorkerJob,
+    now: datetime,
+    settings: Settings,
+    providers: Mapping[Channel, NotificationProvider],
+    metrics: WorkerMetrics,
+    camera_executor: CameraLookExecutor | None,
+    package_detector: PackageDetector | None,
+) -> dict[str, object]:
+    """Route one feature-gated package or Ring event camera job."""
+    if job.kind == "package_watch":
+        return _process_package_watch_job(
+            connection, job, now, settings, camera_executor, package_detector
+        )
+    if job.kind == "camera_event_check":
+        if camera_executor is None:
+            raise RuntimeError("CameraLookExecutor is required for event camera checks")
+        return dispatch_camera_event_check(
+            connection, job, now, camera_executor, providers, settings, metrics
+        )
+    raise ValueError(f"Unsupported camera feature job: {job.kind}")
 
 
 def _home_allows_paid_features(

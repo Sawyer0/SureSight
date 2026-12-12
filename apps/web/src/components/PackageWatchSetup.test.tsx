@@ -27,7 +27,7 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
 
   const holderIdentity = {
     user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "holder@example.test",
-    memberships: [{ home_id: "8c125c02-c78b-4531-b379-f799cafe2d05", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder" }],
+    memberships: [{ home_id: "8c125c02-c78b-4531-b379-f799cafe2d05", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder", is_person_at_home: false }],
     phone_e164: null, phone_verified_at: null,
   };
 
@@ -111,7 +111,7 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
   it("does not load camera settings for a resident", async () => {
     apiMocks.me.mockResolvedValue({
       ...holderIdentity,
-      memberships: [{ ...holderIdentity.memberships[0], role: "person_at_home" }],
+      memberships: [{ ...holderIdentity.memberships[0], role: "circle_member", is_person_at_home: true }],
     });
     render(<PackageWatchSetup homeId="8c125c02-c78b-4531-b379-f799cafe2d05" />);
     await waitFor(() => expect(apiMocks.me).toHaveBeenCalledOnce());

@@ -37,7 +37,13 @@ RESTORABLE_FIELDS: dict[str, set[str]] = {
         "channels",
         "quiet_hours",
     },
-    "devices": {"checks_enabled"},
+    "devices": {
+        "checks_enabled",
+        "human_event_check_enabled",
+        "human_event_check_notify_member_ids",
+        "vehicle_event_check_enabled",
+        "vehicle_event_check_notify_member_ids",
+    },
     "watches": {
         "device_id",
         "created_by_member_id",

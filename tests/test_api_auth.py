@@ -81,8 +81,40 @@ def auth_client(
         conn.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
 
 
+@pytest.fixture
+def resident_membership(
+    auth_client: tuple[TestClient, CaptureEmailCode, CaptureSmsCode, UUID, str],
+) -> Iterator[tuple[UUID, UUID]]:
+    """Create a circle-member membership carrying the independent resident flag."""
+    _, _, _, user_id, _ = auth_client
+    holder_user_id, home_id, holder_member_id, member_id = (uuid4() for _ in range(4))
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute("INSERT INTO app.users (id) VALUES (%s)", (holder_user_id,))
+        connection.execute(
+            """INSERT INTO app.homes (id, holder_user_id, name, timezone, checkin_days,
+                       checkin_time_local)
+               VALUES (%s, %s, 'Resident identity test', 'UTC',
+                       ARRAY[1,2,3,4,5,6,7], TIME '09:00')""",
+            (home_id, holder_user_id),
+        )
+        connection.execute(
+            """INSERT INTO app.members (
+                   id, home_id, user_id, short_ref, display_name, role,
+                   is_person_at_home, invite_status
+               ) VALUES
+                   (%s, %s, %s, 'holder', 'Holder', 'holder', FALSE, 'accepted'),
+                   (%s, %s, %s, 'resident', 'Resident', 'circle_member', TRUE, 'accepted')""",
+            (holder_member_id, home_id, holder_user_id, member_id, home_id, user_id),
+        )
+    yield home_id, member_id
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
+        connection.execute("DELETE FROM app.users WHERE id = %s", (holder_user_id,))
+
+
 def test_email_code_is_hashed_limited_and_session_is_revocable(
     auth_client: tuple[TestClient, CaptureEmailCode, CaptureSmsCode, UUID, str],
+    resident_membership: tuple[UUID, UUID],
 ) -> None:
     client, email_sender, _, user_id, email = auth_client
     assert email_sender.code is not None
@@ -117,6 +149,15 @@ def test_email_code_is_hashed_limited_and_session_is_revocable(
     assert session.status_code == 200
     assert session.json()["user_id"] == str(user_id)
     assert session.json()["phone_verified_at"] is None
+    resident_home_id, resident_member_id = resident_membership
+    assert session.json()["memberships"] == [
+        {
+            "home_id": str(resident_home_id),
+            "member_id": str(resident_member_id),
+            "role": "circle_member",
+            "is_person_at_home": True,
+        }
+    ]
     assert client.post("/auth/logout").status_code == 204
     assert client.get("/auth/me").status_code == 401
     with connect(DatabaseSettings.load().database_url) as conn:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -20,6 +21,7 @@ class CameraLookRequest:
     baseline_signature: bytes | None
     previous_crop_digest: str | None
     request_id: str
+    event_timestamp: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

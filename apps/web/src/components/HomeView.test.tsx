@@ -15,7 +15,7 @@ describe("HomeView", () => {
       packageWaiting: { enabled: false, status: "disabled" },
     });
     apiMocks.me.mockResolvedValue({
-      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder" }],
+      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder", is_person_at_home: false }],
     });
     apiMocks.packageCameras.mockResolvedValue({ cameras: [] });
     render(<HomeView />);

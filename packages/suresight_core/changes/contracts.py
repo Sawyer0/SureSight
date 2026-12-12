@@ -30,6 +30,7 @@ _ALL_CHANGE_TYPES: tuple[str, ...] = (
     "set_away",
     "set_camera_checks",
     "set_camera_virtual_sensors",
+    "set_camera_event_checks",
     "set_alert_preferences",
     "undo",
     "export_data",
@@ -122,6 +123,8 @@ def validate_change_batch(
         raise ChangeValidationError("delete_all_data must be the only change in its batch")
     if "set_camera_virtual_sensors" in seen and len(seen) != 1:
         raise ChangeValidationError("Camera virtual-sensor settings must be approved separately")
+    if "set_camera_event_checks" in seen and len(seen) != 1:
+        raise ChangeValidationError("Camera event checks must be approved separately")
     return tuple(normalized)
 
 

@@ -78,6 +78,10 @@ def update_target_row(
             "package_last_crop_digest",
             "package_consecutive_clear",
             "is_solar",
+            "human_event_check_enabled",
+            "human_event_check_notify_member_ids",
+            "vehicle_event_check_enabled",
+            "vehicle_event_check_notify_member_ids",
         },
     }[table]
     if not set(updates) <= allowed:

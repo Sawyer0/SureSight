@@ -1,4 +1,4 @@
-"""OpenSpec: camera-state-routine-triggers package-watch persistence schema."""
+"""OpenSpec: package-waiting / Apply package-look resource and quality gates."""
 
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ def test_package_watch_schema_has_a_validated_24_hour_enablement_anchor() -> Non
         encoding="utf-8"
     )
     worker = (Path(__file__).parents[1] / "services/worker/package_watch_jobs.py").read_text(
+        encoding="utf-8"
+    )
+    package_refs = (migration_dir / "033_package_crop_references.sql").read_text(
         encoding="utf-8"
     )
 
@@ -29,3 +32,8 @@ def test_package_watch_schema_has_a_validated_24_hour_enablement_anchor() -> Non
     assert '_optional_datetime(row[15], "package_watch_enabled_at")' in worker
     assert "last_confirmed_at or camera.watch_enabled_at" in worker
     assert "_UNCONFIRMED_LIMIT = timedelta(hours=24)" in worker
+    assert "package_baseline_signature BYTEA" in package_refs
+    assert "package_present_signature BYTEA" in package_refs
+    assert "octet_length(package_present_signature) = 4096" in package_refs
+    assert "package_delivery" in worker
+    assert "reconcile_package_watch_jobs" not in worker

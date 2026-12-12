@@ -10,7 +10,7 @@ from uuid import UUID
 
 from psycopg import Connection
 from services.worker.camera_contracts import CameraLookExecutor, CameraLookRequest
-from services.worker.camera_dark import apply_camera_light_result
+from services.worker.camera_dark import apply_camera_light_result, apply_quality_observation
 from services.worker.settings import Settings
 from services.worker.storm_notifications import notify_members
 from services.worker.watch_state import (
@@ -113,6 +113,15 @@ def dispatch_watch(
         )
     )
     save_watch_result(connection, watch_id, watch.device_id, result, now)
+    apply_quality_observation(
+        connection,
+        job.home_id,
+        watch.device_id,
+        f"watch:{job.id}",
+        result.outcome,
+        now,
+        job.request_id,
+    )
     apply_camera_light_result(
         connection,
         job.home_id,

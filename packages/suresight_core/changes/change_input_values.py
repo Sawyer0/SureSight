@@ -188,6 +188,17 @@ def validate_member_ids(field_name: str, value: object) -> list[str]:
     return members
 
 
+def validate_optional_member_refs(field_name: str, value: object) -> list[str]:
+    """Validate zero or more home-visible member short references."""
+    if not isinstance(value, list):
+        raise ChangeValidationError(f"{field_name} must be a member-reference array")
+    raw_references = cast(list[object], value)
+    references = [validate_reference(f"{field_name}.member_id", item) for item in raw_references]
+    if len(set(references)) != len(references):
+        raise ChangeValidationError(f"{field_name} cannot contain duplicates")
+    return references
+
+
 def validate_times(field_name: str, value: object) -> list[str]:
     if not isinstance(value, list) or not value:
         raise ChangeValidationError(f"{field_name} must contain at least one local time")

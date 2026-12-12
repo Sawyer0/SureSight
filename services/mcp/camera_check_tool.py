@@ -8,6 +8,8 @@ from datetime import UTC, datetime, timedelta
 
 from fastmcp import Context
 from fastmcp.tools.base import ToolResult
+from psycopg import Connection
+from psycopg_pool import ConnectionPool
 from services.mcp.camera_tool_access import (
     CameraToolState,
     camera_access_error,
@@ -21,6 +23,7 @@ from services.mcp.camera_tool_queries import CameraRecord, select_cameras
 from services.mcp.camera_tool_runtime import CameraToolRuntime
 from services.mcp.camera_tool_sources import create_frame_source
 
+from suresight_core.alexa.camera_health import record_camera_quality_observation
 from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.domain.errors import SureSightError
 from suresight_core.vision.bedrock_vision import BedrockVision
@@ -35,7 +38,9 @@ from suresight_core.vision.lens_check import LensOutcome, check_frame
 
 _UNSAFE_QUESTION = re.compile(
     r"\b(who\s+is|who's|identify|recognize|name\s+the\s+person|intruder|"
-    r"trespasser|security\s+threat|emergency|call\s+911)\b",
+    r"trespasser|security\s+threat|emergency|call\s+911|routine|usually|regularly|"
+    r"occupancy|occupied|unoccupied|same\s+(person|vehicle)|is\s+(someone|anyone)\s+"
+    r"(home|inside)|nobody\s+is\s+home)\b",
     re.IGNORECASE,
 )
 
@@ -131,7 +136,9 @@ async def _run_camera_check(
             ),
             is_error=True,
         )
-    results = await _check_cameras(runtime, cameras, source, question, now)
+    results = await _check_cameras(
+        runtime, cameras, source, question, now, request_id, state.pools.readwrite
+    )
     if question is None:
         results = _attach_camera_live_view_links(
             runtime,
@@ -154,12 +161,18 @@ async def _check_cameras(
     source: FrameSource,
     question: str | None,
     now: datetime,
+    request_id: str,
+    write_pool: ConnectionPool[Connection[tuple[object, ...]]],
 ) -> list[dict[str, object]]:
     """Evaluate the selected cameras against the same frame and vision settings."""
     vision = BedrockVision(runtime.vision_settings)
     results: list[dict[str, object]] = []
     for camera in cameras:
-        results.append(await _check_camera(runtime, camera, source, vision, question, now))
+        results.append(
+            await _check_camera(
+                runtime, camera, source, vision, question, now, request_id, write_pool
+            )
+        )
     return results
 
 
@@ -206,6 +219,8 @@ async def _check_camera(
     vision: BedrockVision,
     question: str | None,
     now: datetime,
+    request_id: str,
+    write_pool: ConnectionPool[Connection[tuple[object, ...]]],
 ) -> dict[str, object]:
     metadata_status = metadata_only_media_status(camera.encryption_mode)
     if metadata_status is not None:
@@ -218,6 +233,7 @@ async def _check_camera(
     except SureSightError as error:
         return camera_metadata_result(camera, error.code, str(error))
     selected: bytes | None = None
+    selected_digest: str | None = None
     for frame in captured.frames:
         try:
             quality = check_frame(frame, baseline_signature=camera.baseline_signature)
@@ -226,15 +242,26 @@ async def _check_camera(
                 camera, "UNCLEAR", "The camera frame could not be decoded."
             )
         if quality.outcome is not LensOutcome.CLEAR:
+            _record_health(
+                write_pool,
+                camera,
+                request_id,
+                quality.outcome.value,
+                quality.crop_digest,
+                now,
+            )
             return await deliver_camera_frame(
                 runtime, camera, quality.outcome.value, quality.outcome.value, frame
             )
         selected = frame
+        selected_digest = quality.crop_digest
         break
     if selected is None:
+        _record_health(write_pool, camera, request_id, "CAMERA_CANT_SEE", None, now)
         return camera_metadata_result(
             camera, "CAMERA_CANT_SEE", "The camera returned no usable frame."
         )
+    _record_health(write_pool, camera, request_id, "clear", selected_digest, now)
     if question is None:
         return await deliver_camera_frame(
             runtime,
@@ -244,6 +271,27 @@ async def _check_camera(
             selected,
         )
     return await _answer_question(runtime, camera, vision, question, selected)
+
+
+def _record_health(
+    write_pool: ConnectionPool[Connection[tuple[object, ...]]],
+    camera: CameraRecord,
+    request_id: str,
+    outcome: str,
+    frame_digest: str | None,
+    now: datetime,
+) -> None:
+    """Feed on-demand deterministic frame quality into shared camera health."""
+    with write_pool.connection() as connection:
+        record_camera_quality_observation(
+            connection,
+            camera.home_id,
+            camera.id,
+            f"frame:{frame_digest}" if frame_digest is not None else f"camera_check:{request_id}",
+            outcome,
+            now,
+            request_id,
+        )
 
 
 async def _capture_latest(

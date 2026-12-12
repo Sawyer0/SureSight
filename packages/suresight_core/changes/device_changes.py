@@ -11,8 +11,12 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from suresight_core.changes.application_errors import ChangeApplicationError
-from suresight_core.changes.target_rows import select_target_row, update_target_row
-from suresight_core.checkins.consent import virtual_sensor_consent_active
+from suresight_core.changes.change_values import uuid_from_text
+from suresight_core.changes.target_rows import resolve_member, select_target_row, update_target_row
+from suresight_core.checkins.consent import (
+    look_in_consent_active,
+    virtual_sensor_consent_active,
+)
 
 
 def update_device(
@@ -49,6 +53,132 @@ def update_camera_virtual_sensors(
         now=now,
         before=before,
     )
+
+
+def update_camera_event_checks(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    device_id: UUID,
+    params: Mapping[str, object],
+    now: datetime,
+) -> list[dict[str, object]]:
+    """Apply independently approved, consent-gated event visual-check rules."""
+    before = select_target_row(connection, "devices", home_id, device_id)
+    if before is None:
+        raise ChangeApplicationError("NOT_FOUND", "The camera is not in this home")
+    updates: dict[str, object] = {}
+    feature_settings = (
+        (
+            "human_event_check",
+            "human_event_check_enabled",
+            "human_event_check_notify",
+            "human_event_check_notify_member_ids",
+        ),
+        (
+            "vehicle_event_check",
+            "vehicle_event_check_enabled",
+            "vehicle_event_check_notify",
+            "vehicle_event_check_notify_member_ids",
+        ),
+    )
+    for setting_name, enabled_field, input_recipient_field, recipient_field in feature_settings:
+        enabled = _event_check_boolean(params, before, enabled_field)
+        recipients = _event_check_recipients(
+            connection,
+            home_id,
+            params,
+            before,
+            input_recipient_field,
+            recipient_field,
+        )
+        if enabled:
+            if not look_in_consent_active(connection, home_id):
+                raise ChangeApplicationError(
+                    "CONSENT_REQUIRED", "An active, unpaused look-in consent is required"
+                )
+            if not recipients:
+                raise ChangeApplicationError(
+                    "VALIDATION", f"{setting_name} requires at least one notification recipient"
+                )
+            _validate_event_check_recipients(connection, home_id, recipients)
+        if enabled_field in params:
+            updates[enabled_field] = enabled
+        if input_recipient_field in params:
+            updates[recipient_field] = recipients
+    return update_target_row(
+        connection,
+        "devices",
+        home_id,
+        device_id,
+        updates,
+        now=now,
+        before=before,
+    )
+
+
+def _event_check_boolean(
+    params: Mapping[str, object], before: Mapping[str, object], field: str
+) -> bool:
+    value = params.get(field, before.get(field))
+    if type(value) is not bool:
+        raise ChangeApplicationError("CONFLICT", f"The stored {field} setting is invalid")
+    return value
+
+
+def _event_check_recipients(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    params: Mapping[str, object],
+    before: Mapping[str, object],
+    input_field: str,
+    stored_field: str,
+) -> list[UUID]:
+    if input_field in params:
+        value = params[input_field]
+        if not isinstance(value, list):
+            raise ChangeApplicationError("VALIDATION", f"{input_field} is invalid")
+        references = cast(list[object], value)
+        return [
+            resolve_member(connection, home_id, item)
+            if isinstance(item, str)
+            else _invalid_event_recipient(input_field)
+            for item in references
+        ]
+    value = before.get(stored_field)
+    if not isinstance(value, list):
+        raise ChangeApplicationError("CONFLICT", f"The stored {stored_field} setting is invalid")
+    recipients: list[UUID] = []
+    for item in cast(list[object], value):
+        if isinstance(item, UUID):
+            recipients.append(item)
+        elif isinstance(item, str):
+            recipients.append(uuid_from_text(item))
+        else:
+            raise ChangeApplicationError(
+                "CONFLICT", f"The stored {stored_field} setting is invalid"
+            )
+    return recipients
+
+
+def _invalid_event_recipient(field: str) -> UUID:
+    raise ChangeApplicationError("VALIDATION", f"{field} contains an invalid member reference")
+
+
+def _validate_event_check_recipients(
+    connection: Connection[tuple[object, ...]], home_id: UUID, recipients: list[UUID]
+) -> None:
+    rows = connection.execute(
+        """SELECT id, role, can_look_in FROM app.members
+           WHERE home_id = %s AND id = ANY(%s) AND invite_status = 'accepted'
+           FOR SHARE""",
+        (home_id, recipients),
+    ).fetchall()
+    if {row[0] for row in rows} != set(recipients) or any(
+        row[1] != "holder" and row[2] is not True for row in rows
+    ):
+        raise ChangeApplicationError(
+            "FORBIDDEN_ROLE", "Event-check recipients require an accepted look-in grant"
+        )
 
 
 def apply_resident_camera_preferences(

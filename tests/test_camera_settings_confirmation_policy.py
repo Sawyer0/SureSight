@@ -84,6 +84,33 @@ def test_camera_settings_require_a_distinct_multi_party_approver() -> None:
         validate_creation_request(actor, changes, "caller_only", "app", (actor_id,), None, now)
 
 
+def test_event_visual_settings_require_an_independent_approver() -> None:
+    """OpenSpec task 3.1 requires another holder or manager to approve event checks."""
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    home_id = uuid4()
+    actor_id = uuid4()
+    actor = _claims(actor_id, uuid4(), home_id)
+    changes = validate_change_batch(
+        "holder",
+        [
+            {
+                "type": "set_camera_event_checks",
+                "params": {
+                    "device_id": "cam-1",
+                    "human_event_check_enabled": True,
+                    "human_event_check_notify": ["m-2"],
+                },
+            }
+        ],
+    )
+    approver_id = uuid4()
+    assert validate_creation_request(
+        actor, changes, "multi_party", "app", (approver_id,), None, now
+    )[-1] == (approver_id,)
+    with pytest.raises(ValueError, match="different accepted member"):
+        validate_creation_request(actor, changes, "multi_party", "app", (actor_id,), None, now)
+
+
 def test_resident_can_create_personal_camera_preferences() -> None:
     """OpenSpec task 6.1 lets a flagged resident directly set personal camera preferences."""
     changes = validate_change_batch(

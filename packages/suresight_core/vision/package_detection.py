@@ -8,6 +8,8 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Literal, Protocol, cast
 
+import cv2
+import numpy as np
 from langchain_aws import ChatBedrockConverse
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict
@@ -15,7 +17,6 @@ from pydantic import BaseModel, ConfigDict
 from suresight_core.domain.errors import SureSightError
 from suresight_core.vision.settings import VisionSettings
 
-_BOX_LIKE_LABELS = frozenset({"box", "cardboard box", "carton", "package", "parcel"})
 _PACKAGE_SYSTEM_PROMPT = (
     "Classify only whether a package is visibly waiting inside the supplied doorstep crop. "
     "Do not identify, describe, or analyze people. Do not make security, intruder, or "
@@ -23,6 +24,67 @@ _PACKAGE_SYSTEM_PROMPT = (
     "value is PACKAGE_PRESENT, NO_PACKAGE, or UNCLEAR. Use UNCLEAR when the crop does "
     "not provide clear evidence."
 )
+_PACKAGE_SIGNATURE_EDGE = 64
+_MIN_PACKAGE_CHANGE_RATIO = 0.005
+_MAX_PACKAGE_CHANGE_RATIO = 0.35
+
+
+def package_crop_signature(frame: bytes) -> bytes:
+    """Return a compact grayscale reference for a package-area crop."""
+    image = cv2.imdecode(np.frombuffer(frame, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None or image.size == 0:
+        raise ValueError("Package crop must contain a decodable image")
+    grayscale = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    normalized = cv2.resize(
+        grayscale,
+        (_PACKAGE_SIGNATURE_EDGE, _PACKAGE_SIGNATURE_EDGE),
+        interpolation=cv2.INTER_AREA,
+    )
+    return normalized.tobytes()
+
+
+def package_change_qualifies(current_signature: bytes, reference_signature: bytes | None) -> bool:
+    """Require a clear, localized object-sized change after global light compensation."""
+    expected = _PACKAGE_SIGNATURE_EDGE * _PACKAGE_SIGNATURE_EDGE
+    if len(current_signature) != expected:
+        raise ValueError("Current package signature has an invalid size")
+    if reference_signature is None:
+        return False
+    if len(reference_signature) != expected:
+        raise ValueError("Reference package signature has an invalid size")
+    current = np.frombuffer(current_signature, dtype=np.uint8).reshape(
+        (_PACKAGE_SIGNATURE_EDGE, _PACKAGE_SIGNATURE_EDGE)
+    )
+    reference = np.frombuffer(reference_signature, dtype=np.uint8).reshape(
+        (_PACKAGE_SIGNATURE_EDGE, _PACKAGE_SIGNATURE_EDGE)
+    )
+    difference = current.astype(np.int16) - reference.astype(np.int16)
+    light_shift = int(np.median(difference))
+    residual = np.abs(difference - light_shift).astype(np.uint8)
+    _, changed = cv2.threshold(residual, 24, 255, cv2.THRESH_BINARY)
+    changed = cv2.morphologyEx(
+        changed,
+        cv2.MORPH_OPEN,
+        np.ones((3, 3), dtype=np.uint8),
+    )
+    changed = cv2.morphologyEx(
+        changed,
+        cv2.MORPH_CLOSE,
+        np.ones((5, 5), dtype=np.uint8),
+    )
+    count, _, stats, _ = cv2.connectedComponentsWithStats(changed, connectivity=8)
+    total_pixels = _PACKAGE_SIGNATURE_EDGE * _PACKAGE_SIGNATURE_EDGE
+    for component_index in range(1, count):
+        x, y, width, height, area = (int(value) for value in stats[component_index])
+        ratio = area / total_pixels
+        if not _MIN_PACKAGE_CHANGE_RATIO <= ratio <= _MAX_PACKAGE_CHANGE_RATIO:
+            continue
+        if width == 0 or height == 0:
+            continue
+        aspect_ratio = width / height
+        if 0.15 <= aspect_ratio <= 6.0 and x >= 0 and y >= 0:
+            return True
+    return False
 
 
 class PackageClassification(StrEnum):
@@ -39,14 +101,6 @@ class PackageClassificationResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     classification: PackageClassification
-
-
-class RekognitionLabelsClient(Protocol):
-    """Typed subset of the boto3 Rekognition client used as a cheap prefilter."""
-
-    def detect_labels(self, **kwargs: object) -> Mapping[str, object]:
-        """Return labels and instance boxes for the supplied in-memory image bytes."""
-        ...
 
 
 class PackageModel(Protocol):
@@ -71,24 +125,17 @@ class StructuredPackageModelFactory(Protocol):
 
 
 class PackageDetector:
-    """Gate Nova Lite with a box-like Rekognition label unless a delivery event arrives."""
+    """Classify a qualifying changed package crop with Nova Lite."""
 
     def __init__(
         self,
         settings: VisionSettings,
-        rekognition: RekognitionLabelsClient,
         model: PackageModel | None = None,
     ) -> None:
         self._settings = settings
-        self._rekognition = rekognition
         self._model = model if model is not None else _create_model(settings)
 
-    def classify(
-        self,
-        frame: bytes,
-        *,
-        package_delivery: bool = False,
-    ) -> PackageClassification:
+    def classify(self, frame: bytes) -> PackageClassification:
         """Classify package presence without persisting or describing crop contents."""
         if not self._settings.bedrock_enabled:
             raise SureSightError("NOT_ALLOWED", "Package vision analysis is disabled")
@@ -97,10 +144,6 @@ class PackageDetector:
         model = self._model
         if model is None:
             raise RuntimeError("Enabled package analysis has no ChatBedrockConverse model")
-        if not package_delivery:
-            labels = self._rekognition.detect_labels(Image={"Bytes": frame})
-            if not _has_box_like_instance(labels):
-                return PackageClassification.NO_PACKAGE
         response = model.invoke(
             [
                 SystemMessage(content=_PACKAGE_SYSTEM_PROMPT),
@@ -147,53 +190,6 @@ def _create_model(settings: VisionSettings) -> PackageModel | None:
     return model.with_structured_output(
         PackageClassificationResponse,
         method="prompt_prefill",
-    )
-
-
-def _has_box_like_instance(response: Mapping[str, object]) -> bool:
-    """Require a known package-like label with at least one detected instance box."""
-    labels = response.get("Labels")
-    if not isinstance(labels, list):
-        return False
-    for raw_label in cast(list[object], labels):
-        if not isinstance(raw_label, Mapping):
-            continue
-        label = cast(Mapping[str, object], raw_label)
-        name = label.get("Name")
-        instances = label.get("Instances")
-        if not isinstance(name, str) or name.casefold() not in _BOX_LIKE_LABELS:
-            continue
-        if not isinstance(instances, list):
-            continue
-        if any(_has_bounding_box(instance) for instance in cast(list[object], instances)):
-            return True
-    return False
-
-
-def _has_bounding_box(instance: object) -> bool:
-    if not isinstance(instance, Mapping):
-        return False
-    fields = cast(Mapping[str, object], instance)
-    box = fields.get("BoundingBox")
-    if not isinstance(box, Mapping):
-        return False
-    coordinates = cast(Mapping[str, object], box)
-    left, top, width, height = (
-        coordinates.get(name) for name in ("Left", "Top", "Width", "Height")
-    )
-    values = (left, top, width, height)
-    if any(not isinstance(value, (int, float)) or isinstance(value, bool) for value in values):
-        return False
-    left_value, top_value, width_value, height_value = (
-        float(cast(int | float, value)) for value in values
-    )
-    return (
-        0 <= left_value < 1
-        and 0 <= top_value < 1
-        and width_value > 0
-        and height_value > 0
-        and left_value + width_value <= 1
-        and top_value + height_value <= 1
     )
 
 

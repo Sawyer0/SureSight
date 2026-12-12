@@ -14,7 +14,7 @@ export function VirtualSensorConsent({ homeId }: { homeId: string }) {
     let active = true;
     void api.me().then(async (identity) => {
       const membership = identity.memberships.find(
-        (candidate) => candidate.home_id === homeId && candidate.role === "person_at_home",
+        (candidate) => candidate.home_id === homeId && candidate.is_person_at_home,
       );
       if (!active || membership === undefined) {
         if (active) setResident(false);
