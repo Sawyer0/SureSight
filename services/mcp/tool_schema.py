@@ -8,7 +8,7 @@ from typing import Literal
 from services.mcp.tool_roles import MESSAGE_TYPES_BY_ROLE
 
 from suresight_core.authz.session_tokens import SessionRole
-from suresight_core.changes.contracts import CHANGE_TYPES_BY_ROLE
+from suresight_core.changes.contracts import allowed_change_types
 
 ToolName = Literal[
     "home_read",
@@ -21,10 +21,12 @@ ToolName = Literal[
 ]
 
 
-def input_schema_for(name: ToolName, role: SessionRole) -> dict[str, object]:
+def input_schema_for(
+    name: ToolName, role: SessionRole, is_person_at_home: bool = False
+) -> dict[str, object]:
     """Create the strict JSON input schema for one tool and role profile."""
     if name == "home_read":
-        views = home_views_for_role(role)
+        views = home_views_for_role(role, is_person_at_home)
         return _object_schema(
             {
                 "home_id": _string_schema(),
@@ -53,7 +55,7 @@ def input_schema_for(name: ToolName, role: SessionRole) -> dict[str, object]:
             ("kind", "device"),
         )
     if name == "change":
-        change_types = CHANGE_TYPES_BY_ROLE[role]
+        change_types = allowed_change_types(role, is_person_at_home)
         return _object_schema(
             {
                 "home_id": _string_schema(),
@@ -87,10 +89,11 @@ def input_schema_for(name: ToolName, role: SessionRole) -> dict[str, object]:
         action_options = {
             "holder": ("claim", "close", "start"),
             "manager": ("claim", "close", "start"),
-            "person_at_home": ("answer", "consent"),
             "circle_member": ("claim", "close"),
             "system_agent": ("escalate",),
         }[role]
+        if is_person_at_home and role != "system_agent":
+            action_options = (*action_options, "answer", "consent")
         return _object_schema(
             {
                 "home_id": _string_schema(),
@@ -133,12 +136,14 @@ def input_schema_for(name: ToolName, role: SessionRole) -> dict[str, object]:
     raise ValueError(f"Unsupported MCP tool: {name}")
 
 
-def home_views_for_role(role: SessionRole) -> tuple[str, ...]:
-    """Return the view options visible to one role."""
+def home_views_for_role(
+    role: SessionRole, is_person_at_home: bool = False
+) -> tuple[str, ...]:
+    """Return the view options visible to one access level and resident flag."""
     if role in {"holder", "manager", "system_agent"}:
         return ("changes", "circle", "events", "overview", "settings", "setup")
-    if role == "person_at_home":
-        return ("changes", "events", "overview", "settings")
+    if is_person_at_home:
+        return ("circle", "events", "overview", "setup")
     return ("circle", "events", "overview")
 
 

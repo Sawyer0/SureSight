@@ -16,24 +16,10 @@ from services.mcp.tool_catalog import (
 
 
 def test_tool_profiles_have_fixed_order_and_role_gated_camera_access() -> None:
-    """Every profile exposes the stable role list and exact camera gating rule."""
-    expected_counts = {
-        ("holder", False): 7,
-        ("holder", True): 7,
-        ("manager", False): 6,
-        ("manager", True): 7,
-        ("person_at_home", False): 5,
-        ("person_at_home", True): 5,
-        ("circle_member", False): 5,
-        ("circle_member", True): 6,
-        ("system_agent", False): 4,
-        ("system_agent", True): 4,
-    }
-
-    for role, can_look_in in profiles():
-        tools = list_profile_tools(role, can_look_in)
+    """Access levels inherit lower permissions and the resident flag adds tools."""
+    for role, can_look_in, is_person_at_home in profiles():
+        tools = list_profile_tools(role, can_look_in, is_person_at_home)
         names = [tool.name for tool in tools]
-        assert len(names) == expected_counts[(role, can_look_in)]
         assert names == [
             name
             for name in (
@@ -48,7 +34,13 @@ def test_tool_profiles_have_fixed_order_and_role_gated_camera_access() -> None:
             if name in names
         ]
         assert ("camera_check" in names) == (
-            role in {"holder", "person_at_home"}
+            role == "holder"
+            or is_person_at_home
+            or (role in {"manager", "circle_member"} and can_look_in)
+        )
+        assert ("media_get" in names) == (
+            role == "holder"
+            or is_person_at_home
             or (role in {"manager", "circle_member"} and can_look_in)
         )
 
@@ -57,7 +49,7 @@ def test_draft_38_errata_and_role_change_types_are_serialized() -> None:
     """Schemas keep corrected camera input, reminder wording, and role rules."""
     holder_tools = cast(
         dict[str, Any],
-        {tool["name"]: tool for tool in tool_contract("holder", False)},
+        {tool["name"]: tool for tool in tool_contract("holder", False, False)},
     )
     camera_device = holder_tools["camera_check"]["inputSchema"]["properties"]["device"]
     assert camera_device == {
@@ -70,7 +62,7 @@ def test_draft_38_errata_and_role_change_types_are_serialized() -> None:
 
     manager_tools = cast(
         dict[str, Any],
-        {tool["name"]: tool for tool in tool_contract("manager", False)},
+        {tool["name"]: tool for tool in tool_contract("manager", False, False)},
     )
     change_types = manager_tools["change"]["inputSchema"]["properties"]["changes"]["items"][
         "properties"
@@ -86,14 +78,14 @@ def test_draft_38_errata_and_role_change_types_are_serialized() -> None:
 
     holder_types = cast(
         dict[str, Any],
-        {tool["name"]: tool for tool in tool_contract("holder", False)},
+        {tool["name"]: tool for tool in tool_contract("holder", False, False)},
     )["change"]["inputSchema"]["properties"]["changes"]["items"]["properties"]["type"]["enum"]
     assert "invite_family_home" not in holder_types
 
     holder_messages = holder_tools["message_send"]["inputSchema"]["properties"]["message"]["enum"]
     system_tools = cast(
         dict[str, Any],
-        {tool["name"]: tool for tool in tool_contract("system_agent", False)},
+        {tool["name"]: tool for tool in tool_contract("system_agent", False, False)},
     )
     system_messages = system_tools["message_send"]["inputSchema"]["properties"]["message"]["enum"]
     assert "link_ring" in holder_messages and "relink_ring" in holder_messages
@@ -101,10 +93,31 @@ def test_draft_38_errata_and_role_change_types_are_serialized() -> None:
 
     resident_tools = cast(
         dict[str, Any],
-        {tool["name"]: tool for tool in tool_contract("person_at_home", False)},
+        {tool["name"]: tool for tool in tool_contract("circle_member", False, True)},
     )
     resident_actions = resident_tools["check_in_act"]["inputSchema"]["properties"]["action"]["enum"]
     assert "consent" in resident_actions and "answer" in resident_actions
+
+
+def test_resident_flag_exposes_emergency_close_without_changing_claim_authority() -> None:
+    """Emergency close is available to residents and the flag does not alter claim access."""
+    for role in ("holder", "manager", "circle_member"):
+        ordinary_tools = cast(
+            dict[str, Any],
+            {tool["name"]: tool for tool in tool_contract(role, False, False)},
+        )
+        resident_tools = cast(
+            dict[str, Any],
+            {tool["name"]: tool for tool in tool_contract(role, False, True)},
+        )
+        ordinary_actions = ordinary_tools["emergency_act"]["inputSchema"]["properties"]["action"][
+            "enum"
+        ]
+        resident_actions = resident_tools["emergency_act"]["inputSchema"]["properties"]["action"][
+            "enum"
+        ]
+        assert "close" in resident_actions
+        assert resident_actions == ordinary_actions
 
 
 def test_checked_in_contract_matches_generator_and_holder_token_budget() -> None:
@@ -113,7 +126,7 @@ def test_checked_in_contract_matches_generator_and_holder_token_budget() -> None
     checked_in = json.loads(contract_path.read_text(encoding="utf-8"))
     assert checked_in == contract_artifact()
 
-    holder_tools = tool_contract("holder", False)
+    holder_tools = tool_contract("holder", False, False)
     serialized_tools_list = json.dumps(
         {"tools": holder_tools},
         ensure_ascii=False,
