@@ -34,6 +34,14 @@ label anyone an intruder, or infer routines. Camera responses may describe only 
 non-identifying details. Mutations require the explicit approval flow returned by the
 change tool. Refer to media by its short-lived URL, never retain image bytes in prose."""
 
+ACTIVITY_POLICY = """For activity questions, use home_read to retrieve permitted facts.
+Keep Ring-reported events, SureSight sensor transitions, and visual checks distinct.
+A Ring subtype is a routing hint, not proof of what a camera shows. Summarize facts in
+time order and name the source and camera or sensor when available. State when history
+is missing or incomplete; missing events do not prove that nothing happened. For visual
+observations, name the camera and time that support each result. Never link people or
+vehicles across cameras, infer identity or occupancy, or describe a routine."""
+
 
 class AgentGraph(Protocol):
     """Typed subset of the LangGraph API used by this service."""
@@ -157,7 +165,7 @@ def create_agent_graph(
     graph = create_agent(
         model=chat_model,
         tools=tools,
-        system_prompt=_SYSTEM_POLICY,
+        system_prompt=f"{_SYSTEM_POLICY}\n\n{ACTIVITY_POLICY}",
         # Middleware subclasses carry distinct internal state types. LangChain accepts
         # this sequence dynamically and dispatches each component by its own schema.
         middleware=cast(Sequence[AgentMiddleware], middleware),

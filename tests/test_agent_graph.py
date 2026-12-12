@@ -4,7 +4,12 @@ import pytest
 from langchain_aws import ChatBedrockConverse
 from langgraph.checkpoint.memory import InMemorySaver
 from services.agent.cards import CameraLookCard, CheckInCard, EmergencyCard
-from services.agent.graph import create_agent_graph, create_chat_model, is_transient_error
+from services.agent.graph import (
+    ACTIVITY_POLICY,
+    create_agent_graph,
+    create_chat_model,
+    is_transient_error,
+)
 from services.agent.safety import enforce_card_safety
 from services.agent.settings import Settings
 
@@ -51,6 +56,18 @@ def test_graph_uses_in_memory_checkpointer_and_compiles_without_aws_call(
 
     assert callable(graph.astream)
     assert callable(graph.ainvoke)
+
+
+def test_activity_policy_keeps_provider_sensor_and_visual_facts_separate() -> None:
+    """OpenSpec home-activity-timeline / Summarize activity without linking identities."""
+    assert "Ring-reported events, SureSight sensor transitions, and visual checks distinct" in (
+        ACTIVITY_POLICY
+    )
+    assert "missing events do not prove that nothing happened" in ACTIVITY_POLICY
+    assert "name the camera and time" in ACTIVITY_POLICY
+    assert "Never link people or" in ACTIVITY_POLICY
+    assert "vehicles across cameras" in ACTIVITY_POLICY
+    assert "infer identity or occupancy" in ACTIVITY_POLICY
 
 
 @pytest.mark.parametrize(

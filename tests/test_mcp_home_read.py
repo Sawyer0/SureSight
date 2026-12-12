@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID, uuid4
 
@@ -15,6 +15,7 @@ from psycopg import Connection, connect
 from psycopg.conninfo import make_conninfo
 from psycopg_pool import ConnectionPool
 from services.mcp.home_read_tool import read_home
+from services.mcp.home_read_views import render_view
 from services.mcp.tool_schema import home_views_for_role, input_schema_for
 
 from database_settings import DatabaseSettings
@@ -150,6 +151,122 @@ def test_home_read_full_detail_includes_camera_fields(home_read_fixture: HomeRea
         "full",
     )
     assert "Power: battery; encryption: none" in _result_text(result)
+
+
+def test_home_read_events_includes_sensor_transitions_without_provider_identifiers(
+    home_read_fixture: HomeReadFixture,
+) -> None:
+    """OpenSpec: home-activity-timeline / Read bounded activity across cameras and sensors."""
+    sensor_id = uuid4()
+    transition_id = uuid4()
+    occurred_at = datetime.now(UTC) + timedelta(days=2)
+    earlier_transition_id = uuid4()
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute(
+            "INSERT INTO app.alexa_virtual_sensors (id, home_id, device_id, sensor_kind, "
+            "endpoint_id, friendly_name, current_state, last_changed_at) "
+            "VALUES (%s, %s, (SELECT id FROM app.devices WHERE home_id = %s LIMIT 1), "
+            "'camera_watching', %s, 'Front door watching', 'NOT_DETECTED', %s)",
+            (
+                sensor_id,
+                home_read_fixture.home_id,
+                home_read_fixture.home_id,
+                f"suresight-{sensor_id}",
+                occurred_at,
+            ),
+        )
+        connection.execute(
+            "INSERT INTO app.alexa_virtual_sensor_transitions "
+            "(id, home_id, sensor_id, from_state, to_state, occurred_at) "
+            "VALUES (%s, %s, %s, 'DETECTED', 'NOT_DETECTED', %s)",
+            (transition_id, home_read_fixture.home_id, sensor_id, occurred_at),
+        )
+        connection.execute(
+            "INSERT INTO app.alexa_virtual_sensor_transitions "
+            "(id, home_id, sensor_id, from_state, to_state, occurred_at) "
+            "VALUES (%s, %s, %s, 'NOT_DETECTED', 'DETECTED', %s)",
+            (
+                earlier_transition_id,
+                home_read_fixture.home_id,
+                sensor_id,
+                occurred_at - timedelta(days=1),
+            ),
+        )
+
+    result = read_home(
+        home_read_fixture.pool,
+        home_read_fixture.claims,
+        home_read_fixture.home_id,
+        "events",
+        None,
+        1,
+        None,
+        "brief",
+    )
+    rendered = _result_text(result)
+    assert not result.is_error
+    assert f"Sensor {home_read_fixture.camera_ref} (camera_watching)" in rendered
+    assert "DETECTED -> NOT_DETECTED" in rendered
+    assert str(transition_id) not in rendered
+    assert "suresight-" not in rendered
+    cursor_line = next(line for line in rendered.splitlines() if line.startswith("next_cursor: "))
+    next_page = read_home(
+        home_read_fixture.pool,
+        home_read_fixture.claims,
+        home_read_fixture.home_id,
+        "events",
+        None,
+        1,
+        cursor_line.removeprefix("next_cursor: "),
+        "brief",
+    )
+    assert "NOT_DETECTED -> DETECTED" in _result_text(next_page)
+
+
+def test_home_read_renders_camera_jobs_without_claiming_visual_findings() -> None:
+    """OpenSpec: home-activity-timeline / Keep visual inspection separate from timeline facts."""
+    at = datetime(2026, 12, 12, tzinfo=UTC)
+    rendered = render_view(
+        "Home",
+        "events",
+        {},
+        [
+            {
+                "event_ref": "cam-front",
+                "event_type": "motion",
+                "event_subtype": "human",
+                "source_type": "ring_event",
+                "status": "reported",
+                "occurred_at": at,
+                "page_id": "ring:one",
+            },
+            {
+                "event_ref": "cam-front",
+                "event_type": "camera_watching",
+                "event_subtype": None,
+                "source_type": "sensor_transition",
+                "status": "DETECTED -> NOT_DETECTED",
+                "occurred_at": at,
+                "page_id": "sensor:one",
+            },
+            {
+                "event_ref": "job-one",
+                "event_type": "camera_look",
+                "event_subtype": None,
+                "source_type": "camera_job",
+                "status": "completed",
+                "occurred_at": at,
+                "page_id": "job:one",
+            },
+        ],
+        "brief",
+        None,
+    )
+
+    assert "Ring reported motion subtype human" in rendered
+    assert "Sensor cam-front (camera_watching) changed DETECTED -> NOT_DETECTED" in rendered
+    assert "Camera job camera_look (completed) recorded" in rendered
+    assert "Visual check camera_look" not in rendered
 
 
 @pytest.mark.parametrize(
