@@ -305,10 +305,7 @@ def test_otlp_log_handler_adds_searchable_request_and_trace_fields(
 def test_otlp_signal_endpoints_cover_logs_metrics_and_traces() -> None:
     endpoint = "https://collector.example/otlp"
 
-    assert {
-        signal: telemetry._signal_endpoint(endpoint, signal)
-        for signal in ("logs", "metrics", "traces")
-    } == {
+    assert telemetry._signal_endpoints(endpoint) == {
         "logs": "https://collector.example/otlp/v1/logs",
         "metrics": "https://collector.example/otlp/v1/metrics",
         "traces": "https://collector.example/otlp/v1/traces",

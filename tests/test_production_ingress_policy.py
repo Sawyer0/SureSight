@@ -147,3 +147,5 @@ def test_target_groups_are_health_checked_and_required_inputs_have_no_defaults()
     )
     for parameter in required_parameters:
         assert "Default" not in template["Parameters"][parameter]
+    assert template["Parameters"]["RateRuleAction"]["Default"] == "COUNT"
+    assert template["Parameters"]["RateRuleAction"]["AllowedValues"] == ["COUNT", "BLOCK"]

@@ -43,6 +43,10 @@ page-versus-ticket delivery is not certified.
   `http_server_request_duration_seconds_count` with bounded `service_name`,
   `http_request_method`, and `http_response_status_code` labels. Request paths
   are excluded to keep metric cardinality bounded.
+- OTLP exporter health uses
+  `suresight_telemetry_exporter_healthy{service_name,signal}`. The
+  `telemetry-exporter-unhealthy` rule pages when any reported signal stays
+  unhealthy for five minutes and treats total metric loss as an alert.
 - A blackbox HTTP synthetic probe exports `probe_success` with
   `job="suresight-synthetic"` and `probe="api_readyz"` for `GET /readyz`.
 - A blackbox HTTP synthetic probe exports `probe_http_status_code` with

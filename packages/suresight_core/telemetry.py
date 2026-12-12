@@ -269,10 +269,11 @@ def _configure_sdk(service_name: str, endpoint: str | None, headers: str | None)
                 raise RuntimeError("OTLP endpoint changed after telemetry initialization")
             return
         resource = Resource.create({"service.name": service_name})
+        signal_endpoints = _signal_endpoints(endpoint)
         tracer_provider = TracerProvider(resource=resource)
         tracer_provider.add_span_processor(RequestIdSpanProcessor())
         span_exporter = OTLPSpanExporter(
-            endpoint=_signal_endpoint(endpoint, "traces"),
+            endpoint=signal_endpoints["traces"],
             headers=selected_headers,
             timeout=3,
         )
@@ -287,7 +288,7 @@ def _configure_sdk(service_name: str, endpoint: str | None, headers: str | None)
             )
         )
         metric_exporter = OTLPMetricExporter(
-            endpoint=_signal_endpoint(endpoint, "metrics"),
+            endpoint=signal_endpoints["metrics"],
             headers=selected_headers,
             timeout=3,
         )
@@ -298,7 +299,7 @@ def _configure_sdk(service_name: str, endpoint: str | None, headers: str | None)
             export_timeout_millis=3000,
         )
         log_exporter = OTLPLogExporter(
-            endpoint=_signal_endpoint(endpoint, "logs"),
+            endpoint=signal_endpoints["logs"],
             headers=selected_headers,
             timeout=3,
         )
@@ -518,6 +519,14 @@ def _parse_headers(value: str | None) -> dict[str, str]:
 def _signal_endpoint(endpoint: str, signal: str) -> str:
     path = f"/v1/{signal}"
     return endpoint if endpoint.endswith(path) else endpoint.rstrip("/") + path
+
+
+def _signal_endpoints(endpoint: str) -> dict[str, str]:
+    """Return the OTLP HTTP destination used by every configured signal."""
+    return {
+        signal: _signal_endpoint(endpoint, signal)
+        for signal in ("logs", "metrics", "traces")
+    }
 
 
 def current_request_id() -> str | None:
