@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from typing import Literal, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -477,8 +477,14 @@ def test_daily_usage_caps_and_emergency_sender_role(
         ).fetchone() == ("check_in_help", "open")
 
 
+@pytest.mark.parametrize(
+    ("kind", "limit"),
+    [("extra_check_in", 3), ("invite_link", 2)],
+)
 def test_parallel_daily_usage_never_exceeds_limit(
     checkin_members: tuple[UUID, UUID, UUID, UUID, UUID],
+    kind: Literal["extra_check_in", "invite_link"],
+    limit: int,
 ) -> None:
     """Concurrent requests can consume no more than the configured daily cap."""
     home_id, holder_id, _, _, _ = checkin_members
@@ -493,7 +499,7 @@ def test_parallel_daily_usage_never_exceeds_limit(
                         connection,
                         home_id,
                         holder_id,
-                        "extra_check_in",
+                        kind,
                         now,
                         "America/New_York",
                     )
@@ -504,5 +510,5 @@ def test_parallel_daily_usage_never_exceeds_limit(
             counts = list(executor.map(consume, range(8)))
     finally:
         pool.close()
-    assert sorted(value for value in counts if value is not None) == [1, 2, 3]
-    assert sum(value is None for value in counts) == 5
+    assert sorted(value for value in counts if value is not None) == list(range(1, limit + 1))
+    assert sum(value is None for value in counts) == 8 - limit

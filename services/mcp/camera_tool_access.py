@@ -20,6 +20,7 @@ from suresight_core.billing.subscriptions import entitlement_allows_paid_feature
 from suresight_core.channels.delivery_metrics import DeliveryMetrics
 from suresight_core.channels.delivery_router import deliver_notification
 from suresight_core.channels.delivery_types import Channel, Notification, NotificationProvider
+from suresight_core.db.rate_limit_metrics import record_postgres_rate_limit_decision
 from suresight_core.jobs.ids import require_ulid
 
 
@@ -110,7 +111,15 @@ def consume_camera_check(
            RETURNING count""",
         (claims.home_id, claims.member_id, window_start),
     ).fetchone()
-    return row is not None and isinstance(row[0], int) and row[0] <= 3
+    if row is None:
+        record_postgres_rate_limit_decision("camera_check", "rejected")
+        return False
+    if not isinstance(row[0], int):
+        raise RuntimeError("Postgres returned a non-integer camera-check usage count")
+    record_postgres_rate_limit_decision(
+        "camera_check", "allowed" if row[0] <= 3 else "rejected"
+    )
+    return row[0] <= 3
 
 
 def notify_person_at_home(
