@@ -321,33 +321,28 @@ def test_household_role_migration_converts_resident_flag_and_enforces_limits(
                           confirmed_by_role, confirmed_by_is_person_at_home
                    FROM app.check_ins WHERE id = %s""",
                 (check_in_id,),
-            ).fetchone() == (resident_member_id, resident_user_id, "circle_member", True)
+            ).fetchone() == (None, None, None, None)
             assert connection.execute(
                 """SELECT opened_by_member_id, opened_by_user_id, opened_by_role,
-                          opened_by_is_person_at_home, claimed_by_user_id,
-                          claimed_by_role, claimed_by_is_person_at_home
+                          opened_by_is_person_at_home, claimed_by_member_id,
+                          claimed_by_user_id, claimed_by_role, claimed_by_is_person_at_home
                    FROM app.emergencies WHERE id = %s""",
                 (emergency_id,),
             ).fetchone() == (
-                resident_member_id,
-                resident_user_id,
-                "circle_member",
-                True,
-                resident_user_id,
-                "circle_member",
-                True,
+                None, None, None, None, resident_member_id, None, None, None,
             )
             assert connection.execute(
                 """SELECT member_id, user_id, actor_role, actor_is_person_at_home, action
                    FROM app.confirmation_responses WHERE confirmation_id = %s""",
                 (confirmation_id,),
             ).fetchone() == (
-                resident_member_id,
-                resident_user_id,
-                "circle_member",
-                True,
-                "approved",
+                resident_member_id, None, None, None, "approved",
             )
+            assert connection.execute(
+                """SELECT actor_role, actor_is_person_at_home FROM app.home_consents
+                   WHERE home_id = %s AND member_id = %s AND purpose = 'look_in'""",
+                (home_id, resident_member_id),
+            ).fetchone() == (None, None)
             assert connection.execute(
                 """SELECT count(*) FROM app.members
                    WHERE home_id = %s AND invite_status = 'accepted'

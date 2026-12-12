@@ -2,23 +2,20 @@ ALTER TABLE app.pending_confirmations
     ADD COLUMN actor_is_person_at_home BOOLEAN;
 
 UPDATE app.pending_confirmations AS confirmation
-   SET actor_is_person_at_home = (
-       COALESCE(confirmation.actor_role = 'person_at_home', FALSE)
-       OR member.is_person_at_home
-   ),
+   SET actor_is_person_at_home = CASE
+           WHEN confirmation.actor_role IS NULL THEN NULL
+           ELSE confirmation.actor_role = 'person_at_home'
+       END,
        actor_role = CASE
            WHEN confirmation.actor_role = 'person_at_home' THEN 'circle_member'
            ELSE confirmation.actor_role
-       END
-  FROM app.members AS member
- WHERE member.id = confirmation.actor_member_id;
+       END;
 
 ALTER TABLE app.pending_confirmations
     DROP CONSTRAINT ck_pending_confirmation_actor_role,
     DROP CONSTRAINT ck_pending_confirmation_actor_snapshot;
 
 ALTER TABLE app.pending_confirmations
-    ALTER COLUMN actor_is_person_at_home SET NOT NULL,
     ADD CONSTRAINT ck_pending_confirmation_actor_role
         CHECK (actor_role IS NULL OR actor_role IN ('holder', 'manager', 'circle_member')),
     ADD CONSTRAINT ck_pending_confirmation_actor_snapshot
@@ -36,21 +33,14 @@ ALTER TABLE app.change_log
 DROP TRIGGER trg_change_log_immutable ON app.change_log;
 
 UPDATE app.change_log AS change
-   SET actor_role = COALESCE(confirmation.actor_role, member.role),
-       actor_is_person_at_home = COALESCE(
-           confirmation.actor_is_person_at_home,
-           member.is_person_at_home
-       )
-  FROM app.pending_confirmations AS confirmation,
-       app.members AS member
- WHERE confirmation.id = change.confirmation_id
-   AND member.id = change.actor_member_id;
+   SET actor_role = confirmation.actor_role,
+       actor_is_person_at_home = confirmation.actor_is_person_at_home
+  FROM app.pending_confirmations AS confirmation
+ WHERE confirmation.id = change.confirmation_id;
 
 ALTER TABLE app.change_log
-    ALTER COLUMN actor_role SET NOT NULL,
-    ALTER COLUMN actor_is_person_at_home SET NOT NULL,
     ADD CONSTRAINT ck_change_log_actor_role
-        CHECK (actor_role IN ('holder', 'manager', 'circle_member'));
+        CHECK (actor_role IS NULL OR actor_role IN ('holder', 'manager', 'circle_member'));
 
 CREATE TRIGGER trg_change_log_immutable
     BEFORE UPDATE OR DELETE ON app.change_log
@@ -61,17 +51,9 @@ ALTER TABLE app.home_consents
     ADD COLUMN actor_role TEXT,
     ADD COLUMN actor_is_person_at_home BOOLEAN;
 
-UPDATE app.home_consents AS consent
-   SET actor_role = member.role,
-       actor_is_person_at_home = member.is_person_at_home
-  FROM app.members AS member
- WHERE member.id = consent.member_id;
-
 ALTER TABLE app.home_consents
-    ALTER COLUMN actor_role SET NOT NULL,
-    ALTER COLUMN actor_is_person_at_home SET NOT NULL,
     ADD CONSTRAINT ck_home_consents_actor_role
-        CHECK (actor_role IN ('holder', 'manager', 'circle_member'));
+        CHECK (actor_role IS NULL OR actor_role IN ('holder', 'manager', 'circle_member'));
 
 CREATE TABLE app.direct_action_audit (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -106,18 +88,6 @@ ALTER TABLE app.check_ins
     ADD COLUMN confirmed_by_role TEXT,
     ADD COLUMN confirmed_by_is_person_at_home BOOLEAN;
 
-UPDATE app.check_ins AS check_in
-   SET confirmed_by_member_id = member.id,
-       confirmed_by_user_id = member.user_id,
-       confirmed_by_role = member.role,
-       confirmed_by_is_person_at_home = member.is_person_at_home
-  FROM app.members AS member
- WHERE check_in.confirmed_at IS NOT NULL
-   AND check_in.confirmed_via IS NOT NULL
-   AND member.home_id = check_in.home_id
-   AND member.invite_status = 'accepted'
-   AND member.is_person_at_home IS TRUE;
-
 ALTER TABLE app.check_ins
     ADD CONSTRAINT ck_check_ins_created_actor_role
         CHECK (created_by_role IS NULL OR created_by_role IN ('holder', 'manager', 'circle_member')),
@@ -136,30 +106,6 @@ ALTER TABLE app.emergencies
     ADD COLUMN resolved_by_role TEXT,
     ADD COLUMN resolved_by_is_person_at_home BOOLEAN;
 
-UPDATE app.emergencies AS emergency
-   SET claimed_by_user_id = member.user_id,
-       claimed_by_role = member.role,
-       claimed_by_is_person_at_home = member.is_person_at_home
-  FROM app.members AS member
- WHERE emergency.claimed_by_member_id = member.id;
-
-UPDATE app.emergencies AS emergency
-   SET resolved_by_user_id = member.user_id,
-       resolved_by_role = member.role,
-       resolved_by_is_person_at_home = member.is_person_at_home
-  FROM app.members AS member
- WHERE emergency.resolved_by_member_id = member.id;
-
-UPDATE app.emergencies AS emergency
-   SET opened_by_member_id = check_in.confirmed_by_member_id,
-       opened_by_user_id = check_in.confirmed_by_user_id,
-       opened_by_role = check_in.confirmed_by_role,
-       opened_by_is_person_at_home = check_in.confirmed_by_is_person_at_home
-  FROM app.check_ins AS check_in
- WHERE emergency.reason = 'check_in_help'
-   AND emergency.check_in_id = check_in.id
-   AND check_in.confirmed_by_member_id IS NOT NULL;
-
 ALTER TABLE app.emergencies
     ADD CONSTRAINT ck_emergencies_opened_actor_role
         CHECK (opened_by_role IS NULL OR opened_by_role IN ('holder', 'manager', 'circle_member')),
@@ -174,11 +120,9 @@ ALTER TABLE app.watches
 
 WITH watch_actor_context AS (
     SELECT watch.id,
-           COALESCE(audit.actor_role, member.role) AS actor_role,
-           COALESCE(audit.actor_is_person_at_home, member.is_person_at_home)
-               AS actor_is_person_at_home
+           audit.actor_role,
+           audit.actor_is_person_at_home
       FROM app.watches AS watch
-      JOIN app.members AS member ON member.id = watch.created_by_member_id
       LEFT JOIN LATERAL (
           SELECT change.actor_role, change.actor_is_person_at_home
             FROM app.change_log AS change,
@@ -196,31 +140,22 @@ UPDATE app.watches AS watch
  WHERE context.id = watch.id;
 
 ALTER TABLE app.watches
-    ALTER COLUMN created_by_role SET NOT NULL,
-    ALTER COLUMN created_by_is_person_at_home SET NOT NULL,
     ADD CONSTRAINT ck_watches_created_by_role
-        CHECK (created_by_role IN ('holder', 'manager', 'circle_member'));
+        CHECK (created_by_role IS NULL OR created_by_role IN ('holder', 'manager', 'circle_member'));
 
 ALTER TABLE app.data_exports
     ADD COLUMN requested_by_role TEXT,
     ADD COLUMN requested_by_is_person_at_home BOOLEAN;
 
 UPDATE app.data_exports AS export
-   SET requested_by_role = COALESCE(confirmation.actor_role, member.role),
-       requested_by_is_person_at_home = COALESCE(
-           confirmation.actor_is_person_at_home,
-           member.is_person_at_home
-       )
-  FROM app.pending_confirmations AS confirmation,
-       app.members AS member
- WHERE confirmation.id = export.confirmation_id
-   AND member.id = export.requested_by_member_id;
+   SET requested_by_role = confirmation.actor_role,
+       requested_by_is_person_at_home = confirmation.actor_is_person_at_home
+  FROM app.pending_confirmations AS confirmation
+ WHERE confirmation.id = export.confirmation_id;
 
 ALTER TABLE app.data_exports
-    ALTER COLUMN requested_by_role SET NOT NULL,
-    ALTER COLUMN requested_by_is_person_at_home SET NOT NULL,
     ADD CONSTRAINT ck_data_exports_requested_by_role
-        CHECK (requested_by_role IN ('holder', 'manager', 'circle_member'));
+        CHECK (requested_by_role IS NULL OR requested_by_role IN ('holder', 'manager', 'circle_member'));
 
 CREATE TABLE app.confirmation_responses (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -241,21 +176,19 @@ INSERT INTO app.confirmation_responses (
     confirmation_id, member_id, user_id, actor_role, actor_is_person_at_home,
     action, created_at
 )
-SELECT confirmation.id, approver.member_id, member.user_id, member.role,
-       member.is_person_at_home, 'approved', confirmation.updated_at
+SELECT confirmation.id, approver.member_id, NULL, NULL, NULL,
+       'approved', confirmation.updated_at
   FROM app.pending_confirmations AS confirmation
  CROSS JOIN LATERAL unnest(confirmation.approved_by_ids) AS approver(member_id)
-  LEFT JOIN app.members AS member ON member.id = approver.member_id
 ON CONFLICT (confirmation_id, member_id, action) DO NOTHING;
 
 INSERT INTO app.confirmation_responses (
     confirmation_id, member_id, user_id, actor_role, actor_is_person_at_home,
     action, created_at
 )
-SELECT confirmation.id, confirmation.declined_by_member_id, member.user_id, member.role,
-       member.is_person_at_home, 'declined', confirmation.updated_at
+SELECT confirmation.id, confirmation.declined_by_member_id, NULL, NULL, NULL,
+       'declined', confirmation.updated_at
   FROM app.pending_confirmations AS confirmation
-  LEFT JOIN app.members AS member ON member.id = confirmation.declined_by_member_id
  WHERE confirmation.declined_by_member_id IS NOT NULL
 ON CONFLICT (confirmation_id, member_id, action) DO NOTHING;
 
