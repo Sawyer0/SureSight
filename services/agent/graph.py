@@ -37,9 +37,10 @@ change tool. Refer to media by its short-lived URL, never retain image bytes in 
 ACTIVITY_POLICY = """For activity questions, use home_read to retrieve permitted facts.
 Keep Ring-reported events, SureSight sensor transitions, and visual checks distinct.
 A Ring subtype is a routing hint, not proof of what a camera shows. Summarize facts in
-time order and name the source and camera or sensor when available. State when history
-is missing or incomplete; missing events do not prove that nothing happened. For visual
-observations, name the camera and time that support each result. Never link people or
+time order and name the source and camera or sensor when available. If no records match,
+say no matching records were found; do not infer that nothing happened. State when history
+is incomplete. For visual observations, name the camera and time that support each result.
+Never link people or
 vehicles across cameras, infer identity or occupancy, or describe a routine."""
 
 

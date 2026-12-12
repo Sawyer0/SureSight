@@ -87,6 +87,65 @@ async def test_turn_streams_typed_card_and_isolates_fresh_mcp_token(
 
 
 @pytest.mark.asyncio
+async def test_activity_answer_stream_preserves_source_order_and_missing_history_wording(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec home-activity-timeline / Summarize activity without linking identities."""
+    settings = configured_settings("y" * 32)
+    request = build_request(new_ulid())
+    adapter = FakeAdapter(FakeTransport("http://mcp.invalid", {}))
+    activity_answer = (
+        "At 10:02, Ring reported motion subtype human on Front camera. "
+        "At 10:04, the SureSight sensor Front Package Waiting changed to DETECTED. "
+        "At 10:05, a separate visual check on Hall camera was UNCLEAR. "
+        "No matching retained records were found for the prior hour; that does not prove "
+        "nothing happened. I cannot infer whether the same person appeared on both cameras."
+    )
+    formatted_answers: list[str] = []
+
+    class ActivityGraph(FakeGraph):
+        async def astream(
+            self,
+            value: object,
+            config: dict[str, object],
+            *,
+            stream_mode: list[Literal["messages", "updates"]],
+            version: Literal["v2"],
+        ) -> AsyncIterator[object]:
+            yield {"type": "messages", "data": (AIMessageChunk(content=activity_answer), {})}
+
+    def transport_factory(_url: str, *, headers: dict[str, str]) -> FakeTransport:
+        return FakeTransport("http://mcp.invalid", headers)
+
+    def adapter_factory(_transport: FakeTransport) -> FakeAdapter:
+        return adapter
+
+    def graph_factory(*_args: object, **_kwargs: object) -> ActivityGraph:
+        return ActivityGraph()
+
+    async def format_card(_model: object, answer: str) -> AgentCardOutput:
+        formatted_answers.append(answer)
+        return AgentCardOutput(kind="check_in", message=answer, status="unknown")
+
+    monkeypatch.setattr(chat_module, "StreamableHttpTransport", transport_factory)
+    monkeypatch.setattr(chat_module, "MCPAdapter", adapter_factory)
+    monkeypatch.setattr(chat_module, "create_agent_graph", graph_factory)
+    monkeypatch.setattr(chat_module, "create_chat_model", build_test_chat_model)
+    monkeypatch.setattr(chat_module, "_format_card", format_card)
+
+    chunks = [
+        chunk async for chunk in stream_turn(request, settings, InMemorySaver(), AgentMetrics())
+    ]
+    rendered = b"".join(chunks).decode()
+
+    assert formatted_answers == [activity_answer]
+    assert rendered.index("Ring reported motion") < rendered.index("Package Waiting changed")
+    assert rendered.index("Package Waiting changed") < rendered.index("visual check on Hall")
+    assert "No matching retained records were found" in rendered
+    assert "cannot infer whether the same person appeared on both cameras" in rendered
+
+
+@pytest.mark.asyncio
 async def test_closing_turn_stream_closes_mcp_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = configured_settings("y" * 32)
     request = build_request(new_ulid())

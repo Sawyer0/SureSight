@@ -63,7 +63,8 @@ def test_activity_policy_keeps_provider_sensor_and_visual_facts_separate() -> No
     assert "Ring-reported events, SureSight sensor transitions, and visual checks distinct" in (
         ACTIVITY_POLICY
     )
-    assert "missing events do not prove that nothing happened" in ACTIVITY_POLICY
+    assert "no matching records were found" in ACTIVITY_POLICY
+    assert "do not infer that nothing happened" in ACTIVITY_POLICY
     assert "name the camera and time" in ACTIVITY_POLICY
     assert "Never link people or" in ACTIVITY_POLICY
     assert "vehicles across cameras" in ACTIVITY_POLICY
