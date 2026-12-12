@@ -19,9 +19,15 @@ from suresight_core.authz.live_view_tokens import verify_live_view_ticket
 
 
 class _Connection:
-    def __init__(self, role: str = "holder", consented: bool = True) -> None:
+    def __init__(
+        self,
+        role: str = "holder",
+        consented: bool = True,
+        is_person_at_home: bool = False,
+    ) -> None:
         self.role = role
         self.consented = consented
+        self.is_person_at_home = is_person_at_home
         self.inserted: tuple[object, ...] | None = None
 
     def __enter__(self) -> _Connection:
@@ -33,12 +39,16 @@ class _Connection:
     def execute(self, query: str, params: tuple[object, ...] = ()) -> _Result:
         if "SELECT id, role FROM app.members" in query:
             return _Result((MEMBER_ID, self.role))
+        if "SELECT is_person_at_home FROM app.members" in query:
+            return _Result((self.is_person_at_home,))
         if "SELECT member.id, member.user_id FROM app.members" in query:
             return _Result((MEMBER_ID, USER_ID if self.role == "holder" else uuid4()))
         if "SELECT EXISTS" in query and "app.home_consents" in query:
             return _Result((self.consented,))
-        if "SELECT member.role, member.can_look_in" in query:
-            return _Result((self.role, self.role == "manager", "active", True, True))
+        if "SELECT member.role, member.can_look_in, member.is_person_at_home" in query:
+            return _Result(
+                (self.role, self.role == "manager", self.is_person_at_home, "active", True, True)
+            )
         if "SELECT device.id, device.name, device.is_online" in query:
             return _Result(
                 None,
@@ -115,7 +125,7 @@ def test_package_preview_issues_session_bound_single_use_ticket(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """OpenSpec 4.3: preview ticket binds the verified member to the selected camera."""
-    connection = _Connection()
+    connection = _Connection(is_person_at_home=True)
 
     @contextmanager
     def connect_fake(*_args: object, **_kwargs: object) -> Generator[_Connection]:
@@ -136,9 +146,11 @@ def test_package_preview_issues_session_bound_single_use_ticket(
     assert claims.home_id == HOME_ID
     assert claims.camera_id == DEVICE_ID
     assert claims.role == "holder"
+    assert claims.is_person_at_home is True
     assert connection.inserted is not None
     assert connection.inserted[0] == claims.jti
     assert connection.inserted[1:6] == (USER_ID, MEMBER_ID, HOME_ID, DEVICE_ID, "holder")
+    assert connection.inserted[6] is True
 
 
 def test_package_preview_rejects_non_holder_and_non_manager(
@@ -146,7 +158,7 @@ def test_package_preview_rejects_non_holder_and_non_manager(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """OpenSpec 4.3: only an authorized home settings role can request preview."""
-    connection = _Connection(role="person_at_home")
+    connection = _Connection(role="circle_member")
 
     @contextmanager
     def connect_fake(*_args: object, **_kwargs: object) -> Generator[_Connection]:

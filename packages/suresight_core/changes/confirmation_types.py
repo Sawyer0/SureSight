@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from suresight_core.authz.session_tokens import SessionRole
+from suresight_core.authz.session_tokens import MemberAccessRole
 from suresight_core.domain.errors import SureSightError
 
 ApprovalMode = Literal["caller_only", "multi_party"]
@@ -35,8 +35,9 @@ class PendingConfirmation:
     home_id: UUID
     actor_member_id: UUID
     actor_user_id: UUID
-    actor_role: SessionRole
+    actor_role: MemberAccessRole
     actor_can_look_in: bool
+    actor_is_person_at_home: bool
     elicitation_id: str
     langgraph_thread_id: str | None
     approval_mode: ApprovalMode

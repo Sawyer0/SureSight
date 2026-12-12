@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
+from typing import Literal
 from uuid import UUID, uuid4
 
 from psycopg import Connection
@@ -72,11 +73,12 @@ def create_pending_confirmation(
             """
             INSERT INTO app.pending_confirmations (
                 id, home_id, actor_member_id, actor_user_id, actor_role,
-                actor_can_look_in, elicitation_id, langgraph_thread_id,
+                actor_can_look_in, actor_is_person_at_home, elicitation_id, langgraph_thread_id,
                 approval_mode, channel, required_approver_ids, approved_by_ids,
                 changes, batch_hash, status, expires_at
             ) VALUES (
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, ARRAY[]::uuid[], %s, %s, 'pending', %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                ARRAY[]::uuid[], %s, %s, 'pending', %s
             )
             ON CONFLICT (home_id, actor_member_id, batch_hash) WHERE status = 'pending'
             DO NOTHING
@@ -89,6 +91,7 @@ def create_pending_confirmation(
                 actor_user_id,
                 claims.role,
                 claims.can_look_in,
+                claims.is_person_at_home,
                 elicitation_id,
                 langgraph_thread_id,
                 approval_mode,
@@ -103,7 +106,7 @@ def create_pending_confirmation(
             row = connection.execute(
                 """
                 SELECT id, home_id, actor_member_id, actor_user_id, actor_role,
-                       actor_can_look_in, elicitation_id,
+                       actor_can_look_in, actor_is_person_at_home, elicitation_id,
                        langgraph_thread_id, approval_mode, channel,
                        required_approver_ids, approved_by_ids, changes,
                        batch_hash, status, expires_at
@@ -136,7 +139,7 @@ def create_pending_confirmation(
         row = connection.execute(
             """
                 SELECT id, home_id, actor_member_id, actor_user_id, actor_role,
-                       actor_can_look_in, elicitation_id,
+                       actor_can_look_in, actor_is_person_at_home, elicitation_id,
                    langgraph_thread_id, approval_mode, channel,
                    required_approver_ids, approved_by_ids, changes,
                    batch_hash, status, expires_at
@@ -157,7 +160,7 @@ def lock_pending_confirmation(
     row = connection.execute(
         """
         SELECT id, home_id, actor_member_id, actor_user_id, actor_role,
-               actor_can_look_in, elicitation_id,
+               actor_can_look_in, actor_is_person_at_home, elicitation_id,
                langgraph_thread_id, approval_mode, channel,
                required_approver_ids, approved_by_ids, changes,
                batch_hash, status, expires_at
@@ -183,18 +186,40 @@ def record_confirmation_response(
     confirmation = lock_pending_confirmation(connection, confirmation_id)
     if confirmation.status != "pending":
         return ConfirmationTransition(confirmation, False, False)
-    verify_approver(connection, confirmation, member_id)
+    approver_user_id, approver_role, approver_is_person_at_home = verify_approver(
+        connection, confirmation, member_id
+    )
     if confirmation.expires_at <= now:
         expired = set_confirmation_status(connection, confirmation, "expired", now)
         enqueue_terminal_work(connection, expired, action="cancel", now=now)
         return ConfirmationTransition(expired, False, True)
     if action == "decline":
+        _record_confirmation_response(
+            connection,
+            confirmation.id,
+            member_id,
+            approver_user_id,
+            approver_role,
+            approver_is_person_at_home,
+            "declined",
+            now,
+        )
         declined = set_confirmation_status(
             connection, confirmation, "declined", now, declined_by=member_id
         )
         enqueue_terminal_work(connection, declined, action="decline", now=now)
         return ConfirmationTransition(declined, False, True)
 
+    _record_confirmation_response(
+        connection,
+        confirmation.id,
+        member_id,
+        approver_user_id,
+        approver_role,
+        approver_is_person_at_home,
+        "approved",
+        now,
+    )
     approved_ids = tuple(dict.fromkeys((*confirmation.approved_by_ids, member_id)))
     is_complete = set(confirmation.required_approver_ids) <= set(approved_ids)
     status: ConfirmationStatus = "approved" if is_complete else "pending"
@@ -213,6 +238,34 @@ def record_confirmation_response(
         updated,
         is_complete and confirmation.approval_mode == "multi_party",
         True,
+    )
+
+
+def _record_confirmation_response(
+    connection: Connection[tuple[object, ...]],
+    confirmation_id: UUID,
+    member_id: UUID,
+    user_id: UUID,
+    actor_role: str,
+    actor_is_person_at_home: bool,
+    action: Literal["approved", "declined"],
+    now: datetime,
+) -> None:
+    connection.execute(
+        """INSERT INTO app.confirmation_responses (
+               confirmation_id, member_id, user_id, actor_role,
+               actor_is_person_at_home, action, created_at
+           ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+           ON CONFLICT (confirmation_id, member_id, action) DO NOTHING""",
+        (
+            confirmation_id,
+            member_id,
+            user_id,
+            actor_role,
+            actor_is_person_at_home,
+            action,
+            now,
+        ),
     )
 
 

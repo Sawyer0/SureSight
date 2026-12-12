@@ -40,9 +40,12 @@ def apply_approved_change_batch(
             or claims.user_id != confirmation.actor_user_id
             or claims.role != confirmation.actor_role
             or claims.can_look_in != confirmation.actor_can_look_in
+            or claims.is_person_at_home != confirmation.actor_is_person_at_home
         ):
             raise SessionIdentityError("The confirmation does not belong to this verified session")
-        validated = validate_change_batch(claims.role, submitted_changes)
+        validated = validate_change_batch(
+            claims.role, submitted_changes, is_person_at_home=claims.is_person_at_home
+        )
         if (
             canonical_batch_hash(validated) != confirmation.batch_hash
             or tuple(change.as_json() for change in validated) != confirmation.changes

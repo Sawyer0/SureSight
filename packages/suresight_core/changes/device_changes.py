@@ -8,6 +8,7 @@ from typing import cast
 from uuid import UUID
 
 from psycopg import Connection
+from psycopg.types.json import Jsonb
 
 from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.changes.target_rows import select_target_row, update_target_row
@@ -47,6 +48,35 @@ def update_camera_virtual_sensors(
         updates,
         now=now,
         before=before,
+    )
+
+
+def apply_resident_camera_preferences(
+    connection: Connection[tuple[object, ...]],
+    *,
+    home_id: UUID,
+    device_id: UUID,
+    actor_member_id: UUID,
+    actor_user_id: UUID,
+    actor_role: str,
+    params: Mapping[str, object],
+    now: datetime,
+) -> None:
+    """Apply resident-owned camera preferences and record the verified actor context."""
+    actor = connection.execute(
+        """SELECT user_id, role, is_person_at_home FROM app.members
+           WHERE id = %s AND home_id = %s AND invite_status = 'accepted' FOR SHARE""",
+        (actor_member_id, home_id),
+    ).fetchone()
+    if actor != (actor_user_id, actor_role, True):
+        raise ChangeApplicationError("FORBIDDEN_ROLE", "An active resident membership is required")
+    snapshots = update_camera_virtual_sensors(connection, home_id, device_id, params, now)
+    connection.execute(
+        """INSERT INTO app.direct_action_audit (
+               home_id, actor_member_id, actor_user_id, actor_role,
+               actor_is_person_at_home, action_type, detail
+           ) VALUES (%s, %s, %s, %s, TRUE, 'set_camera_virtual_sensors', %s)""",
+        (home_id, actor_member_id, actor_user_id, actor_role, Jsonb({"targets": snapshots})),
     )
 
 

@@ -37,22 +37,35 @@ class HomeReadFixture:
 def home_read_fixture() -> Iterator[HomeReadFixture]:
     """Create disposable rows and read them using the `suresight_ro` role."""
     dsn = DatabaseSettings.load().database_url
-    user_id, home_id, member_id, device_id = (uuid4() for _ in range(4))
+    holder_user_id, user_id, home_id, holder_member_id, member_id, device_id = (
+        uuid4() for _ in range(6)
+    )
     camera_ref = f"cam-{uuid4().hex[:8]}"
     member_ref = f"m-{uuid4().hex[:8]}"
-    with connect(dsn, autocommit=True) as connection:
+    with connect(dsn) as connection:
         connection.execute(
-            "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
-            (user_id, "Home read test"),
+            "INSERT INTO app.users (id, display_name) VALUES (%s, %s), (%s, %s)",
+            (holder_user_id, "Home owner", user_id, "Home read test"),
         )
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
-            (home_id, user_id, "Home read fixture"),
+            (home_id, holder_user_id, "Home read fixture"),
         )
         connection.execute(
             "INSERT INTO app.members (id, home_id, user_id, short_ref, display_name, role, "
-            "invite_status) VALUES (%s, %s, %s, %s, %s, 'manager', 'accepted')",
-            (member_id, home_id, user_id, member_ref, "Home read member"),
+            "invite_status) VALUES (%s, %s, %s, %s, 'Home owner', 'holder', 'accepted'), "
+            "(%s, %s, %s, %s, %s, 'manager', 'accepted')",
+            (
+                holder_member_id,
+                home_id,
+                holder_user_id,
+                f"holder-{uuid4().hex[:8]}",
+                member_id,
+                home_id,
+                user_id,
+                member_ref,
+                "Home read member",
+            ),
         )
         connection.execute(
             "INSERT INTO app.devices (id, home_id, ring_device_id, short_ref, name) "
@@ -79,6 +92,7 @@ def home_read_fixture() -> Iterator[HomeReadFixture]:
         member_id=member_id,
         home_id=home_id,
         role="manager",
+        is_person_at_home=False,
         can_look_in=False,
         channel="app",
     )
@@ -88,7 +102,9 @@ def home_read_fixture() -> Iterator[HomeReadFixture]:
     read_pool.close()
     with connect(dsn, autocommit=True) as connection:
         connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
-        connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
+        connection.execute(
+            "DELETE FROM app.users WHERE id IN (%s, %s)", (holder_user_id, user_id)
+        )
 
 
 @pytest.mark.parametrize(
@@ -139,21 +155,23 @@ def test_home_read_full_detail_includes_camera_fields(home_read_fixture: HomeRea
 
 
 @pytest.mark.parametrize(
-    ("role", "expected_views"),
+    ("role", "is_person_at_home", "expected_views"),
     [
-        ("holder", ["changes", "circle", "events", "overview", "settings", "setup"]),
-        ("manager", ["changes", "circle", "events", "overview", "settings", "setup"]),
-        ("person_at_home", ["changes", "events", "overview", "settings"]),
-        ("circle_member", ["circle", "events", "overview"]),
-        ("system_agent", ["changes", "circle", "events", "overview", "settings", "setup"]),
+        ("holder", False, ["changes", "circle", "events", "overview", "settings", "setup"]),
+        ("manager", False, ["changes", "circle", "events", "overview", "settings", "setup"]),
+        ("holder", True, ["changes", "circle", "events", "overview", "settings", "setup"]),
+        ("manager", True, ["changes", "circle", "events", "overview", "settings", "setup"]),
+        ("circle_member", False, ["circle", "events", "overview"]),
+        ("circle_member", True, ["circle", "events", "overview", "setup"]),
+        ("system_agent", False, ["changes", "circle", "events", "overview", "settings", "setup"]),
     ],
 )
 def test_home_read_acl_matches_published_tool_schema(
-    role: SessionRole, expected_views: list[str]
+    role: SessionRole, is_person_at_home: bool, expected_views: list[str]
 ) -> None:
     """Runtime authorization uses the same view set the MCP schema advertises."""
-    assert list(home_views_for_role(role)) == expected_views
-    schema = input_schema_for("home_read", role)
+    assert list(home_views_for_role(role, is_person_at_home)) == expected_views
+    schema = input_schema_for("home_read", role, is_person_at_home)
     properties = cast(dict[str, object], schema["properties"])
     view_schema = cast(dict[str, object], properties["view"])
     assert isinstance(view_schema, dict)

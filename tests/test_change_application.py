@@ -17,7 +17,11 @@ from services.mcp.change_application import apply_approved_change_batch
 
 from database_settings import DatabaseSettings
 from support_keys import SureSightTestKeys
-from suresight_core.authz.session_tokens import SessionClaims, SessionIdentityError, SessionRole
+from suresight_core.authz.session_tokens import (
+    MemberAccessRole,
+    SessionClaims,
+    SessionIdentityError,
+)
 from suresight_core.changes.application import (
     ChangeApplicationError,
     apply_confirmed_changes,
@@ -68,20 +72,72 @@ def _approved_confirmation(
     member_id: UUID,
     changes: tuple[ValidatedChange, ...],
     now: datetime,
-    actor_role: SessionRole = "holder",
+    actor_role: MemberAccessRole = "holder",
+    actor_is_person_at_home: bool = False,
 ) -> PendingConfirmation:
     confirmation_id = uuid4()
     digest = canonical_batch_hash(changes)
     expires_at = now + timedelta(minutes=15)
+    access_change_types = {
+        "invite_person_at_home",
+        "invite_member",
+        "set_manager",
+        "set_person_at_home",
+        "set_look_in_access",
+        "set_camera_virtual_sensors",
+    }
+    needs_access_approver = any(change.kind in access_change_types for change in changes)
+    needs_resident_approver = any(change.kind == "set_media_sharing" for change in changes)
+    approver_ids = (member_id,)
+    approved_by_ids = approver_ids
+    approval_mode = "caller_only"
+    if needs_access_approver or needs_resident_approver:
+        row = connection.execute(
+            """SELECT id FROM app.members
+                 WHERE home_id = %s AND user_id IS DISTINCT FROM %s
+                   AND invite_status = 'accepted'
+                   AND (NOT %s OR role IN ('holder', 'manager'))
+                   AND (NOT %s OR is_person_at_home IS TRUE)
+                 ORDER BY id LIMIT 1""",
+            (home_id, user_id, needs_access_approver, needs_resident_approver),
+        ).fetchone()
+        if row is None:
+            approver_user_id, approver_id = uuid4(), uuid4()
+            connection.execute(
+                "INSERT INTO app.users (id, display_name) VALUES (%s, 'Independent approver')",
+                (approver_user_id,),
+            )
+            approver_role = "manager" if needs_access_approver else "circle_member"
+            connection.execute(
+                """INSERT INTO app.members (
+                       id, home_id, user_id, short_ref, display_name, role,
+                       is_person_at_home, invite_status
+                   ) VALUES (%s, %s, %s, %s, 'Independent approver', %s, %s, 'accepted')""",
+                (
+                    approver_id,
+                    home_id,
+                    approver_user_id,
+                    f"approver-{approver_id}",
+                    approver_role,
+                    needs_resident_approver,
+                ),
+            )
+        else:
+            if not isinstance(row[0], UUID):
+                raise RuntimeError("Postgres returned an invalid approver membership ID")
+            approver_id = row[0]
+        approver_ids = (approver_id,)
+        approved_by_ids = approver_ids
+        approval_mode = "multi_party"
     connection.execute(
         """
         INSERT INTO app.pending_confirmations (
             id, home_id, actor_member_id, actor_user_id, actor_role,
-            actor_can_look_in, elicitation_id, approval_mode, channel,
+            actor_can_look_in, actor_is_person_at_home, elicitation_id, approval_mode, channel,
             required_approver_ids, approved_by_ids, changes, batch_hash,
             status, expires_at
         ) VALUES (
-            %s, %s, %s, %s, %s, FALSE, %s, 'caller_only', 'app',
+            %s, %s, %s, %s, %s, FALSE, %s, %s, %s, 'app',
             %s, %s, %s, %s, 'approved', %s
         )
         """,
@@ -91,9 +147,11 @@ def _approved_confirmation(
             member_id,
             user_id,
             actor_role,
+            actor_is_person_at_home,
             f"elicit-{confirmation_id}",
-            [member_id],
-            [member_id],
+            approval_mode,
+            list(approver_ids),
+            list(approved_by_ids),
             Jsonb([change.as_json() for change in changes]),
             digest,
             expires_at,
@@ -106,17 +164,117 @@ def _approved_confirmation(
         actor_user_id=user_id,
         actor_role=actor_role,
         actor_can_look_in=False,
+        actor_is_person_at_home=actor_is_person_at_home,
         elicitation_id=f"elicit-{confirmation_id}",
         langgraph_thread_id=None,
-        approval_mode="caller_only",
+        approval_mode=approval_mode,
         channel="app",
-        required_approver_ids=(member_id,),
-        approved_by_ids=(member_id,),
+        required_approver_ids=approver_ids,
+        approved_by_ids=approved_by_ids,
         changes=tuple(change.as_json() for change in changes),
         batch_hash=digest,
         status="approved",
         expires_at=expires_at,
     )
+
+
+def test_resident_can_clear_own_flag_without_revoking_membership(
+    home_and_holder: tuple[UUID, UUID, UUID],
+) -> None:
+    """An active resident can leave while keeping their access level."""
+    home_id = home_and_holder[0]
+    resident_user_id, resident_member_id = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute("INSERT INTO app.users (id) VALUES (%s)", (resident_user_id,))
+        connection.execute(
+            """INSERT INTO app.members (
+                   id, home_id, user_id, short_ref, display_name, role,
+                   is_person_at_home, invite_status
+               ) VALUES (%s, %s, %s, 'resident-self', 'Resident',
+                         'manager', TRUE, 'accepted')""",
+            (resident_member_id, home_id, resident_user_id),
+        )
+        change = ValidatedChange("remove_member", {"member_id": "resident-self"})
+        confirmation = _approved_confirmation(
+            connection,
+            home_id=home_id,
+            user_id=resident_user_id,
+            member_id=resident_member_id,
+            changes=(change,),
+            now=now,
+            actor_role="manager",
+            actor_is_person_at_home=True,
+        )
+
+        apply_confirmed_changes(connection, confirmation, now)
+
+        assert connection.execute(
+            "SELECT role, is_person_at_home, invite_status FROM app.members WHERE id = %s",
+            (resident_member_id,),
+        ).fetchone() == ("manager", False, "accepted")
+        assert connection.execute(
+            "SELECT actor_role, actor_is_person_at_home FROM app.change_log "
+            "WHERE confirmation_id = %s",
+            (confirmation.id,),
+        ).fetchone() == ("manager", True)
+
+
+def test_manager_cannot_remove_holder_or_sole_resident(
+    home_and_holder: tuple[UUID, UUID, UUID],
+) -> None:
+    """Member removal protects the account holder and last flagged resident."""
+    home_id, _, holder_member_id = home_and_holder
+    manager_user_id, manager_member_id = uuid4(), uuid4()
+    resident_user_id, resident_member_id = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute(
+            "INSERT INTO app.users (id) VALUES (%s), (%s)",
+            (manager_user_id, resident_user_id),
+        )
+        connection.execute(
+            """INSERT INTO app.members (
+                   id, home_id, user_id, short_ref, display_name, role,
+                   invite_status, is_person_at_home
+               ) VALUES (%s, %s, %s, 'manager-actor', 'Manager', 'manager', 'accepted', FALSE),
+                        (%s, %s, %s, 'sole-resident', 'Resident',
+                         'circle_member', 'accepted', TRUE)""",
+            (
+                manager_member_id,
+                home_id,
+                manager_user_id,
+                resident_member_id,
+                home_id,
+                resident_user_id,
+            ),
+        )
+        for target, expected_error in (
+            ("holder-fixture", "account holder cannot be removed"),
+            ("sole-resident", "sole accepted person-at-home member"),
+        ):
+            change = ValidatedChange("remove_member", {"member_id": target})
+            confirmation = _approved_confirmation(
+                connection,
+                home_id=home_id,
+                user_id=manager_user_id,
+                member_id=manager_member_id,
+                changes=(change,),
+                now=now,
+                actor_role="manager",
+            )
+            with (
+                pytest.raises(ChangeApplicationError, match=expected_error),
+                connection.transaction(),
+            ):
+                apply_confirmed_changes(connection, confirmation, now)
+
+        assert connection.execute(
+            "SELECT invite_status FROM app.members WHERE id = %s", (holder_member_id,)
+        ).fetchone() == ("accepted",)
+        assert connection.execute(
+            "SELECT invite_status FROM app.members WHERE id = %s", (resident_member_id,)
+        ).fetchone() == ("accepted",)
 
 
 def test_apply_is_atomic_idempotent_and_undo_restores_before_values(
@@ -211,9 +369,9 @@ def test_failed_batch_rolls_back_target_and_audit_rows(
             connection.rollback()
 
 
-@pytest.mark.parametrize("actor_role", ["person_at_home", "circle_member"])
+@pytest.mark.parametrize("actor_role", ["circle_member"])
 def test_non_manager_cannot_change_another_membership_or_alerts(
-    home_and_holder: tuple[UUID, UUID, UUID], actor_role: SessionRole
+    home_and_holder: tuple[UUID, UUID, UUID], actor_role: MemberAccessRole
 ) -> None:
     """Self-scoped roles cannot target another member with member actions."""
     home_id, user_id, _holder_id = home_and_holder
@@ -403,6 +561,7 @@ def test_mcp_boundary_revalidates_identity_and_approved_batch(
         member_id=member_id,
         home_id=home_id,
         role="holder",
+        is_person_at_home=False,
         can_look_in=False,
         channel="app",
     )
@@ -660,7 +819,7 @@ def test_member_and_home_change_types_update_their_owned_rows(
             )
             for changes in changes_by_batch:
                 member_id = manager_id if changes[0].kind == "set_alert_preferences" else holder_id
-                actor_role: SessionRole = "manager" if member_id == manager_id else "holder"
+                actor_role: MemberAccessRole = "manager" if member_id == manager_id else "holder"
                 confirmation = _approved_confirmation(
                     connection,
                     home_id=home_id,
@@ -891,6 +1050,7 @@ def test_multi_party_confirmation_enqueues_one_durable_approver_notice(
         member_id=member_id,
         home_id=home_id,
         role="holder",
+        is_person_at_home=False,
         can_look_in=False,
         channel="app",
     )
@@ -901,8 +1061,9 @@ def test_multi_party_confirmation_enqueues_one_durable_approver_notice(
             connection.execute(
                 """
                 INSERT INTO app.members (
-                    id, home_id, user_id, short_ref, display_name, role, invite_status
-                ) VALUES (%s, %s, %s, %s, 'Person at home', 'person_at_home', 'accepted')
+                    id, home_id, user_id, short_ref, display_name, role,
+                    is_person_at_home, invite_status
+                ) VALUES (%s, %s, %s, %s, 'Person at home', 'circle_member', TRUE, 'accepted')
                 """,
                 (person_member_id, home_id, person_user_id, f"person-{new_ulid()}"),
             )
@@ -912,7 +1073,7 @@ def test_multi_party_confirmation_enqueues_one_durable_approver_notice(
                 changes=changes,
                 approval_mode="multi_party",
                 channel="app",
-                required_approver_ids=(member_id, person_member_id),
+                required_approver_ids=(person_member_id,),
                 now=now,
             )
             duplicate, duplicate_created = create_pending_confirmation(
@@ -921,7 +1082,7 @@ def test_multi_party_confirmation_enqueues_one_durable_approver_notice(
                 changes=changes,
                 approval_mode="multi_party",
                 channel="app",
-                required_approver_ids=(member_id, person_member_id),
+                required_approver_ids=(person_member_id,),
                 now=now,
             )
 

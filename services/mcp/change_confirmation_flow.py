@@ -85,7 +85,7 @@ def active_person_at_home_ids(
     rows = connection.execute(
         """
         SELECT id FROM app.members
-        WHERE home_id = %s AND role = 'person_at_home' AND invite_status = 'accepted'
+        WHERE home_id = %s AND is_person_at_home IS TRUE AND invite_status = 'accepted'
         ORDER BY id
         """,
         (home_id,),

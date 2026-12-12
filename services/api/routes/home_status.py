@@ -35,12 +35,7 @@ def _active_home_id(conn: Connection[tuple[object, ...]], user_id: UUID) -> UUID
         FROM app.members AS member
         JOIN app.homes AS home ON home.id = member.home_id
         WHERE member.user_id = %s AND member.invite_status = 'accepted'
-        ORDER BY CASE member.role
-            WHEN 'person_at_home' THEN 0
-            WHEN 'holder' THEN 1
-            WHEN 'manager' THEN 2
-            ELSE 3
-        END, home.created_at, home.id
+        ORDER BY member.is_person_at_home DESC, home.created_at, home.id
         LIMIT 1
         """,
         (user_id,),

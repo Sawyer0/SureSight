@@ -21,6 +21,7 @@ _ALL_CHANGE_TYPES: tuple[str, ...] = (
     "update_member",
     "remove_member",
     "set_manager",
+    "set_person_at_home",
     "set_escalation_order",
     "set_daily_check_in",
     "set_look_in_access",
@@ -43,7 +44,12 @@ CHANGE_TYPES_BY_ROLE: dict[SessionRole, tuple[str, ...]] = {
     "manager": tuple(
         kind
         for kind in _ALL_CHANGE_TYPES
-        if kind not in {"set_manager", "set_look_in_access", "set_look_in_pause", "delete_all_data"}
+        if kind not in {
+            "set_manager",
+            "set_look_in_access",
+            "set_look_in_pause",
+            "delete_all_data",
+        }
     ),
     "circle_member": (),
     "system_agent": (),

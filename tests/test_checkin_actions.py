@@ -77,7 +77,7 @@ def test_later_schedules_one_30_minute_retry_and_never_confirms(
         check_in_id=check_in_id,
         member_id=member_id,
         user_id=user_id,
-        member_role="person_at_home",
+        member_role="circle_member",
         channel="alexa",
         answer="later",
         now=now,
@@ -106,7 +106,7 @@ def test_later_schedules_one_30_minute_retry_and_never_confirms(
             check_in_id=check_in_id,
             member_id=member_id,
             user_id=user_id,
-            member_role="person_at_home",
+            member_role="circle_member",
             channel="alexa",
             answer="later",
             now=now + timedelta(minutes=30),
@@ -135,8 +135,8 @@ class _CheckInActionConnection:
         self.missed_timeout_statement = ""
 
     def execute(self, statement: str, parameters: object = None) -> _CheckInCursor:
-        if "SELECT user_id, role FROM app.members" in statement:
-            return _CheckInCursor((self.user_id, "person_at_home"))
+        if "SELECT user_id, role, is_person_at_home FROM app.members" in statement:
+            return _CheckInCursor((self.user_id, "circle_member", True))
         if "SELECT checkins_enabled FROM app.homes" in statement:
             return _CheckInCursor((True,))
         if "SELECT status FROM app.check_ins" in statement:
@@ -186,8 +186,9 @@ def checkin_members() -> Iterator[tuple[UUID, UUID, UUID, UUID, UUID]]:
         connection.execute(
             """
             INSERT INTO app.members (
-                id, home_id, user_id, short_ref, display_name, role, invite_status
-            ) VALUES (%s, %s, %s, %s, 'Resident', 'person_at_home', 'accepted')
+                id, home_id, user_id, short_ref, display_name, role, is_person_at_home,
+                invite_status
+            ) VALUES (%s, %s, %s, %s, 'Resident', 'circle_member', TRUE, 'accepted')
             """,
             (resident_id, home_id, resident_user_id, f"m-{uuid4().hex[:8]}"),
         )
@@ -209,6 +210,18 @@ def test_checkin_requires_opt_in_and_person_at_home_consent(
             "SELECT checkins_enabled FROM app.homes WHERE id = %s", (home_id,)
         ).fetchone() == (False,)
         assert not check_in_consent_active(connection, home_id)
+        with pytest.raises(CheckInError, match="verified resident"):
+            answer_check_in(
+                connection,
+                home_id=home_id,
+                check_in_id=uuid4(),
+                member_id=holder_id,
+                user_id=holder_user_id,
+                member_role="holder",
+                channel="app",
+                answer="okay",
+                now=now,
+            )
         with pytest.raises(CheckInError, match="has not accepted"):
             create_extra_check_in(
                 connection,
@@ -247,11 +260,12 @@ def test_checkin_requires_opt_in_and_person_at_home_consent(
         ).fetchone() == (True,)
         assert connection.execute(
             """
-            SELECT member_id, accepted_at, channel, consent_text_version
+            SELECT member_id, accepted_at, channel, consent_text_version,
+                   actor_role, actor_is_person_at_home
             FROM app.home_consents WHERE home_id = %s AND purpose = 'check_ins'
             """,
             (home_id,),
-        ).fetchone() == (resident_id, now, "app", "check-ins-v1")
+        ).fetchone() == (resident_id, now, "app", "check-ins-v1", "circle_member", True)
         check_in_id = create_extra_check_in(
             connection,
             home_id=home_id,
@@ -283,7 +297,7 @@ def test_checkin_requires_opt_in_and_person_at_home_consent(
                 check_in_id=check_in_id,
                 member_id=resident_id,
                 user_id=resident_user_id,
-                member_role="person_at_home",
+                member_role="circle_member",
                 channel="alexa",
                 answer="later",
                 now=now,
@@ -297,7 +311,7 @@ def test_checkin_requires_opt_in_and_person_at_home_consent(
                 check_in_id=check_in_id,
                 member_id=resident_id,
                 user_id=resident_user_id,
-                member_role="person_at_home",
+                member_role="circle_member",
                 channel="app",
                 answer="later",
                 now=now,
@@ -309,13 +323,18 @@ def test_checkin_requires_opt_in_and_person_at_home_consent(
                 check_in_id=check_in_id,
                 member_id=resident_id,
                 user_id=resident_user_id,
-                member_role="person_at_home",
+                member_role="circle_member",
                 channel="sms",
                 answer="away",
                 now=now,
             )
             == "AWAY"
         )
+        assert connection.execute(
+            """SELECT confirmed_by_member_id, confirmed_by_user_id, confirmed_by_role,
+                      confirmed_by_is_person_at_home FROM app.check_ins WHERE id = %s""",
+            (check_in_id,),
+        ).fetchone() == (resident_id, resident_user_id, "circle_member", True)
         help_check_in_id = create_extra_check_in(
             connection,
             home_id=home_id,
@@ -324,6 +343,11 @@ def test_checkin_requires_opt_in_and_person_at_home_consent(
             member_role="holder",
             now=now,
         )
+        assert connection.execute(
+            """SELECT created_by_member_id, created_by_user_id, created_by_role,
+                      created_by_is_person_at_home FROM app.check_ins WHERE id = %s""",
+            (help_check_in_id,),
+        ).fetchone() == (holder_id, holder_user_id, "holder", False)
         assert connection.execute(
             """
             SELECT count FROM app.usage_counters
@@ -338,7 +362,7 @@ def test_checkin_requires_opt_in_and_person_at_home_consent(
                 check_in_id=help_check_in_id,
                 member_id=resident_id,
                 user_id=resident_user_id,
-                member_role="person_at_home",
+                member_role="circle_member",
                 channel="app",
                 answer="help",
                 now=now,
@@ -347,12 +371,14 @@ def test_checkin_requires_opt_in_and_person_at_home_consent(
         )
         emergency = connection.execute(
             """
-            SELECT id, reason, status FROM app.emergencies
+            SELECT id, reason, status, opened_by_member_id, opened_by_user_id,
+                   opened_by_role, opened_by_is_person_at_home FROM app.emergencies
             WHERE home_id = %s AND check_in_id = %s
             """,
             (home_id, help_check_in_id),
         ).fetchone()
-        assert emergency is not None and emergency[1:] == ("check_in_help", "open")
+        assert emergency is not None and emergency[1:3] == ("check_in_help", "open")
+        assert emergency[3:] == (resident_id, resident_user_id, "circle_member", True)
         assert connection.execute(
             """
             SELECT kind, payload->>'emergency_id' FROM app.worker_jobs

@@ -63,6 +63,7 @@ def asgi_member_session() -> Iterator[MemberSession]:
         member_id=member_id,
         home_id=home_id,
         role="manager",
+        is_person_at_home=False,
         can_look_in=True,
         channel="app",
         thread_id=f"asgi-{new_ulid()}",

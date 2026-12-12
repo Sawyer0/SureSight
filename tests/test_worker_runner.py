@@ -60,9 +60,9 @@ def opted_in_home() -> Iterator[tuple[UUID, UUID, UUID, UUID, UUID]]:
         )
         connection.execute(
             """INSERT INTO app.members (id, home_id, user_id, short_ref, display_name,
-                       role, invite_status, escalation_rank)
-               VALUES (%s, %s, %s, %s, 'Holder', 'holder', 'accepted', 1),
-                      (%s, %s, %s, %s, 'Resident', 'person_at_home', 'accepted', NULL)""",
+                       role, is_person_at_home, invite_status, escalation_rank)
+               VALUES (%s, %s, %s, %s, 'Holder', 'holder', FALSE, 'accepted', 1),
+                      (%s, %s, %s, %s, 'Resident', 'circle_member', TRUE, 'accepted', NULL)""",
             (
                 holder_id,
                 home_id,
@@ -443,7 +443,7 @@ def test_emergency_waves_allow_each_rank_its_configured_response_window(
         )
         connection.execute(
             """UPDATE app.members SET escalation_rank = 2, gets = ARRAY['emergencies']::text[]
-               WHERE home_id = %s AND role = 'person_at_home'""",
+               WHERE home_id = %s AND is_person_at_home IS TRUE""",
             (home_id,),
         )
         connection.execute(

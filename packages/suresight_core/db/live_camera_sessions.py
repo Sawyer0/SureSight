@@ -43,6 +43,7 @@ def consume_live_camera_ticket(
            WHERE ticket.ticket_id = %s AND ticket.user_id = %s
              AND ticket.member_id = %s AND ticket.home_id = %s
              AND ticket.device_id = %s AND ticket.role = %s
+             AND ticket.is_person_at_home = %s
              AND ticket.status = 'issued' AND ticket.ticket_used_at IS NULL
              AND ticket.ticket_expires_at > %s
              AND device.id = ticket.device_id AND device.home_id = ticket.home_id
@@ -57,6 +58,7 @@ def consume_live_camera_ticket(
             claims.home_id,
             claims.camera_id,
             claims.role,
+            claims.is_person_at_home,
             now,
         ),
     ).fetchone()

@@ -20,6 +20,7 @@ from services.agent.settings import Settings
 from services.agent.tracing import agent_trace_context
 
 from suresight_core.authz.session_tokens import (
+    MemberAccessRole,
     SessionChannel,
     SessionClaims,
     mint_session_token,
@@ -55,7 +56,8 @@ class ResumeRequest(BaseModel):
     user_id: UUID
     member_id: UUID
     home_id: UUID
-    role: Literal["holder", "manager", "person_at_home", "circle_member"]
+    role: MemberAccessRole
+    is_person_at_home: bool
     can_look_in: bool
     channel: Literal["app", "sms", "alexa"]
     request_id: str | None = None
@@ -105,6 +107,7 @@ def register_resume_route(
             member_id=request.member_id,
             home_id=request.home_id,
             role=request.role,
+            is_person_at_home=request.is_person_at_home,
             can_look_in=request.can_look_in,
             channel=session_channel(request.channel),
             thread_id=request.thread_id,

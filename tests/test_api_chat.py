@@ -22,7 +22,7 @@ async def test_chat_uses_verified_membership_and_returns_owned_thread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user_id, member_id, home_id = uuid4(), uuid4(), uuid4()
-    connection = FakeConnection(member_id)
+    connection = FakeConnection(member_id, is_person_at_home=True)
 
     def connect_fake(
         _database_url: str, *, autocommit: bool, prepare_threshold: int | None
@@ -64,6 +64,7 @@ async def test_chat_uses_verified_membership_and_returns_owned_thread(
     assert forwarded[0]["member_id"] == str(member_id)
     assert forwarded[0]["home_id"] == str(home_id)
     assert forwarded[0]["role"] == "holder"
+    assert forwarded[0]["is_person_at_home"] is True
     assert forwarded[0]["thread_id"] == response.headers["x-suresight-thread-id"]
     assert connection.inserted_thread == response.headers["x-suresight-thread-id"]
 
@@ -130,8 +131,9 @@ class FakeResult:
 
 
 class FakeConnection:
-    def __init__(self, member_id: UUID) -> None:
+    def __init__(self, member_id: UUID, *, is_person_at_home: bool = False) -> None:
         self.member_id = member_id
+        self.is_person_at_home = is_person_at_home
         self.inserted_thread: str | None = None
 
     def __enter__(self) -> FakeConnection:
@@ -144,8 +146,8 @@ class FakeConnection:
         return nullcontext()
 
     def execute(self, query: str, params: tuple[object, ...]) -> FakeResult:
-        if "SELECT id, role, can_look_in FROM app.members" in query:
-            return FakeResult((self.member_id, "holder", False))
+        if "SELECT id, role, is_person_at_home, can_look_in FROM app.members" in query:
+            return FakeResult((self.member_id, "holder", self.is_person_at_home, False))
         if "INSERT INTO app.agent_threads" in query:
             self.inserted_thread = str(params[0])
             return FakeResult((self.inserted_thread,))

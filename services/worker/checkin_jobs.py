@@ -109,7 +109,7 @@ def dispatch_check_in_due(
     if not delivery_retry:
         _start_check_in_sensor(connection, job, check_in_id, home_id, now)
     resident = connection.execute(
-        """SELECT id FROM app.members WHERE home_id = %s AND role = 'person_at_home'
+        """SELECT id FROM app.members WHERE home_id = %s AND is_person_at_home IS TRUE
            AND invite_status = 'accepted' ORDER BY id LIMIT 1""",
         (home_id,),
     ).fetchone()

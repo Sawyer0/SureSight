@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from psycopg import Connection
 from pydantic import BaseModel, ConfigDict
 
+from suresight_core.authz.session_tokens import MemberAccessRole
 from suresight_core.changes.confirmation_rows import confirmation_from_row
 from suresight_core.changes.confirmations import supersede_pending_confirmation
 from suresight_core.jobs.ids import new_ulid
@@ -28,7 +29,8 @@ class SupersededResume(BaseModel):
     user_id: UUID
     member_id: UUID
     home_id: UUID
-    role: Literal["holder", "manager", "person_at_home", "circle_member"]
+    role: MemberAccessRole
+    is_person_at_home: bool
     can_look_in: bool
     channel: Literal["app", "sms", "alexa"]
     request_id: str
@@ -45,7 +47,8 @@ def supersede_thread_confirmation(
     with connection.transaction():
         rows = connection.execute(
             """SELECT confirmation.id, confirmation.home_id, confirmation.actor_member_id,
-                      member.user_id, member.role, member.can_look_in,
+                      confirmation.actor_user_id, confirmation.actor_role,
+                      confirmation.actor_can_look_in, confirmation.actor_is_person_at_home,
                       confirmation.elicitation_id, confirmation.langgraph_thread_id,
                       confirmation.approval_mode, confirmation.channel,
                       confirmation.required_approver_ids, confirmation.approved_by_ids,
@@ -78,23 +81,17 @@ def supersede_thread_confirmation(
             return None
         if len(rows) != 1:
             raise HTTPException(status_code=409, detail="Chat thread has multiple open approvals")
-        confirmation = confirmation_from_row(rows[0])
+        confirmation_row = rows[0]
+        confirmation = confirmation_from_row(confirmation_row)
         transition = supersede_pending_confirmation(connection, confirmation.id, now)
         if not transition.changed:
             return None
         cancelled = transition.confirmation
         if cancelled.langgraph_thread_id is None:
             raise RuntimeError("Superseded confirmation has no LangGraph thread")
-        if cancelled.actor_role == "holder":
-            role = "holder"
-        elif cancelled.actor_role == "manager":
-            role = "manager"
-        elif cancelled.actor_role == "person_at_home":
-            role = "person_at_home"
-        elif cancelled.actor_role == "circle_member":
-            role = "circle_member"
-        else:
+        if cancelled.actor_role not in {"holder", "manager", "circle_member"}:
             raise RuntimeError("Persisted caller-only confirmation has an invalid role")
+        role = cancelled.actor_role
         return SupersededResume(
             confirmation_id=cancelled.id,
             action="cancel",
@@ -105,6 +102,7 @@ def supersede_thread_confirmation(
             member_id=cancelled.actor_member_id,
             home_id=cancelled.home_id,
             role=role,
+            is_person_at_home=cancelled.actor_is_person_at_home,
             can_look_in=cancelled.actor_can_look_in,
             channel=cancelled.channel,
             request_id=new_ulid(),

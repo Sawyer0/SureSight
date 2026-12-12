@@ -25,7 +25,7 @@ class ResumeRecorder:
     """Capture resume requests without replacing the real database path."""
 
     def __init__(self) -> None:
-        self.requests: list[tuple[UUID, ConfirmationAction, str | None]] = []
+        self.requests: list[tuple[UUID, ConfirmationAction, bool, str | None]] = []
 
     def resume(
         self,
@@ -33,7 +33,9 @@ class ResumeRecorder:
         action: ConfirmationAction,
         request_id: str | None = None,
     ) -> None:
-        self.requests.append((confirmation.id, action, request_id))
+        self.requests.append(
+            (confirmation.id, action, confirmation.actor_is_person_at_home, request_id)
+        )
 
 
 @pytest.fixture
@@ -57,26 +59,29 @@ def approval_fixture() -> Iterator[tuple[UUID, UUID, tuple[UUID, ...], UUID]]:
             connection.execute(
                 """
                 INSERT INTO app.members (
-                    id, home_id, user_id, short_ref, display_name, role, invite_status
-                ) VALUES (%s, %s, %s, %s, 'Approver', %s, 'accepted')
+                    id, home_id, user_id, short_ref, display_name, role,
+                    is_person_at_home, invite_status
+                ) VALUES (%s, %s, %s, %s, 'Approver', %s, %s, 'accepted')
                 """,
                 (
                     member_id,
                     home_id,
                     user_id,
                     f"api-member-{member_id}",
-                    "holder" if index == 0 else "person_at_home",
+                    "holder" if index == 0 else "circle_member",
+                    index != 0,
                 ),
             )
         connection.execute(
             """
             INSERT INTO app.pending_confirmations (
                 id, home_id, actor_member_id, actor_user_id, actor_role,
-                actor_can_look_in, elicitation_id, approval_mode, channel,
+                actor_can_look_in, actor_is_person_at_home, elicitation_id,
+                approval_mode, channel,
                 required_approver_ids, approved_by_ids, changes, batch_hash,
                 status, expires_at
             ) VALUES (
-                %s, %s, %s, %s, 'holder', FALSE, %s, 'multi_party', 'app',
+                %s, %s, %s, %s, 'holder', FALSE, FALSE, %s, 'multi_party', 'app',
                 %s, %s, %s, %s, 'pending', %s
             )
             """,
@@ -128,11 +133,11 @@ def caller_confirmation_fixture() -> Iterator[tuple[UUID, UUID]]:
             """
             INSERT INTO app.pending_confirmations (
                 id, home_id, actor_member_id, actor_user_id, actor_role,
-                actor_can_look_in, elicitation_id, langgraph_thread_id,
+                actor_can_look_in, actor_is_person_at_home, elicitation_id, langgraph_thread_id,
                 approval_mode, channel, required_approver_ids, approved_by_ids,
                 changes, batch_hash, status, expires_at
             ) VALUES (
-                %s, %s, %s, %s, 'holder', FALSE, %s, 'thread-caller-01',
+                %s, %s, %s, %s, 'holder', FALSE, FALSE, %s, 'thread-caller-01',
                 'caller_only', 'app', %s, ARRAY[]::uuid[], %s, %s, 'pending', %s
             )
             """,
@@ -225,7 +230,7 @@ def test_person_at_home_approval_applies_inside_transaction_and_notifies_caller(
     response = _client(user_id, recorder).post(
         f"/confirm/{confirmation_id}", json={"action": "accept"}
     )
-    assert response.status_code == 202
+    assert response.status_code == 202, response.text
     assert response.json() == {"status": "applied"}
     assert recorder.requests == []
     with connect(DatabaseSettings.load().database_url) as connection:
@@ -276,8 +281,9 @@ def test_duplicate_caller_approval_resumes_once_and_does_not_apply_inline(
     assert first.json() == second.json() == {"status": "approved"}
     assert len(recorder.requests) == 1
     assert recorder.requests[0][:2] == (confirmation_id, "accept")
-    assert isinstance(recorder.requests[0][2], str)
-    assert require_ulid(recorder.requests[0][2]) == recorder.requests[0][2]
+    assert recorder.requests[0][2] is False
+    assert isinstance(recorder.requests[0][3], str)
+    assert require_ulid(recorder.requests[0][3]) == recorder.requests[0][3]
     with connect(DatabaseSettings.load().database_url) as connection:
         assert connection.execute(
             "SELECT away_note FROM app.homes WHERE holder_user_id = %s", (user_id,)
@@ -298,8 +304,9 @@ def test_declined_caller_confirmation_never_changes_target_state(
     assert response.json() == {"status": "declined"}
     assert len(recorder.requests) == 1
     assert recorder.requests[0][:2] == (confirmation_id, "decline")
-    assert isinstance(recorder.requests[0][2], str)
-    assert require_ulid(recorder.requests[0][2]) == recorder.requests[0][2]
+    assert recorder.requests[0][2] is False
+    assert isinstance(recorder.requests[0][3], str)
+    assert require_ulid(recorder.requests[0][3]) == recorder.requests[0][3]
     with connect(DatabaseSettings.load().database_url) as connection:
         assert connection.execute(
             "SELECT away_note FROM app.homes WHERE holder_user_id = %s", (user_id,)
@@ -309,18 +316,17 @@ def test_declined_caller_confirmation_never_changes_target_state(
 def test_final_multi_party_approval_rejects_changed_initiator_membership(
     approval_fixture: tuple[UUID, UUID, tuple[UUID, ...], UUID],
 ) -> None:
-    """A valid second approver cannot apply a batch after its initiator is demoted."""
+    """A valid second approver cannot apply a batch after initiator permissions change."""
     home_id, confirmation_id, member_ids, responder_user_id = approval_fixture
     with connect(DatabaseSettings.load().database_url) as connection:
         connection.execute(
-            "UPDATE app.members SET role = 'manager' WHERE id = %s",
+            "UPDATE app.members SET can_look_in = TRUE WHERE id = %s",
             (member_ids[0],),
         )
 
     response = _client(responder_user_id).post(
         f"/confirm/{confirmation_id}", json={"action": "accept"}
     )
-
     assert response.status_code == 403
     with connect(DatabaseSettings.load().database_url) as connection:
         assert connection.execute(

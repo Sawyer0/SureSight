@@ -32,11 +32,20 @@ def create_export(
     export_id = uuid4()
     row = connection.execute(
         """
-        INSERT INTO app.data_exports (id, home_id, requested_by_member_id, confirmation_id)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO app.data_exports (
+            id, home_id, requested_by_member_id, confirmation_id,
+            requested_by_role, requested_by_is_person_at_home
+        ) VALUES (%s, %s, %s, %s, %s, %s)
         RETURNING to_jsonb(data_exports)
         """,
-        (export_id, confirmation.home_id, confirmation.actor_member_id, confirmation.id),
+        (
+            export_id,
+            confirmation.home_id,
+            confirmation.actor_member_id,
+            confirmation.id,
+            confirmation.actor_role,
+            confirmation.actor_is_person_at_home,
+        ),
     ).fetchone()
     if row is None:
         raise RuntimeError("Postgres did not return the data export request")
@@ -89,8 +98,9 @@ def create_watch(
         """
         INSERT INTO app.watches (
             id, home_id, device_id, created_by_member_id, question, expires_at,
-            at_times, every_minutes, notify_member_ids
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s::time[], %s, %s)
+            at_times, every_minutes, notify_member_ids, created_by_role,
+            created_by_is_person_at_home
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s::time[], %s, %s, %s, %s)
         RETURNING to_jsonb(watches)
         """,
         (
@@ -103,6 +113,8 @@ def create_watch(
             cast(list[str] | None, at_values),
             every_minutes,
             [uuid_from_text(item) for item in string_list_param(params, "notify")],
+            confirmation.actor_role,
+            confirmation.actor_is_person_at_home,
         ),
     ).fetchone()
     if row is None:

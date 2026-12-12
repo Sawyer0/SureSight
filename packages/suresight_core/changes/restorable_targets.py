@@ -32,6 +32,7 @@ RESTORABLE_FIELDS: dict[str, set[str]] = {
         "escalation_rank",
         "role",
         "invite_status",
+        "is_person_at_home",
         "can_look_in",
         "channels",
         "quiet_hours",
@@ -40,6 +41,8 @@ RESTORABLE_FIELDS: dict[str, set[str]] = {
     "watches": {
         "device_id",
         "created_by_member_id",
+        "created_by_role",
+        "created_by_is_person_at_home",
         "question",
         "crop_bbox",
         "last_crop_digest",
@@ -54,6 +57,8 @@ RESTORABLE_FIELDS: dict[str, set[str]] = {
     "member_invitations": {"member_id", "contact", "token_hash", "status", "expires_at"},
     "data_exports": {
         "requested_by_member_id",
+        "requested_by_role",
+        "requested_by_is_person_at_home",
         "confirmation_id",
         "status",
         "object_key",

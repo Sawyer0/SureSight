@@ -27,12 +27,12 @@ def reconcile_daily_check_ins(connection: Connection[tuple[object, ...]], now: d
                  SELECT 1 FROM app.home_consents consent
                  JOIN app.members resident ON resident.id = consent.member_id
                  WHERE consent.home_id = home.id AND consent.purpose = 'check_ins'
-                   AND consent.revoked_at IS NULL AND resident.role = 'person_at_home'
+                   AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
                    AND resident.invite_status = 'accepted'
              )
              AND NOT EXISTS (
                  SELECT 1 FROM app.members owner
-                 WHERE owner.home_id = home.id AND owner.role = 'person_at_home'
+                 WHERE owner.home_id = home.id AND owner.is_person_at_home IS TRUE
                    AND owner.invite_status = 'accepted' AND owner.user_id IS NULL
              )"""
     ).fetchall()

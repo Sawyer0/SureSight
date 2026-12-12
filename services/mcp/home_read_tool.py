@@ -42,7 +42,7 @@ def create_home_read_tool() -> Callable[..., object]:
             )
         claims = claims_value
         pool = cast(ConnectionPool[Connection[dict[str, object]]], pool_value)
-        if view not in home_views_for_role(claims.role):
+        if view not in home_views_for_role(claims.role, claims.is_person_at_home):
             return ToolResult(
                 content=f"VIEW_NOT_ALLOWED: {claims.role} cannot read {view}", is_error=True
             )

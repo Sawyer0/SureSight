@@ -216,6 +216,7 @@ def build_request(
         member_id=uuid4(),
         home_id=uuid4(),
         role="holder",
+        is_person_at_home=False,
         can_look_in=False,
         request_id=request_id,
         thread_id="thread-1",

@@ -29,6 +29,8 @@ from suresight_core.changes.contracts import (
     canonical_batch_hash,
     validate_change_batch,
 )
+from suresight_core.changes.device_changes import apply_resident_camera_preferences
+from suresight_core.changes.target_rows import resolve_device
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.crypto import TokenKeyring
 
@@ -87,7 +89,9 @@ async def _propose_change(
     claimed_home_id, claimed_member_id = home_scope
 
     try:
-        validated = validate_change_batch(claims.role, changes)
+        validated = validate_change_batch(
+            claims.role, changes, is_person_at_home=claims.is_person_at_home
+        )
     except SureSightError as error:
         return error_result(error)
     except (TypeError, ValueError) as error:
@@ -108,7 +112,9 @@ async def _propose_change(
         return prepared
     changes = prepared
     try:
-        validated = validate_change_batch(claims.role, changes)
+        validated = validate_change_batch(
+            claims.role, changes, is_person_at_home=claims.is_person_at_home
+        )
     except SureSightError as error:
         return error_result(error)
     except (TypeError, ValueError) as error:
@@ -166,31 +172,12 @@ def _persist_change(
             if prior is not None:
                 return route_existing_confirmation(claims, prior, app_origin)
 
-        required_ids = (member_id,)
-        approval_mode: ApprovalMode = "caller_only"
-        if "set_camera_virtual_sensors" in kinds:
-            required_ids = active_camera_settings_approver_ids(connection, home_id, member_id)
-            if not required_ids:
-                return ToolResult(
-                    content=(
-                        "CONFLICT: camera virtual-sensor settings require another accepted "
-                        "holder or manager to approve"
-                    ),
-                    is_error=True,
-                )
-            approval_mode = "multi_party"
-        elif "set_media_sharing" in kinds:
-            person_at_home_ids = active_person_at_home_ids(connection, home_id)
-            if len(person_at_home_ids) != 1:
-                return ToolResult(
-                    content=(
-                        "CONFLICT: set_media_sharing requires exactly one active "
-                        "person_at_home approver"
-                    ),
-                    is_error=True,
-                )
-            required_ids = (member_id, person_at_home_ids[0])
-            approval_mode = "multi_party"
+        approver_selection = _select_change_approvers(
+            connection, claims, home_id, member_id, kinds, validated, now
+        )
+        if isinstance(approver_selection, ToolResult):
+            return approver_selection
+        required_ids, approval_mode = approver_selection
 
         return create_confirmation(
             connection,
@@ -201,6 +188,93 @@ def _persist_change(
             now,
             app_origin,
         )
+
+
+def _select_change_approvers(
+    connection: Connection[tuple[object, ...]],
+    claims: SessionClaims,
+    home_id: UUID,
+    member_id: UUID,
+    kinds: set[str],
+    validated: tuple[ValidatedChange, ...],
+    now: datetime,
+) -> tuple[tuple[UUID, ...], ApprovalMode] | ToolResult:
+    independent_access_changes = {
+        "invite_person_at_home",
+        "invite_member",
+        "set_manager",
+        "set_person_at_home",
+        "set_look_in_access",
+        "set_camera_virtual_sensors",
+    }
+    if kinds.intersection(independent_access_changes):
+        if "set_camera_virtual_sensors" in kinds and claims.is_person_at_home:
+            return _apply_direct_resident_camera_preferences(
+                connection, claims, home_id, member_id, validated, now
+            )
+        if claims.role not in {"holder", "manager"}:
+            return ToolResult(
+                content="FORBIDDEN_ROLE: this change requires holder or manager approval",
+                is_error=True,
+            )
+        approvers = active_camera_settings_approver_ids(connection, home_id, member_id)
+        if not approvers:
+            return ToolResult(
+                content=(
+                    "CONFLICT: this change requires another accepted holder or manager to approve"
+                ),
+                is_error=True,
+            )
+        return approvers, "multi_party"
+    if "set_media_sharing" in kinds:
+        residents = active_person_at_home_ids(connection, home_id)
+        if len(residents) != 1:
+            return ToolResult(
+                content="CONFLICT: set_media_sharing requires exactly one active resident approver",
+                is_error=True,
+            )
+        if residents[0] == member_id:
+            return ToolResult(
+                content="CONFLICT: another accepted person at home must approve media sharing",
+                is_error=True,
+            )
+        return (residents[0],), "multi_party"
+    return (member_id,), "caller_only"
+
+
+def _apply_direct_resident_camera_preferences(
+    connection: Connection[tuple[object, ...]],
+    claims: SessionClaims,
+    home_id: UUID,
+    member_id: UUID,
+    validated: tuple[ValidatedChange, ...],
+    now: datetime,
+) -> ToolResult:
+    if claims.user_id is None:
+        return ToolResult(
+            content="UNAUTHORIZED: verified resident user identity is unavailable",
+            is_error=True,
+        )
+    params = validated[0].params
+    device_reference = params.get("device_id")
+    if not isinstance(device_reference, str):
+        return ToolResult(content="VALIDATION: camera reference is invalid", is_error=True)
+    try:
+        with connection.transaction():
+            device_id = resolve_device(connection, home_id, device_reference)
+            apply_resident_camera_preferences(
+                connection,
+                home_id=home_id,
+                device_id=device_id,
+                actor_member_id=member_id,
+                actor_user_id=claims.user_id,
+                actor_role=claims.role,
+                params=params,
+                now=now,
+            )
+    except SureSightError as error:
+        return error_result(error)
+    return ToolResult(content="Applied resident camera preferences.")
 
 
 def _resume_confirmation(

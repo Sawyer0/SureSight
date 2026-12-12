@@ -91,6 +91,7 @@ def member_session() -> Iterator[MemberSession]:
         member_id=member_id,
         home_id=home_id,
         role="manager",
+        is_person_at_home=False,
         can_look_in=True,
         channel="app",
         thread_id=f"authz-{uuid4()}",
@@ -264,10 +265,23 @@ def test_signed_session_token_checks_signature_issuer_audience_and_expiry(
         member_id=uuid4(),
         home_id=uuid4(),
         role="holder",
+        is_person_at_home=True,
         can_look_in=False,
         channel="app",
         thread_id="langgraph-thread-01",
     )
+    with pytest.raises(ValidationError):
+        SessionClaims.model_validate(claims.model_dump(exclude={"is_person_at_home"}))
+    system_claims = claims.model_copy(
+        update={
+            "role": "system_agent",
+            "user_id": None,
+            "member_id": None,
+            "is_person_at_home": True,
+        }
+    )
+    with pytest.raises(SessionTokenError):
+        mint_session_token(system_claims, signing_key)
     token = _token(claims, signing_key)
     assert (
         verify_session_token(
@@ -290,6 +304,7 @@ def test_signed_session_token_checks_signature_issuer_audience_and_expiry(
             member_id=uuid4(),
             home_id=uuid4(),
             role="holder",
+            is_person_at_home=False,
             can_look_in=False,
             channel="app",
             thread_id="t" * 255,
@@ -312,6 +327,16 @@ def test_membership_matches_role_and_rejects_revoked_or_downgraded_member(
     """Real database state overrides stale signed role and revoked membership."""
     with connect(DatabaseSettings.load().database_url) as connection:
         assert verify_membership(connection, member_session.claims) == member_session.claims
+        connection.execute(
+            "UPDATE app.members SET is_person_at_home = TRUE WHERE id = %s",
+            (member_session.member_id,),
+        )
+        with pytest.raises(SessionIdentityError):
+            verify_membership(connection, member_session.claims)
+        connection.execute(
+            "UPDATE app.members SET is_person_at_home = FALSE WHERE id = %s",
+            (member_session.member_id,),
+        )
         connection.execute(
             "UPDATE app.members SET role = 'circle_member' WHERE id = %s",
             (member_session.member_id,),

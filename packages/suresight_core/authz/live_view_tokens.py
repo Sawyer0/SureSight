@@ -13,13 +13,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StrictInt, ValidationError
 
+from suresight_core.authz.session_tokens import MemberAccessRole
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import new_ulid, require_ulid
 
 LIVE_VIEW_TICKET_TTL_SECONDS = 180
 _HEADER = b'{"alg":"HS256","typ":"JWT"}'
 _ALLOWED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
-LiveViewRole = Literal["holder", "manager", "person_at_home", "circle_member"]
+LiveViewRole = MemberAccessRole
 
 
 class LiveViewClaims(BaseModel):
@@ -37,6 +38,7 @@ class LiveViewClaims(BaseModel):
     home_id: UUID
     camera_id: UUID
     role: LiveViewRole
+    is_person_at_home: bool
     snapshot_url: str | None = None
 
     def validate_time_bounds(self, now: int) -> None:
@@ -80,6 +82,7 @@ def mint_live_view_ticket(
     home_id: UUID,
     camera_id: UUID,
     role: LiveViewRole,
+    is_person_at_home: bool,
     snapshot_url: str | None = None,
     now: int | None = None,
 ) -> tuple[str, LiveViewClaims]:
@@ -97,6 +100,7 @@ def mint_live_view_ticket(
         home_id=home_id,
         camera_id=camera_id,
         role=role,
+        is_person_at_home=is_person_at_home,
         snapshot_url=snapshot_url,
     )
     claims.validate_time_bounds(issued_at)

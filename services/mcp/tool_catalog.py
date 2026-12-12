@@ -162,6 +162,18 @@ def _build_tool(name: ToolName, role: SessionRole, is_person_at_home: bool) -> T
                     " set_camera_virtual_sensors requires approval from a different accepted "
                     "holder or manager."
                 )
+        independent_types = {
+            "invite_person_at_home",
+            "invite_member",
+            "set_manager",
+            "set_person_at_home",
+            "set_look_in_access",
+        }
+        if independent_types.intersection(allowed_changes):
+            description += (
+                " Invitations, manager changes, resident-status assignments, and look-in access "
+                "changes require approval from a different accepted holder or manager."
+            )
     if name == "message_send":
         allowed_messages = MESSAGE_TYPES_BY_ROLE[role]
         description = f"{description} Message types: {', '.join(allowed_messages)}."

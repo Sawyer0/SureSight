@@ -91,6 +91,7 @@ async def test_private_resume_route_rejects_missing_internal_credential(
                 "member_id": str(uuid4()),
                 "home_id": str(uuid4()),
                 "role": "holder",
+                    "is_person_at_home": False,
                 "can_look_in": False,
                 "channel": "app",
             },
@@ -160,6 +161,7 @@ async def test_resume_mints_fresh_token_and_invokes_injected_graph_after_fourtee
         "member_id": str(uuid4()),
         "home_id": str(uuid4()),
         "role": "holder",
+        "is_person_at_home": False,
         "can_look_in": False,
         "channel": "app",
     }
@@ -186,6 +188,7 @@ async def test_resume_mints_fresh_token_and_invokes_injected_graph_after_fourtee
     assert claims.exp - claims.iat <= 120
     assert claims.thread_id == request_body["thread_id"]
     assert claims.confirmation_id == confirmation_id
+    assert claims.is_person_at_home is False
     assert len(graph_calls) == 1
     command, config = graph_calls[0]
     assert command.resume == {"responses": {"el-01": {"action": "accept"}}}  # type: ignore[attr-defined]

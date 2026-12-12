@@ -124,8 +124,8 @@ def _restore_approved_change(
         """
         INSERT INTO app.change_log (
             id, home_id, short_ref, confirmation_id, actor_member_id,
-            change_type, detail, reverses_change_id
-        ) VALUES (%s, %s, %s, %s, %s, 'undo', %s, %s)
+            actor_role, actor_is_person_at_home, change_type, detail, reverses_change_id
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'undo', %s, %s)
         """,
         (
             reversal_id,
@@ -133,6 +133,8 @@ def _restore_approved_change(
             short_ref,
             confirmation.id,
             confirmation.actor_member_id,
+            confirmation.actor_role,
+            confirmation.actor_is_person_at_home,
             Jsonb(
                 {
                     "targets": reversed_targets,

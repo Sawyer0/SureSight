@@ -139,15 +139,17 @@ def camera_tool_fixture(
     camera_ref = f"cam-{device_id.hex[:8]}"
     with connect(database_url, autocommit=True) as connection:
         resident = connection.execute(
-            "SELECT id FROM app.members WHERE home_id = %s AND role = 'person_at_home'",
+            "SELECT id FROM app.members WHERE home_id = %s AND is_person_at_home IS TRUE",
             (home_id,),
         ).fetchone()
         assert resident is not None and isinstance(resident[0], UUID)
         member_id = resident[0]
         connection.execute(
             """INSERT INTO app.home_consents
-               (home_id, member_id, purpose, accepted_at, channel, consent_text_version)
-               VALUES (%s, %s, 'look_in', %s, 'app', 'camera-test-v1')""",
+               (home_id, member_id, purpose, accepted_at, channel, consent_text_version,
+                actor_role, actor_is_person_at_home)
+               VALUES (%s, %s, 'look_in', %s, 'app', 'camera-test-v1',
+                       'circle_member', TRUE)""",
             (home_id, member_id, now),
         )
         connection.execute(
@@ -185,7 +187,8 @@ def camera_tool_fixture(
         user_id=resident_user_id,
         member_id=member_id,
         home_id=home_id,
-        role="person_at_home",
+        role="circle_member",
+        is_person_at_home=True,
         can_look_in=False,
         channel="app",
         request_id=new_ulid(),
@@ -274,7 +277,8 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     assert ticket_claims.snapshot_url == snapshot_media
     assert ticket_claims.member_id == member_id
     assert ticket_claims.home_id == home_id
-    assert ticket_claims.role == "person_at_home"
+    assert ticket_claims.role == "circle_member"
+    assert ticket_claims.is_person_at_home is True
     assert (
         notification_provider.notifications[0].body == "A home member started live camera viewing."
     )
@@ -303,7 +307,7 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
             (uuid4(), home_id, f"emergency-{uuid4()}"),
         )
     emergency_media = await media_get(kind="snapshot", device=camera_ref, context=context)
-    assert isinstance(emergency_media, dict) and emergency_media["status"] == "DELIVERED"
+    assert getattr(emergency_media, "is_error", False)
     with connect(database_url) as connection:
         counter = connection.execute(
             """SELECT count FROM app.usage_counters
@@ -311,7 +315,9 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
             (home_id, member_id),
         ).fetchone()
     assert counter == (1,)
-    manager_claims = fixture.claims.model_copy(update={"role": "manager", "can_look_in": False})
+    manager_claims = fixture.claims.model_copy(
+        update={"role": "manager", "can_look_in": False, "is_person_at_home": False}
+    )
     denied_context = FakeContext({**context.state, "suresight_session_claims": manager_claims})
     denied_check = await camera_check(device=camera_ref, context=denied_context)
 
@@ -320,7 +326,7 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     denied_media = await media_get(kind="snapshot", device=camera_ref, context=media_context)
     assert getattr(denied_check, "is_error", False)
     assert getattr(denied_media, "is_error", False)
-    assert len(s3.objects) == 3
+    assert len(s3.objects) == 2
 
 
 @pytest.mark.asyncio
@@ -403,6 +409,8 @@ async def test_live_camera_session_survives_restart_and_deletes_exact_location(
     )
 
     with connect(fixture.database_url, autocommit=True) as connection:
+        stale_claims = claims.model_copy(update={"is_person_at_home": False})
+        assert consume_live_camera_ticket(connection, stale_claims, opened_at) is None
         ring_ticket = consume_live_camera_ticket(connection, claims, opened_at)
         assert ring_ticket is not None and ring_ticket.ring_device_id.startswith("ring-")
         assert consume_live_camera_ticket(connection, claims, opened_at) is None
@@ -488,6 +496,7 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
+                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )
@@ -504,6 +513,7 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
+                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )
@@ -523,6 +533,7 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
+                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )
@@ -542,6 +553,7 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
+                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )

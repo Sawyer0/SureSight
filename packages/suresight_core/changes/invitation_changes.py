@@ -56,6 +56,7 @@ def create_invitation(
     confirmation: PendingConfirmation,
     params: Mapping[str, object],
     role: str,
+    is_person_at_home: bool,
     now: datetime,
     keyring: TokenKeyring | None,
     request_id: str | None = None,
@@ -83,9 +84,9 @@ def create_invitation(
     member_row = connection.execute(
         """
         INSERT INTO app.members (
-            id, home_id, short_ref, display_name, role, invite_status, gets,
+            id, home_id, short_ref, display_name, role, is_person_at_home, invite_status, gets,
             escalation_rank, can_look_in
-        ) VALUES (%s, %s, %s, %s, %s, 'pending', %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, 'pending', %s, %s, %s)
         RETURNING to_jsonb(members)
         """,
         (
@@ -94,6 +95,7 @@ def create_invitation(
             member_short_ref,
             params["name"],
             role,
+            is_person_at_home,
             cast(list[str], params.get("gets", ["emergencies"])),
             params.get("escalation_rank"),
             params.get("can_look_in", False),

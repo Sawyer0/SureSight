@@ -11,7 +11,7 @@ def verify_membership(
     connection: Connection[tuple[object, ...]],
     claims: SessionClaims,
 ) -> SessionClaims:
-    """Require the signed member, role, and look-in permission to remain current."""
+    """Require the signed member access, resident flag, and look-in permission to remain current."""
     if claims.role == "system_agent":
         return claims
     if claims.user_id is None or claims.member_id is None:
@@ -20,7 +20,7 @@ def verify_membership(
     if claims.home_id is None:
         row = connection.execute(
             """
-            SELECT member.role, member.can_look_in
+            SELECT member.role, member.is_person_at_home, member.can_look_in
             FROM app.members AS member
             JOIN app.homes AS home ON home.id = member.home_id
             WHERE member.id = %s AND member.user_id = %s
@@ -31,7 +31,7 @@ def verify_membership(
     else:
         row = connection.execute(
             """
-            SELECT member.role, member.can_look_in
+            SELECT member.role, member.is_person_at_home, member.can_look_in
             FROM app.members AS member
             JOIN app.homes AS home ON home.id = member.home_id
             WHERE member.id = %s AND member.user_id = %s
@@ -42,9 +42,15 @@ def verify_membership(
     if row is None:
         raise SessionIdentityError("Session member is no longer active in this home")
     role = row[0]
-    can_look_in = row[1]
     if not isinstance(role, str) or role != claims.role:
         raise SessionIdentityError("Session role no longer matches current membership")
+    is_person_at_home = row[1]
+    if (
+        not isinstance(is_person_at_home, bool)
+        or is_person_at_home != claims.is_person_at_home
+    ):
+        raise SessionIdentityError("Session resident status no longer matches membership")
+    can_look_in = row[2]
     if not isinstance(can_look_in, bool) or can_look_in != claims.can_look_in:
         raise SessionIdentityError("Session look-in permission no longer matches membership")
     return claims

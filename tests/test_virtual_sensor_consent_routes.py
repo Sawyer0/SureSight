@@ -16,8 +16,9 @@ from support_keys import SureSightTestKeys
 
 
 class _Connection:
-    def __init__(self) -> None:
-        self.accepted = False
+    def __init__(self, *, is_person_at_home: bool = False, accepted: bool = False) -> None:
+        self.is_person_at_home = is_person_at_home
+        self.accepted = accepted
         self.executions: list[tuple[str, tuple[object, ...]]] = []
 
     def __enter__(self) -> _Connection:
@@ -33,8 +34,15 @@ class _Connection:
         self.executions.append((query, params))
         return self
 
-    def fetchone(self) -> tuple[bool] | None:
-        return (self.accepted,) if self.executions else None
+    def fetchone(self) -> tuple[object, ...] | None:
+        if not self.executions:
+            return None
+        query = self.executions[-1][0]
+        if "SELECT role, is_person_at_home" in query:
+            return "holder", self.is_person_at_home
+        if "SELECT revoked_at IS NULL" in query:
+            return (self.accepted,)
+        raise AssertionError(f"Unexpected virtual-sensor consent query: {query}")
 
 
 def _request(user_id: object | None) -> Request:
@@ -63,7 +71,7 @@ def test_consent_endpoint_uses_verified_resident_identity_and_records_explicit_c
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
     user_id, member_id, home_id = uuid4(), uuid4(), uuid4()
-    connection = _Connection()
+    connection = _Connection(is_person_at_home=True)
     decisions: list[dict[str, object]] = []
 
     class _Connect:
@@ -81,7 +89,7 @@ def test_consent_endpoint_uses_verified_resident_identity_and_records_explicit_c
     ) -> tuple[object, str]:
         assert received_home == home_id
         assert received_user == user_id
-        return member_id, "person_at_home"
+        return member_id, "holder"
 
     def record(_conn: object, **kwargs: object) -> None:
         decisions.append(kwargs)
@@ -170,7 +178,7 @@ def test_consent_status_reads_only_callers_resident_record(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
     home_id, user_id, member_id = uuid4(), uuid4(), uuid4()
-    connection = _Connection()
+    connection = _Connection(accepted=True, is_person_at_home=True)
     connection.accepted = True
 
     class _Connect:
@@ -186,9 +194,9 @@ def test_consent_status_reads_only_callers_resident_record(
     monkeypatch.setattr(route, "connect", _Connect)
 
     def resident_member(*_args: object) -> tuple[object, str]:
-        return member_id, "person_at_home"
+        return member_id, "circle_member"
 
     monkeypatch.setattr(route, "active_member", resident_member)
     result = route.get_consent_endpoint(_settings(suresight_test_keys))(home_id, _request(user_id))
     assert result == {"accepted": True}
-    assert connection.executions[0][1] == (home_id, member_id)
+    assert connection.executions[1][1] == (home_id, member_id)

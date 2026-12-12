@@ -44,7 +44,7 @@ def anything_counts_enabled_action(
     row = connection.execute(
         """SELECT home.anything_counts_enabled FROM app.members AS member
            JOIN app.homes AS home ON home.id = member.home_id
-           WHERE member.alexa_account_id = %s AND member.role = 'person_at_home'
+           WHERE member.alexa_account_id = %s AND member.is_person_at_home IS TRUE
              AND member.invite_status = 'accepted'""",
         (account_id,),
     ).fetchone()
@@ -57,22 +57,30 @@ def help_action(connection: Connection[tuple[object, ...]], account_id: str) -> 
     """Create a ranked circle emergency from an authenticated resident request."""
     with connection.transaction():
         row = connection.execute(
-            """SELECT home.id FROM app.members AS member
+            """SELECT home.id, member.id, member.user_id, member.role
+               FROM app.members AS member
                JOIN app.homes AS home ON home.id = member.home_id
-               WHERE member.alexa_account_id = %s AND member.role = 'person_at_home'
+             WHERE member.alexa_account_id = %s AND member.is_person_at_home IS TRUE
                  AND member.invite_status = 'accepted'""",
             (account_id,),
         ).fetchone()
-        if row is None or not isinstance(row[0], UUID):
+        if (
+            row is None
+            or not isinstance(row[0], UUID)
+            or not isinstance(row[1], UUID)
+            or not isinstance(row[2], UUID)
+            or not isinstance(row[3], str)
+        ):
             raise ValueError("Alexa account is not linked to an accepted resident")
         return apply_emergency_action(
             connection,
             action="send",
             home_id=row[0],
             emergency_id=None,
-            member_id=None,
-            user_id=None,
-            member_role="system_agent",
+            member_id=row[1],
+            user_id=row[2],
+            member_role=row[3],
+            member_is_person_at_home=True,
             reason="check_in_help",
             now=datetime.now(UTC),
         )
@@ -125,7 +133,7 @@ def synchronize_reminder(
             """SELECT home.id, home.checkins_enabled, home.checkin_time_local,
                       home.checkin_days, home.timezone
                FROM app.members AS member JOIN app.homes AS home ON home.id = member.home_id
-               WHERE member.alexa_account_id = %s AND member.role = 'person_at_home'
+               WHERE member.alexa_account_id = %s AND member.is_person_at_home IS TRUE
                  AND member.invite_status = 'accepted'""",
             (account_id,),
         ).fetchone()
@@ -168,7 +176,7 @@ def enqueue_camera_check(
            JOIN app.home_consents AS consent ON consent.member_id = member.id
                 AND consent.home_id = member.home_id AND consent.purpose = 'look_in'
                 AND consent.revoked_at IS NULL
-           WHERE member.alexa_account_id = %s AND member.role = 'person_at_home'
+           WHERE member.alexa_account_id = %s AND member.is_person_at_home IS TRUE
              AND member.invite_status = 'accepted'""",
         (account_id,),
     ).fetchone()

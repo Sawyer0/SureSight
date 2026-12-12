@@ -60,6 +60,7 @@ def _claims(home: RegistryHome, thread_id: str, *, member_id: UUID | None = None
         member_id=home.member_id if member_id is None else member_id,
         home_id=home.home_id,
         role="holder",
+        is_person_at_home=False,
         can_look_in=False,
         channel="app",
         thread_id=thread_id,

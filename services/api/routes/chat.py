@@ -6,7 +6,7 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
-from typing import Literal
+from typing import cast
 from uuid import UUID
 
 import httpx
@@ -18,6 +18,7 @@ from services.api.routes.chat_confirmations import SupersededResume, supersede_t
 from services.api.settings import Settings
 from starlette.responses import StreamingResponse
 
+from suresight_core.authz.session_tokens import MemberAccessRole
 from suresight_core.http.error_boundaries import request_id_for_request
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.telemetry import internal_trace_headers
@@ -43,14 +44,20 @@ def register_chat_routes(app: FastAPI, settings: Settings) -> None:
             raise HTTPException(status_code=503, detail="Chat service is not configured")
         request_id = request_id_for_request(request)
         now = datetime.now(UTC)
-        member_id, role, can_look_in, thread_id, superseded = await asyncio.to_thread(
-            _prepare_chat_context, settings, body, user_id, now
-        )
+        (
+            member_id,
+            role,
+            is_person_at_home,
+            can_look_in,
+            thread_id,
+            superseded,
+        ) = await asyncio.to_thread(_prepare_chat_context, settings, body, user_id, now)
         agent_payload: dict[str, object] = {
             "user_id": str(user_id),
             "member_id": str(member_id),
             "home_id": str(body.home_id),
             "role": role,
+            "is_person_at_home": is_person_at_home,
             "can_look_in": can_look_in,
             "channel": "app",
             "request_id": request_id,
@@ -77,29 +84,27 @@ def register_chat_routes(app: FastAPI, settings: Settings) -> None:
 
 def _active_chat_member(
     connection: Connection[tuple[object, ...]], home_id: UUID, user_id: UUID
-) -> tuple[UUID, Literal["holder", "manager", "person_at_home", "circle_member"], bool]:
+) -> tuple[UUID, MemberAccessRole, bool, bool]:
     row = connection.execute(
-        """SELECT id, role, can_look_in FROM app.members
+        """SELECT id, role, is_person_at_home, can_look_in FROM app.members
            WHERE home_id = %s AND user_id = %s AND invite_status = 'accepted'
-           ORDER BY CASE role WHEN 'person_at_home' THEN 0 WHEN 'holder' THEN 1 ELSE 2 END
+           ORDER BY CASE role WHEN 'holder' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,
+                    is_person_at_home DESC
            LIMIT 1""",
         (home_id, user_id),
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=403, detail="Active home membership is required")
-    if not isinstance(row[0], UUID) or type(row[2]) is not bool:
+    if (
+        not isinstance(row[0], UUID)
+        or type(row[2]) is not bool
+        or type(row[3]) is not bool
+    ):
         raise RuntimeError("Postgres returned an invalid chat membership")
-    if row[1] == "holder":
-        role = "holder"
-    elif row[1] == "manager":
-        role = "manager"
-    elif row[1] == "person_at_home":
-        role = "person_at_home"
-    elif row[1] == "circle_member":
-        role = "circle_member"
-    else:
+    if row[1] not in {"holder", "manager", "circle_member"}:
         raise RuntimeError("Postgres returned an invalid chat role")
-    return row[0], role, row[2]
+    role = cast(MemberAccessRole, row[1])
+    return row[0], role, row[2], row[3]
 
 
 def _verify_thread_owner(
@@ -134,7 +139,8 @@ def _prepare_chat_context(
     settings: Settings, body: ChatInput, user_id: UUID, now: datetime
 ) -> tuple[
     UUID,
-    Literal["holder", "manager", "person_at_home", "circle_member"],
+    MemberAccessRole,
+    bool,
     bool,
     str,
     SupersededResume | None,
@@ -144,7 +150,9 @@ def _prepare_chat_context(
         connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection,
         connection.transaction(),
     ):
-        member_id, role, can_look_in = _active_chat_member(connection, body.home_id, user_id)
+        member_id, role, is_person_at_home, can_look_in = _active_chat_member(
+            connection, body.home_id, user_id
+        )
         thread_id = body.thread_id or new_ulid()
         if body.thread_id is not None:
             _verify_thread_owner(connection, thread_id, body.home_id, member_id)
@@ -153,7 +161,7 @@ def _prepare_chat_context(
         superseded = supersede_thread_confirmation(
             connection, thread_id, body.home_id, member_id, now
         )
-    return member_id, role, can_look_in, thread_id, superseded
+    return member_id, role, is_person_at_home, can_look_in, thread_id, superseded
 
 
 async def proxy_agent_stream(

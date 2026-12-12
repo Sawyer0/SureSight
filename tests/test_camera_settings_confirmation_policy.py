@@ -14,7 +14,6 @@ from suresight_core.changes.confirmation_policy import (
 )
 from suresight_core.changes.confirmation_types import ConfirmationError
 from suresight_core.changes.contracts import validate_change_batch
-from suresight_core.changes.validation_errors import ChangeValidationError
 from suresight_core.jobs.ids import new_ulid
 
 
@@ -35,9 +34,9 @@ class _MembershipConnection:
         self.actor = actor
 
     def execute(self, query: str, params: object) -> _QueryResult:
-        if "SELECT id, role FROM app.members" in query:
+        if "SELECT id, user_id, role, is_person_at_home FROM app.members" in query:
             return _QueryResult(self.rows)
-        if "SELECT user_id, role, can_look_in FROM app.members" in query:
+        if "SELECT user_id, role, can_look_in, is_person_at_home FROM app.members" in query:
             return _QueryResult([self.actor])
         raise AssertionError("Unexpected query in camera settings approval test")
 
@@ -53,6 +52,7 @@ def _claims(member_id: UUID, user_id: UUID, home_id: UUID) -> SessionClaims:
         member_id=member_id,
         home_id=home_id,
         role="holder",
+        is_person_at_home=False,
         can_look_in=True,
         channel="app",
     )
@@ -78,24 +78,25 @@ def test_camera_settings_require_a_distinct_multi_party_approver() -> None:
         actor, changes, "multi_party", "app", (approver_id,), None, now
     )[-1] == (approver_id,)
 
-    with pytest.raises(ValueError, match="other than the requester"):
+    with pytest.raises(ValueError, match="different accepted member"):
         validate_creation_request(actor, changes, "multi_party", "app", (actor_id,), None, now)
-    with pytest.raises(ValueError, match="other than the requester"):
+    with pytest.raises(ValueError, match="different accepted member"):
         validate_creation_request(actor, changes, "caller_only", "app", (actor_id,), None, now)
 
 
-def test_resident_cannot_create_camera_settings_change() -> None:
-    """OpenSpec task 4.2 limits camera virtual-sensor changes to managers and holders."""
-    with pytest.raises(ChangeValidationError):
-        validate_change_batch(
-            "person_at_home",
-            [
-                {
-                    "type": "set_camera_virtual_sensors",
-                    "params": {"device_id": "cam-1", "package_watch_enabled": True},
-                }
-            ],
-        )
+def test_resident_can_create_personal_camera_preferences() -> None:
+    """OpenSpec task 6.1 lets a flagged resident directly set personal camera preferences."""
+    changes = validate_change_batch(
+        "circle_member",
+        [
+            {
+                "type": "set_camera_virtual_sensors",
+                "params": {"device_id": "cam-1", "is_solar": True},
+            }
+        ],
+        is_person_at_home=True,
+    )
+    assert changes[0].kind == "set_camera_virtual_sensors"
 
 
 def test_camera_settings_approver_must_remain_an_accepted_holder_or_manager() -> None:
@@ -115,8 +116,11 @@ def test_camera_settings_approver_must_remain_an_accepted_holder_or_manager() ->
         ],
     )
     connection = _MembershipConnection(
-        [(actor_id, "holder"), (approver_id, "circle_member")],
-        (user_id, "holder", True),
+        [
+            (actor_id, user_id, "holder", False),
+            (approver_id, uuid4(), "circle_member", False),
+        ],
+        (user_id, "holder", True, False),
     )
     with pytest.raises(ConfirmationError, match="holder or manager"):
         verify_current_members(
@@ -125,3 +129,55 @@ def test_camera_settings_approver_must_remain_an_accepted_holder_or_manager() ->
             (approver_id,),
             changes,
         )
+
+
+def test_camera_settings_reject_same_user_approver_across_member_ids() -> None:
+    """OpenSpec task 3.4 rejects independent approvals by the requester's user."""
+    home_id, actor_id, user_id, approver_id = (uuid4() for _ in range(4))
+    claims = _claims(actor_id, user_id, home_id)
+    changes = validate_change_batch(
+        "holder",
+        [
+            {
+                "type": "set_camera_virtual_sensors",
+                "params": {"device_id": "cam-1", "is_solar": True},
+            }
+        ],
+    )
+    connection = _MembershipConnection(
+        [
+            (actor_id, user_id, "holder", False),
+            (approver_id, user_id, "manager", False),
+        ],
+        (user_id, "holder", True, False),
+    )
+    with pytest.raises(ConfirmationError, match="different verified user"):
+        verify_current_members(
+            cast(Connection[tuple[object, ...]], connection),
+            claims,
+            (approver_id,),
+            changes,
+        )
+
+
+def test_person_at_home_assignment_needs_a_different_holder_manager_approval() -> None:
+    """OpenSpec requires an independent holder or manager for resident assignment."""
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    home_id, actor_id, user_id, approver_id = (uuid4() for _ in range(4))
+    actor = _claims(actor_id, user_id, home_id).model_copy(
+        update={"role": "manager", "is_person_at_home": True}
+    )
+    changes = validate_change_batch(
+        "manager",
+        [
+            {
+                "type": "set_person_at_home",
+                "params": {"member_id": "m-2", "is_person_at_home": True},
+            }
+        ],
+    )
+    assert validate_creation_request(
+        actor, changes, "multi_party", "app", (approver_id,), None, now
+    )[-1] == (approver_id,)
+    with pytest.raises(ValueError, match="different accepted member"):
+        validate_creation_request(actor, changes, "caller_only", "app", (actor_id,), None, now)

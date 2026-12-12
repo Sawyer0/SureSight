@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import cast
 from uuid import UUID
 
-from suresight_core.authz.session_tokens import SessionRole
+from suresight_core.authz.session_tokens import MemberAccessRole
 from suresight_core.changes.confirmation_types import (
     ApprovalChannel,
     ApprovalMode,
@@ -17,9 +17,9 @@ from suresight_core.changes.confirmation_types import (
 
 
 def confirmation_from_row(row: Sequence[object]) -> PendingConfirmation:
-    if len(row) != 16:
+    if len(row) != 17:
         raise RuntimeError("Postgres returned an invalid confirmation row")
-    changes = row[12]
+    changes = row[13]
     if not isinstance(changes, list):
         raise RuntimeError("Postgres returned invalid confirmation changes")
     return PendingConfirmation(
@@ -28,31 +28,30 @@ def confirmation_from_row(row: Sequence[object]) -> PendingConfirmation:
         actor_member_id=_required_uuid(row[2], "actor_member_id"),
         actor_user_id=_required_uuid(row[3], "actor_user_id"),
         actor_role=cast(
-            SessionRole,
-            _literal(
-                row[4], ("holder", "manager", "person_at_home", "circle_member"), "actor_role"
-            ),
+            MemberAccessRole,
+            _literal(row[4], ("holder", "manager", "circle_member"), "actor_role"),
         ),
         actor_can_look_in=_required_bool(row[5], "actor_can_look_in"),
-        elicitation_id=_required_str(row[6], "elicitation_id"),
-        langgraph_thread_id=_optional_str(row[7], "langgraph_thread_id"),
+        actor_is_person_at_home=_required_bool(row[6], "actor_is_person_at_home"),
+        elicitation_id=_required_str(row[7], "elicitation_id"),
+        langgraph_thread_id=_optional_str(row[8], "langgraph_thread_id"),
         approval_mode=cast(
-            ApprovalMode, _literal(row[8], ("caller_only", "multi_party"), "approval_mode")
+            ApprovalMode, _literal(row[9], ("caller_only", "multi_party"), "approval_mode")
         ),
-        channel=cast(ApprovalChannel, _literal(row[9], ("app", "sms", "alexa"), "channel")),
-        required_approver_ids=_uuid_array(row[10], "required_approver_ids"),
-        approved_by_ids=_uuid_array(row[11], "approved_by_ids"),
+        channel=cast(ApprovalChannel, _literal(row[10], ("app", "sms", "alexa"), "channel")),
+        required_approver_ids=_uuid_array(row[11], "required_approver_ids"),
+        approved_by_ids=_uuid_array(row[12], "approved_by_ids"),
         changes=tuple(_json_object(change) for change in cast(list[object], changes)),
-        batch_hash=_required_str(row[13], "batch_hash"),
+        batch_hash=_required_str(row[14], "batch_hash"),
         status=cast(
             ConfirmationStatus,
             _literal(
-                row[14],
+                row[15],
                 ("pending", "approved", "declined", "expired", "superseded", "applied"),
                 "status",
             ),
         ),
-        expires_at=_required_datetime(row[15], "expires_at"),
+        expires_at=_required_datetime(row[16], "expires_at"),
     )
 
 
