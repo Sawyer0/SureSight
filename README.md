@@ -49,6 +49,8 @@ suresight/
 
 - `GET /homes/{home_id}/camera-dashboard` returns covered cameras, current
   status, and a short-lived URL for the latest delivered snapshot.
+- `POST /homes/{home_id}/cameras/{device_id}/snapshot` retrieves and delivers
+  that covered camera's latest available Ring snapshot to the signed-in holder.
 - `POST /homes/{home_id}/cameras/{device_id}/live-ticket` creates a
   single-use, account-holder ticket for one camera.
 - `POST /v1/live/{camera_id}/sessions` negotiates a browser WHEP session. The

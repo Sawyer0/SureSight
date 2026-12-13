@@ -272,6 +272,8 @@ def test_media_redirect_strips_ring_credentials_outside_api_origin(
         def do_GET(self) -> None:
             target_headers.append({key.lower(): value for key, value in self.headers.items()})
             self.send_response(200)
+            self.send_header("X-Media-Timestamp", "1800000000123")
+            self.send_header("X-Media-Origin", "ring")
             self.send_header("Content-Length", "10")
             self.end_headers()
             self.wfile.write(b"image-data")
@@ -301,7 +303,7 @@ def test_media_redirect_strips_ring_credentials_outside_api_origin(
     client = RingClient(_settings(suresight_test_keys, endpoint), uuid4(), lambda _: "ring-access")
 
     try:
-        payload = client.request_media("POST", "/v1/media/image/download", payload={})
+        payload = client.request_media_response("POST", "/v1/media/image/download", payload={})
     finally:
         ring_server.shutdown()
         ring_thread.join()
@@ -310,7 +312,9 @@ def test_media_redirect_strips_ring_credentials_outside_api_origin(
         media_thread.join()
         media_server.server_close()
 
-    assert payload == b"image-data"
+    assert payload.body == b"image-data"
+    assert payload.captured_at_ms == 1_800_000_000_123
+    assert payload.media_origin == "ring"
     assert len(target_headers) == 1
     assert "authorization" not in target_headers[0]
     assert "hardware_id" not in target_headers[0]

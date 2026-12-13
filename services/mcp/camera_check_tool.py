@@ -35,6 +35,7 @@ from suresight_core.vision.capture_contracts import (
 )
 from suresight_core.vision.encryption_modes import metadata_only_media_status
 from suresight_core.vision.lens_check import LensOutcome, check_frame
+from suresight_core.vision.ring_watermark_mask import mask_ring_watermark_corners
 
 _UNSAFE_QUESTION = re.compile(
     r"\b(who\s+is|who's|identify|recognize|name\s+the\s+person|intruder|"
@@ -235,10 +236,17 @@ async def _check_camera(
     except SureSightError as error:
         return camera_metadata_result(camera, error.code, str(error))
     selected: bytes | None = None
+    selected_for_analysis: bytes | None = None
     selected_digest: str | None = None
+    snapshot_time = (
+        datetime.fromtimestamp(captured.timestamp_ms / 1000, UTC)
+        if captured.timestamp_ms is not None
+        else None
+    )
     for frame in captured.frames:
         try:
-            quality = check_frame(frame, baseline_signature=camera.baseline_signature)
+            analysis_frame = mask_ring_watermark_corners(frame)
+            quality = check_frame(analysis_frame, baseline_signature=camera.baseline_signature)
         except ValueError:
             return camera_metadata_result(
                 camera, "UNCLEAR", "The camera frame could not be decoded."
@@ -253,9 +261,16 @@ async def _check_camera(
                 now,
             )
             return await deliver_camera_frame(
-                runtime, camera, quality.outcome.value, quality.outcome.value, frame
+                runtime,
+                camera,
+                quality.outcome.value,
+                quality.outcome.value,
+                frame,
+                write_pool,
+                snapshot_time,
             )
         selected = frame
+        selected_for_analysis = analysis_frame
         selected_digest = quality.crop_digest
         break
     if selected is None:
@@ -271,8 +286,21 @@ async def _check_camera(
             "LIVE_VIEW_UNAVAILABLE",
             "A recent frame is available; a live-view session is not configured.",
             selected,
+            write_pool,
+            snapshot_time,
         )
-    return await _answer_question(runtime, camera, vision, question, selected)
+    if selected_for_analysis is None:
+        raise RuntimeError("The selected camera frame is missing its in-memory analysis copy")
+    return await _answer_question(
+        runtime,
+        camera,
+        vision,
+        question,
+        selected,
+        selected_for_analysis,
+        write_pool,
+        snapshot_time,
+    )
 
 
 def _record_health(
@@ -321,14 +349,25 @@ async def _answer_question(
     vision: BedrockVision,
     question: str,
     selected: bytes,
+    analysis_frame: bytes,
+    write_pool: ConnectionPool[Connection[tuple[object, ...]]],
+    captured_at: datetime | None,
 ) -> dict[str, object]:
     if not runtime.vision_settings.bedrock_enabled:
         return await deliver_camera_frame(
-            runtime, camera, "UNCLEAR", "Camera image analysis is disabled.", selected
+            runtime,
+            camera,
+            "UNCLEAR",
+            "Camera image analysis is disabled.",
+            selected,
+            write_pool,
+            captured_at,
         )
     try:
-        answer = await vision.answer(selected, question)
+        answer = await vision.answer(analysis_frame, question)
     except (SureSightError, ValueError) as error:
         code = error.code if isinstance(error, SureSightError) else "UNCLEAR"
         return camera_metadata_result(camera, code, str(error))
-    return await deliver_camera_frame(runtime, camera, "CLEAR", answer.answer, selected)
+    return await deliver_camera_frame(
+        runtime, camera, "CLEAR", answer.answer, selected, write_pool, captured_at
+    )

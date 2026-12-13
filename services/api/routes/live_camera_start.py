@@ -31,6 +31,13 @@ from suresight_core.vision.live_session_transport import (
 logger = logging.getLogger(__name__)
 
 
+def _ring_start_error(status_code: int) -> HTTPException:
+    """Map Ring's explicit offline response to the camera's offline state."""
+    if status_code == 503:
+        return HTTPException(status_code=503, detail="This camera is offline")
+    return HTTPException(status_code=502, detail="Ring could not start a valid session")
+
+
 class LiveCameraStartRoute:
     """Handle one browser offer and retain exact Ring cleanup state."""
 
@@ -104,7 +111,7 @@ class LiveCameraStartRoute:
                 or ring_location is None
                 or not valid_sdp_answer(response)
             ):
-                raise HTTPException(status_code=502, detail="Ring could not start a valid session")
+                raise _ring_start_error(response.status_code)
             opened = datetime.now(UTC)
             cap_seconds = 60 if discovered.power_source == "wired" else 30
             session_persisted = await run_in_threadpool(

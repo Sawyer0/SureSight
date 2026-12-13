@@ -8,6 +8,7 @@ import { strings } from "@/strings";
 export type NormalizedCrop = [number, number, number, number];
 type LiveCameraViewProps = {
   ticket: string;
+  onOffline?: () => void;
   cropSelection?: { bbox: NormalizedCrop | null; onChange: (bbox: NormalizedCrop) => void };
   onStateChange?: (state: ViewState) => void;
 };
@@ -91,11 +92,12 @@ function waitForIceGathering(peer: RTCPeerConnection, signal: AbortSignal): Prom
   });
 }
 
-export function LiveCameraView({ ticket, cropSelection, onStateChange }: LiveCameraViewProps) {
+export function LiveCameraView({ ticket, onOffline, cropSelection, onStateChange }: LiveCameraViewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const [state, setState] = useState<ViewState>("connecting");
+  const [offline, setOffline] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const snapshotUrl = trustedSnapshotUrl(ticket);
   const drawStartRef = useRef<[number, number] | null>(null);
@@ -169,8 +171,13 @@ export function LiveCameraView({ ticket, cropSelection, onStateChange }: LiveCam
           }
         }, 250);
         await peer.setRemoteDescription({ type: "answer", sdp: session.answer_sdp });
-      } catch {
-        if (mounted && !controller.signal.aborted) setState("failed");
+      } catch (error) {
+        if (mounted && !controller.signal.aborted) {
+          const isOffline = typeof api.httpStatus === "function" && api.httpStatus(error) === 503;
+          setOffline(isOffline);
+          if (isOffline) onOffline?.();
+          setState("failed");
+        }
         if (effectPeer !== null) await closeSession(effectPeer);
       }
     }
@@ -187,7 +194,7 @@ export function LiveCameraView({ ticket, cropSelection, onStateChange }: LiveCam
       if (effectPeer !== null) void closeSession(effectPeer);
       if (videoElement !== null) videoElement.srcObject = null;
     };
-  }, [ticket, closeSession]);
+  }, [ticket, closeSession, onOffline]);
 
   async function stop(): Promise<void> {
     await closeSession();
@@ -242,7 +249,9 @@ export function LiveCameraView({ ticket, cropSelection, onStateChange }: LiveCam
     </div>
     {state === "live" && <button className="button button-secondary mt-4" onClick={() => { void stop(); }} type="button">{strings.liveStop}</button>}
     {(state === "failed" || state === "ended") && <div className="mt-5" role="status" aria-live="polite">
-      <p>{state === "failed" ? strings.liveUnavailable : strings.liveEnded}</p>
+      <p>{state === "failed"
+        ? offline ? strings.liveOffline : strings.liveUnavailable
+        : strings.liveEnded}</p>
       {snapshotUrl !== null
         ? <Image className="mt-4 aspect-video w-full rounded-xl object-contain" src={snapshotUrl} alt={strings.liveSnapshotAlt} width={1280} height={720} unoptimized />
         : <p className="mt-2 text-sm text-slate-600">{strings.liveSnapshotInCameraCheck}</p>}
