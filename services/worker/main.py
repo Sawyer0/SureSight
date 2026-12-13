@@ -10,13 +10,12 @@ from fastapi import FastAPI
 from opentelemetry.metrics import CallbackOptions, Observation
 from services.worker.camera_contracts import CameraLookExecutor
 from services.worker.camera_executor import RingCameraLookExecutor, build_camera_executor
-from services.worker.confirmation_expiry import (
-    Clock,
-    oldest_expired_pending_age_seconds,
-    run_confirmation_expiry_loop,
-)
 from services.worker.ring_integration_completions import (
     run_ring_integration_completion_loop,
+)
+from services.worker.ring_token_expiry import (
+    Clock,
+    run_ring_token_expiry_loop,
 )
 from services.worker.ring_webhook_followups import run_ring_webhook_followup_loop
 from services.worker.runner import WorkerMetrics, run_job_loop, run_reconciler_loop
@@ -34,18 +33,8 @@ from suresight_core.vision.settings import VisionSettings
 
 logger = logging.getLogger(__name__)
 _CRITICAL_JOB_KINDS = (
-    "check_in_due",
-    "check_in_missed",
-    "emergency_wave",
-    "confirmation_resume",
+    "ring_link_lapsed",
 )
-
-
-def _oldest_expired_confirmation_observations(
-    _callback_options: CallbackOptions,
-) -> list[Observation]:
-    age_seconds = oldest_expired_pending_age_seconds()
-    return [] if age_seconds is None else [Observation(age_seconds)]
 
 
 def _queued_critical_job_observations(
@@ -57,12 +46,6 @@ def _queued_critical_job_observations(
     ]
 
 
-def _undelivered_check_in_observations(
-    metrics: WorkerMetrics, _callback_options: CallbackOptions
-) -> list[Observation]:
-    return [Observation(metrics.undelivered_expected_check_ins)]
-
-
 def _dead_job_observations(
     metrics: WorkerMetrics, _callback_options: CallbackOptions
 ) -> list[Observation]:
@@ -70,12 +53,6 @@ def _dead_job_observations(
         Observation(count, attributes={"urgency": urgency})
         for urgency, count in metrics.dead_jobs_by_urgency.items()
     ]
-
-
-def _overdue_emergency_observations(
-    metrics: WorkerMetrics, _callback_options: CallbackOptions
-) -> list[Observation]:
-    return [Observation(metrics.overdue_emergency_first_contacts)]
 
 
 def _camera_worker_components(
@@ -119,7 +96,7 @@ def create_app(
         metrics,
     )
     loop_health = {
-        "confirmation_expiry": LoopHealth(configured.confirmation_expiry_interval_seconds),
+        "ring_token_expiry": LoopHealth(configured.ring_token_expiry_interval_seconds),
         "job_loop": LoopHealth(configured.job_poll_interval_seconds),
         "reconciler_loop": LoopHealth(configured.schedule_reconcile_interval_seconds),
     }
@@ -149,12 +126,12 @@ def create_app(
                 )
             stop = asyncio.Event()
             metrics = _application.state.worker_metrics
-            expiry_task = asyncio.create_task(
-                run_confirmation_expiry_loop(
+            token_expiry_task = asyncio.create_task(
+                run_ring_token_expiry_loop(
                     configured,
                     clock=clock,
                     stop=stop,
-                    health=loop_health["confirmation_expiry"],
+                    health=loop_health["ring_token_expiry"],
                 )
             )
             job_task = asyncio.create_task(
@@ -205,7 +182,7 @@ def create_app(
                 else None
             )
             task_health = {
-                expiry_task: "confirmation_expiry",
+                token_expiry_task: "ring_token_expiry",
                 job_task: "job_loop",
                 reconciler_task: "reconciler_loop",
             }
@@ -248,10 +225,10 @@ def create_app(
             if health.last_heartbeat_timestamp_seconds is not None
         ]
 
-    def expiry_success_observations(
+    def token_expiry_success_observations(
         _callback_options: CallbackOptions,
     ) -> list[Observation]:
-        last_success = loop_health["confirmation_expiry"].last_success_timestamp_seconds
+        last_success = loop_health["ring_token_expiry"].last_success_timestamp_seconds
         return [] if last_success is None else [Observation(last_success)]
 
     app.state.worker_loop_heartbeat_gauge = create_observable_gauge(
@@ -259,15 +236,9 @@ def create_app(
         loop_heartbeat_observations,
         unit="s",
     )
-    app.state.confirmation_expiry_success_gauge = create_observable_gauge(
-        "suresight_confirmation_expiry_last_success_timestamp_seconds",
-        expiry_success_observations,
-        unit="s",
-    )
-
-    app.state.confirmation_expiry_oldest_age_gauge = create_observable_gauge(
-        "confirmation_oldest_expired_pending_age_seconds",
-        _oldest_expired_confirmation_observations,
+    app.state.ring_token_expiry_success_gauge = create_observable_gauge(
+        "suresight_ring_token_expiry_last_success_timestamp_seconds",
+        token_expiry_success_observations,
         unit="s",
     )
     app.state.worker_queued_critical_job_age_gauge = create_observable_gauge(
@@ -275,17 +246,9 @@ def create_app(
         lambda options: _queued_critical_job_observations(metrics, options),
         unit="s",
     )
-    app.state.worker_undelivered_check_ins_gauge = create_observable_gauge(
-        "suresight_worker_undelivered_expected_check_ins",
-        lambda options: _undelivered_check_in_observations(metrics, options),
-    )
     app.state.worker_dead_jobs_gauge = create_observable_gauge(
         "suresight_worker_dead_jobs",
         lambda options: _dead_job_observations(metrics, options),
-    )
-    app.state.worker_overdue_emergencies_gauge = create_observable_gauge(
-        "suresight_worker_overdue_emergency_first_contacts",
-        lambda options: _overdue_emergency_observations(metrics, options),
     )
     register_status_routes(app, configured, loop_health)
     app.state.worker_metrics = metrics

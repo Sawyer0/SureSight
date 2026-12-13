@@ -12,8 +12,6 @@ from services.worker.battery_solar_jobs import dispatch_battery_solar_sample
 from services.worker.camera_contracts import CameraLookExecutor
 from services.worker.camera_sweep_aggregate import dispatch_sweep_aggregate
 from services.worker.camera_sweep_jobs import dispatch_nightly_sweep
-from services.worker.checkin_jobs import dispatch_check_in_due, dispatch_missed_check_in
-from services.worker.emergency_jobs import dispatch_emergency_wave
 from services.worker.event_visual_checks import dispatch_camera_event_check
 from services.worker.package_watch_jobs import (
     PackageSnapshotExecutor,
@@ -23,7 +21,6 @@ from services.worker.package_watch_jobs import (
 )
 from services.worker.ring_link_jobs import dispatch_ring_link_lapsed
 from services.worker.settings import Settings
-from services.worker.slo_evaluation_jobs import dispatch_slo_evaluation
 from services.worker.storm_jobs import dispatch_storm_check
 from services.worker.watch_jobs import dispatch_camera_look, dispatch_watch
 from services.worker.worker_metrics import WorkerMetrics
@@ -48,11 +45,9 @@ def process_job(
     ring_settings: RingSettings | None = None,
     package_detector: PackageDetector | None = None,
 ) -> dict[str, object]:
-    """Dispatch one claimed job to the camera, check-in, or emergency domain."""
+    """Dispatch one claimed V1 camera, Ring, package, or Alexa job."""
     if job.home_id is None:
         raise ValueError("Home-scoped worker job has no home")
-    if job.kind == "slo_evaluation":
-        return dispatch_slo_evaluation(connection, job, now, metrics)
     if job.kind in {"alexa_change_report", "battery_solar_sample"}:
         return _process_integration_job(connection, job, now, settings, ring_settings)
     if job.kind in _PAID_WORKER_JOB_KINDS and not _home_allows_paid_features(
@@ -82,7 +77,9 @@ def process_job(
         return dispatch_storm_check(
             connection, job, now, settings.weather_user_agent, providers, settings, metrics
         )
-    return _process_checkin_job(connection, job, now, settings, providers, metrics)
+    if job.kind == "ring_link_lapsed":
+        return dispatch_ring_link_lapsed(connection, job, now, settings, providers, metrics)
+    raise ValueError(f"Unsupported worker job kind: {job.kind}")
 
 
 _PAID_WORKER_JOB_KINDS = frozenset(
@@ -178,28 +175,6 @@ def _process_camera_job(
     if job.kind == "camera_look":
         return dispatch_camera_look(connection, job, now, camera_executor)
     return dispatch_watch(connection, job, now, camera_executor, providers, settings, metrics)
-
-
-def _process_checkin_job(
-    connection: Connection[tuple[object, ...]],
-    job: WorkerJob,
-    now: datetime,
-    settings: Settings,
-    providers: Mapping[Channel, NotificationProvider],
-    metrics: WorkerMetrics,
-) -> dict[str, object]:
-    if job.kind == "check_in_due":
-        return dispatch_check_in_due(connection, job, now, settings, providers, metrics)
-    if job.kind == "check_in_missed":
-        return dispatch_missed_check_in(connection, job, now)
-    if job.kind == "emergency_wave":
-        emergency_id = UUID(str(job.payload["emergency_id"]))
-        return dispatch_emergency_wave(
-            connection, job, emergency_id, now, settings, providers, metrics
-        )
-    if job.kind == "ring_link_lapsed":
-        return dispatch_ring_link_lapsed(connection, job, now, settings, providers, metrics)
-    raise ValueError(f"Unsupported worker job kind: {job.kind}")
 
 
 def _process_alexa_change_report(

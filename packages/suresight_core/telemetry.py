@@ -90,7 +90,7 @@ _METRIC_VALUE_ALLOWLIST: dict[str, frozenset[str]] = {
     "delivery_status": frozenset({"sent", "failed", "sending", "deferred"}),
     "loop_name": frozenset(
         {
-            "confirmation_expiry",
+            "ring_token_expiry",
             "job_loop",
             "reconciler_loop",
             "ring_webhook_followups",
@@ -99,10 +99,6 @@ _METRIC_VALUE_ALLOWLIST: dict[str, frozenset[str]] = {
     ),
     "job_kind": frozenset(
         {
-            "check_in_due",
-            "check_in_missed",
-            "slo_evaluation",
-            "emergency_wave",
             "ring_link_lapsed",
             "nightly_sweep",
             "sweep_aggregate",

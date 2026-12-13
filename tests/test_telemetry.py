@@ -186,6 +186,24 @@ def test_metric_attributes_accept_alexa_change_report_job_kind() -> None:
     }
 
 
+def test_metric_attributes_exclude_retired_worker_jobs_and_keep_ring_token_loop() -> None:
+    assert bounded_metric_attributes(
+        {
+            "job_kind": "check_in_due",
+            "loop_name": "confirmation_expiry",
+        }
+    ) == {}
+    assert bounded_metric_attributes(
+        {
+            "job_kind": "ring_link_lapsed",
+            "loop_name": "ring_token_expiry",
+        }
+    ) == {
+        "job_kind": "ring_link_lapsed",
+        "loop_name": "ring_token_expiry",
+    }
+
+
 def test_production_telemetry_requires_otlp_destination() -> None:
     with pytest.raises(ValueError, match="SURESIGHT_OTLP_ENDPOINT is required"):
         validate_telemetry_configuration("production", None)

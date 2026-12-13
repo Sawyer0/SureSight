@@ -12,7 +12,7 @@ def test_worker_job_from_named_record_includes_nullable_traceparent() -> None:
         {
             "id": 4,
             "home_id": UUID("00000000-0000-4000-8000-000000000001"),
-            "kind": "check_in_due",
+            "kind": "camera_look",
             "payload": {"value": True},
             "attempts": 1,
             "max_attempts": 3,
@@ -33,7 +33,7 @@ def test_worker_job_from_named_record_rejects_invalid_traceparent() -> None:
             {
                 "id": 4,
                 "home_id": None,
-                "kind": "check_in_due",
+                "kind": "camera_look",
                 "payload": {},
                 "attempts": 1,
                 "max_attempts": 3,
