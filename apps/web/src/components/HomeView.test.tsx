@@ -53,6 +53,49 @@ describe("HomeView", () => {
     expect(apiMocks.refreshCameraSnapshot).not.toHaveBeenCalled();
   });
 
+  it("keeps unchanged snapshot URLs and capture times stable during status checks", async () => {
+    vi.useFakeTimers();
+    const camera = {
+      deviceId: "6c0e73c9-d714-4cca-8179-d4df8c039338", name: "Front door",
+      status: "online" as const, online: true, powerSource: "battery" as const,
+      snapshotUrl: "https://media.example/dashboard-initial.jpg?first-signature",
+      snapshotCapturedAt: "2026-12-13T16:00:00Z",
+    };
+    apiMocks.homeStatus.mockResolvedValue({
+      homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", timezone: "America/New_York",
+      ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" },
+    });
+    apiMocks.cameraDashboard
+      .mockResolvedValueOnce({ cameras: [camera] })
+      .mockResolvedValueOnce({ cameras: [{
+        ...camera,
+        snapshotUrl: "https://media.example/dashboard-renewed.jpg?new-signature",
+        snapshotCapturedAt: "2026-12-13T16:01:00Z",
+      }] });
+    apiMocks.refreshCameraSnapshot.mockResolvedValue({
+      ...camera, snapshotUrl: "https://media.example/delivered.jpg?delivery-signature",
+    });
+    render(<HomeView />);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Front door/ }));
+    await act(async () => { await Promise.resolve(); });
+    const displayedImage = screen.getByRole("img", { name: "Front door latest snapshot" });
+    const originalUrl = displayedImage.getAttribute("src");
+    const originalCaptureTime = screen.getByText(/Snapshot captured/).textContent;
+    expect(originalUrl).toBe("https://media.example/delivered.jpg?delivery-signature");
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+
+    expect(screen.getByRole("img", { name: "Front door latest snapshot" })).toHaveAttribute("src", originalUrl);
+    expect(screen.getByText(/Snapshot captured/).textContent).toBe(originalCaptureTime);
+    expect(apiMocks.refreshCameraSnapshot).toHaveBeenCalledTimes(1);
+  });
+
   it("refreshes snapshots only for status changes found by status-only checks", async () => {
     vi.useFakeTimers();
     const first = {
