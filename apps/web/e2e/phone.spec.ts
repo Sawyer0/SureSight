@@ -5,7 +5,7 @@ const homeId = "d7d385b1-6e30-4a81-9fe0-10d114819409";
 
 async function mockMemberSession(page: import("@playwright/test").Page) {
   await page.route("http://127.0.0.1:8001/auth/me", async (route) => route.fulfill({ json: {
-    user_id: userId, email: "member@example.test", memberships: [{ home_id: homeId, member_id: userId, role: "holder" }],
+    user_id: userId, email: "member@example.test", memberships: [{ home_id: homeId, member_id: userId, role: "holder", is_person_at_home: false }],
     phone_e164: null, phone_verified_at: null,
   } }));
 }

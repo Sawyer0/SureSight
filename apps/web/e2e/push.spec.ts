@@ -18,7 +18,7 @@ test("push opt-in is explicit and configuration errors are visible on phone and 
     });
   });
   await page.route("http://127.0.0.1:8001/auth/me", async (route) => route.fulfill({ json: {
-    user_id: userId, email: "member@example.test", memberships: [{ home_id: homeId, member_id: userId, role: "holder" }],
+    user_id: userId, email: "member@example.test", memberships: [{ home_id: homeId, member_id: userId, role: "holder", is_person_at_home: false }],
     phone_e164: null, phone_verified_at: null,
   } }));
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
@@ -45,7 +45,7 @@ test("denied browser permission explains how to re-enable notifications", async 
     });
   });
   await page.route("http://127.0.0.1:8001/auth/me", async (route) => route.fulfill({ json: {
-    user_id: userId, email: "member@example.test", memberships: [{ home_id: homeId, member_id: userId, role: "holder" }],
+    user_id: userId, email: "member@example.test", memberships: [{ home_id: homeId, member_id: userId, role: "holder", is_person_at_home: false }],
     phone_e164: null, phone_verified_at: null,
   } }));
   await page.setViewportSize({ width: 390, height: 844 });

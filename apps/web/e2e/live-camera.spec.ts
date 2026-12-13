@@ -86,7 +86,7 @@ test("Snapshot remains the live-view fallback when Ring refuses setup", async ({
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/live/${ticket}?snapshot=${encodeURIComponent("https://attacker.example/image.jpg")}`);
-  await expect(page.getByText("Live view is unavailable. Here is the latest snapshot.")).toBeVisible();
+  await expect(page.getByText("This camera is offline. Here is the latest snapshot.")).toBeVisible();
   await expect(page.getByRole("img", { name: "Latest camera snapshot" })).toHaveAttribute(
     "src",
     snapshotUrl,
