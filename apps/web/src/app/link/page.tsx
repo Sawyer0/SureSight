@@ -103,7 +103,7 @@ export default function LinkPage() {
               <span>{strings.ringManagedNotAdded}</span>
               {camera.subscription_covered
                 ? <button className="button button-primary" type="button" disabled={busy} onClick={() => void addManagedCamera(camera.device_id)}>{strings.ringManagedAdd}</button>
-                : <a href={strings.linkStartUrl} rel="noopener noreferrer" target="_blank">{strings.ringManagedCoverageAction}</a>}
+                : <a href={strings.ringDeviceAccessHelpUrl} rel="noopener noreferrer" target="_blank">{strings.ringManagedCoverageAction}</a>}
             </span>}
         </li>)}
       </ul>

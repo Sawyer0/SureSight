@@ -43,7 +43,7 @@ describe("Ring camera selection page", () => {
     apiMocks.addRingCamera.mockResolvedValue({ status: "added" });
     render(<LinkPage />);
     expect(await screen.findAllByText("Not added to SureSight")).toHaveLength(2);
-    expect(screen.getByRole("link", { name: "Open Ring Appstore device selection" })).toHaveAttribute("href", "https://ring.com/");
+    expect(screen.getByRole("link", { name: "See Ring’s device access instructions" })).toHaveAttribute("href", "https://pa.ring.com/support/articles/e2sg9/Ring-appstore-third-party-integrations");
     fireEvent.click(await screen.findByRole("button", { name: "Add camera to SureSight" }));
     await waitFor(() => expect(apiMocks.addRingCamera).toHaveBeenCalledWith(
       "4c0e73c9-d714-4cca-8179-d4df8c039338", "ring-camera-new",
