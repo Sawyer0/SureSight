@@ -176,6 +176,20 @@ def camera_tool_fixture(
                VALUES (%s, %s, %s, %s, 'MCP camera test', TRUE)""",
             (device_id, home_id, f"ring-{device_id}", camera_ref),
         )
+        connection.execute(
+            """INSERT INTO app.ring_device_coverage
+               (device_id, home_id, ring_device_id, ring_location_id, coverage_status,
+                source_updated_at, refreshed_at)
+               VALUES (%s, %s, %s, %s, 'active', %s, %s)""",
+            (
+                device_id,
+                home_id,
+                f"ring-{device_id}",
+                f"test-location-{ring_link_id}",
+                now,
+                now,
+            ),
+        )
 
     read_dsn = make_conninfo(database_url, user="suresight_ro")
     write_dsn = make_conninfo(database_url, user="suresight_rw")
@@ -332,6 +346,41 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     assert getattr(denied_check, "is_error", False)
     assert getattr(denied_media, "is_error", False)
     assert len(s3.objects) == 2
+
+
+@pytest.mark.parametrize("coverage_state", ["lapsed", "expired"])
+@pytest.mark.asyncio
+async def test_camera_actions_deny_lapsed_or_expired_ring_coverage(
+    camera_tool_fixture: CameraToolFixture,
+    coverage_state: str,
+) -> None:
+    fixture = camera_tool_fixture
+    with connect(fixture.database_url, autocommit=True) as connection:
+        if coverage_state == "lapsed":
+            connection.execute(
+                "UPDATE app.ring_device_coverage SET coverage_status = 'lapsed' WHERE home_id = %s",
+                (fixture.home_id,),
+            )
+        else:
+            connection.execute(
+                "UPDATE app.ring_device_coverage SET refreshed_at = %s - INTERVAL '25 hours' "
+                "WHERE home_id = %s",
+                (datetime.now(UTC), fixture.home_id),
+            )
+
+    camera_check = cast(Callable[..., Awaitable[object]], create_camera_check_tool(fixture.runtime))
+    media_get = cast(Callable[..., Awaitable[object]], create_media_get_tool(fixture.runtime))
+    checked = await camera_check(device=fixture.camera_ref, context=fixture.context)
+    snapshot = await media_get(
+        kind="snapshot",
+        device=fixture.camera_ref,
+        context=fixture.context,
+        at="2026-01-01T00:00:00Z",
+    )
+
+    assert getattr(checked, "is_error", False)
+    assert getattr(snapshot, "is_error", False)
+    assert fixture.s3.objects == []
 
 
 @pytest.mark.parametrize(
