@@ -153,6 +153,20 @@ def _insert_ring_home(
             """,
             (device_id, home_id, f"device-{device_id}", f"cam-{device_id}", online),
         )
+        connection.execute(
+            """INSERT INTO app.ring_device_coverage
+               (device_id, home_id, ring_device_id, ring_location_id, coverage_status,
+                source_updated_at, refreshed_at)
+               VALUES (%s, %s, %s, %s, 'active', %s, %s)""",
+            (
+                device_id,
+                home_id,
+                f"device-{device_id}",
+                f"location-{link_id}",
+                now,
+                now,
+            ),
+        )
     return user_id, home_id, link_id, device_id, member_id, account_id
 
 
@@ -681,6 +695,38 @@ def test_motion_subtypes_reach_watch_package_and_visual_routes(
                     cast(PackageDetector, object()),
                 )
                 assert result == {"status": "skipped_package_subtype"}
+
+        with connect(database_url, autocommit=True) as connection:
+            connection.execute(
+                "UPDATE app.ring_device_coverage SET coverage_status = 'lapsed' "
+                "WHERE device_id = %s",
+                (device_id,),
+            )
+        uncovered_request_id = f"motion-uncovered-{uuid4()}"
+        request_ids.append(uncovered_request_id)
+        uncovered_event_id = _store_motion_event(
+            database_url,
+            account_id,
+            device_id,
+            uncovered_request_id,
+            now,
+            "human",
+        )
+        event_ids.append(uncovered_event_id)
+        assert process_one_ring_webhook_followup(
+            _worker_settings(suresight_test_keys, database_url),
+            _ring_settings(suresight_test_keys, "https://ring.invalid"),
+            "ring-worker-test",
+            now,
+        )
+        with connect(database_url) as connection:
+            uncovered_jobs = connection.execute(
+                """SELECT count(*) FROM app.worker_jobs
+                   WHERE home_id = %s AND kind IN ('watch', 'package_watch', 'camera_event_check')
+                     AND payload->>'event_id' = %s""",
+                (home_id, str(uncovered_event_id)),
+            ).fetchone()
+        assert uncovered_jobs == (0,)
     finally:
         for event_id, request_id in zip(event_ids, request_ids, strict=True):
             _cleanup(database_url, home_id, user_id, event_id, request_id)

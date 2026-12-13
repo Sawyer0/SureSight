@@ -110,7 +110,7 @@ def dispatch_battery_solar_sample(
         raise ValueError("Battery sample job has no home")
     if not settings.battery_health_sampling_enabled:
         return {"status": "skipped_battery_sampling_disabled"}
-    cameras = _load_sample_cameras(connection, job.home_id)
+    cameras = _load_sample_cameras(connection, job.home_id, now)
     if not cameras:
         return {"status": "skipped_no_battery_cameras"}
     supported_cameras, unsupported_count = _load_supported_sample_cameras(
@@ -390,7 +390,7 @@ def _finalize_previous_solar_day(
 
 
 def _load_sample_cameras(
-    connection: Connection[tuple[object, ...]], home_id: UUID
+    connection: Connection[tuple[object, ...]], home_id: UUID, now: datetime
 ) -> tuple[SampleCamera, ...]:
     rows = connection.execute(
         """SELECT device.id, device.ring_device_id, device.is_solar,
@@ -398,10 +398,15 @@ def _load_sample_cameras(
            FROM app.devices AS device
            JOIN app.homes AS home ON home.id = device.home_id
            JOIN app.ring_links AS link ON link.home_id = device.home_id AND link.status = 'active'
+           JOIN app.ring_device_coverage AS coverage
+             ON coverage.device_id = device.id AND coverage.home_id = device.home_id
+            AND coverage.coverage_status IN ('active', 'trialing')
+            AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
+            AND coverage.refreshed_at <= %s
            WHERE device.home_id = %s
              AND (device.power_source = 'battery' OR device.is_solar IS TRUE)
            ORDER BY device.id""",
-        (home_id,),
+        (now, now, home_id),
     ).fetchall()
     cameras: list[SampleCamera] = []
     for row in rows:

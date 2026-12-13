@@ -31,8 +31,6 @@ def _settings(keys: SureSightTestKeys) -> Settings:
         database_url="postgresql://local/test",
         app_alembic_head="035_camera_event_checks",
         weather_user_agent="SureSight/test",
-        agent_internal_url="http://agent",
-        agent_internal_token=keys.secret("worker-agent-internal"),
     )
 
 
@@ -134,6 +132,54 @@ def test_disabled_battery_sampling_returns_without_database_or_ring_access(
         cast(RingSettings, object()),
     )
     assert result == {"status": "skipped_battery_sampling_disabled"}
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_battery_health_selection_requires_current_camera_coverage(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """Assumed: battery health jobs select cameras only when Ring coverage is current."""
+
+    class NoCoveredCameras:
+        query: str | None = None
+        params: object = None
+
+        def execute(self, query: str, params: object) -> NoCoveredCameras:
+            self.query = query
+            self.params = params
+            return self
+
+        def fetchall(self) -> list[tuple[object, ...]]:
+            return []
+
+    now = datetime(2026, 12, 12, tzinfo=UTC)
+    connection = NoCoveredCameras()
+    settings = _settings(suresight_test_keys).model_copy(
+        update={"battery_health_sampling_enabled": True}
+    )
+    job = WorkerJob(
+        id=2,
+        home_id=uuid4(),
+        kind="battery_solar_sample",
+        payload={},
+        attempts=0,
+        max_attempts=5,
+        request_id="coverage-selection",
+        parent_job_id=None,
+        pending_children=0,
+    )
+
+    result = dispatch_battery_solar_sample(
+        cast(Connection[tuple[object, ...]], connection),
+        job,
+        now,
+        settings,
+        cast(RingSettings, object()),
+    )
+
+    assert result == {"status": "skipped_no_battery_cameras"}
+    assert connection.query is not None and "ring_device_coverage" in connection.query
+    assert connection.params == (now, now, job.home_id)
 
 
 def test_solar_daily_net_uses_directional_daytime_change() -> None:

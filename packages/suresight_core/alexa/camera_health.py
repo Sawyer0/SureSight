@@ -77,8 +77,18 @@ def refresh_camera_watching(
         raise ValueError("now must be an aware UTC datetime")
     row = connection.execute(
         """SELECT is_online, lens_strikes, battery_fault_active, solar_fault_active
-           FROM app.devices WHERE home_id = %s AND id = %s FOR UPDATE""",
-        (home_id, device_id),
+           FROM app.devices AS device
+           WHERE device.home_id = %s AND device.id = %s
+             AND EXISTS (
+                 SELECT 1 FROM app.ring_device_coverage AS coverage
+                 WHERE coverage.device_id = device.id
+                   AND coverage.home_id = device.home_id
+                   AND coverage.coverage_status IN ('active', 'trialing')
+                   AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
+                   AND coverage.refreshed_at <= %s
+             )
+           FOR UPDATE""",
+        (home_id, device_id, now, now),
     ).fetchone()
     if row is None:
         return False

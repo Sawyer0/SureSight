@@ -298,10 +298,15 @@ def _enqueue_motion_watch_looks(
             """SELECT watch.id, watch.device_id
                FROM app.watches AS watch
                JOIN app.devices AS device ON device.id = watch.device_id
+               JOIN app.ring_device_coverage AS coverage
+                 ON coverage.device_id = device.id AND coverage.home_id = device.home_id
+                AND coverage.coverage_status IN ('active', 'trialing')
+                AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
+                AND coverage.refreshed_at <= %s
                WHERE watch.home_id = %s AND device.ring_device_id = %s
                  AND watch.status = 'active' AND watch.expires_at > %s
                ORDER BY watch.id""",
-            (home_id, source, now),
+            (now, now, home_id, source, now),
         ).fetchall()
         inserted = 0
         for watch_id, device_id in watches:
@@ -333,10 +338,15 @@ def _enqueue_motion_watch_looks(
             )
             inserted += cursor.rowcount
         package_cameras = connection.execute(
-            """SELECT id FROM app.devices
-               WHERE home_id = %s AND ring_device_id = %s
-                 AND package_watch_enabled IS TRUE ORDER BY id""",
-            (home_id, source),
+            """SELECT device.id FROM app.devices AS device
+               JOIN app.ring_device_coverage AS coverage
+                 ON coverage.device_id = device.id AND coverage.home_id = device.home_id
+                AND coverage.coverage_status IN ('active', 'trialing')
+                AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
+                AND coverage.refreshed_at <= %s
+               WHERE device.home_id = %s AND device.ring_device_id = %s
+                 AND device.package_watch_enabled IS TRUE ORDER BY device.id""",
+            (now, now, home_id, source),
         ).fetchall()
         package_inserted = 0
         event_subtype = _ring_motion_subtype(event.payload)
@@ -404,6 +414,11 @@ def _enqueue_event_visual_checks(
     query = sql.SQL("""SELECT device.id
         FROM app.devices AS device
         JOIN app.homes AS home ON home.id = device.home_id
+        JOIN app.ring_device_coverage AS coverage
+          ON coverage.device_id = device.id AND coverage.home_id = device.home_id
+         AND coverage.coverage_status IN ('active', 'trialing')
+         AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
+         AND coverage.refreshed_at <= %s
         WHERE device.home_id = %s AND device.ring_device_id = %s
           AND device.{} IS TRUE AND home.look_in_paused IS FALSE
           AND EXISTS (
@@ -414,7 +429,7 @@ def _enqueue_event_visual_checks(
                 AND resident.invite_status = 'accepted'
           )
         ORDER BY device.id""").format(sql.Identifier(enabled_column))
-    rows = connection.execute(query, (home_id, source)).fetchall()
+    rows = connection.execute(query, (now, now, home_id, source)).fetchall()
     inserted = 0
     for (device_id,) in rows:
         if not isinstance(device_id, UUID):

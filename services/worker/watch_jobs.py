@@ -28,6 +28,7 @@ from services.worker.watch_state import (
 )
 from services.worker.worker_metrics import WorkerMetrics
 
+from suresight_core.billing.coverage import load_device_coverage
 from suresight_core.channels.delivery_types import (
     Channel,
     NotificationProvider,
@@ -192,15 +193,19 @@ def _load_watch_dispatch_record(
         encryption_mode,
         timezone_name,
     ) = row
-    if status != "active" or not isinstance(expires_at, datetime) or expires_at <= now:
-        connection.execute(
-            """UPDATE app.watches SET status = 'expired', updated_at = %s
-               WHERE id = %s AND status = 'active'""",
-            (now, watch_id),
-        )
-        return _SkippedWatch("skipped_inactive_watch")
     if not isinstance(device_id, UUID) or not isinstance(creator_id, UUID):
         raise RuntimeError("Postgres returned invalid watch device or creator")
+    covered = load_device_coverage(connection, device_id, now).covered
+    inactive = status != "active" or not isinstance(expires_at, datetime) or expires_at <= now
+    if inactive or not covered:
+        connection.execute(
+            """UPDATE app.watches SET status = 'expired', updated_at = %s
+               WHERE id = %s AND status = 'active' AND %s IS TRUE""",
+            (now, watch_id, inactive),
+        )
+        return _SkippedWatch(
+            "skipped_inactive_watch" if inactive else "skipped_coverage_unavailable"
+        )
     if type(one_time) is not bool:
         raise RuntimeError("Postgres returned an invalid one-time watch flag")
     if not isinstance(encryption_mode, str):
@@ -280,8 +285,10 @@ def dispatch_camera_look(
            FROM app.devices WHERE id = %s AND home_id = %s""",
         (device_id, job.home_id),
     ).fetchone()
-    if device is None:
-        return {"status": "skipped_missing_device"}
+    if device is None or not load_device_coverage(connection, device_id, now).covered:
+        return {
+            "status": "skipped_missing_device" if device is None else "skipped_coverage_unavailable"
+        }
     (
         ring_device_id,
         baseline_json,

@@ -246,3 +246,25 @@ def test_mixed_sources_share_failure_threshold_and_clear_recovery(
     assert recovery == 0
     assert connection.strikes == 0
     assert len(refreshes) == 3
+
+
+def test_uncovered_camera_does_not_project_watching_to_alexa() -> None:
+    """OpenSpec task 2.3: stale Ring coverage blocks Alexa camera state updates."""
+    now = datetime(2026, 12, 12, tzinfo=UTC)
+
+    class StaleCoverageConnection:
+        def __init__(self) -> None:
+            self.statements: list[str] = []
+
+        def execute(self, query: str, _params: object) -> _Cursor:
+            self.statements.append(query)
+            assert "ring_device_coverage" in query
+            return _Cursor(None)
+
+    connection = StaleCoverageConnection()
+    result = camera_health.refresh_camera_watching(
+        cast(Connection[tuple[object, ...]], connection), uuid4(), uuid4(), now
+    )
+
+    assert result is False
+    assert len(connection.statements) == 1

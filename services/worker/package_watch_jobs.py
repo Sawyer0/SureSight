@@ -19,6 +19,7 @@ from services.worker.watch_state import (
 )
 
 from suresight_core.alexa.smart_home_store import update_virtual_sensor
+from suresight_core.billing.coverage import load_device_coverage
 from suresight_core.checkins.consent import virtual_sensor_consent_active
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.vision.encryption_modes import metadata_only_media_status
@@ -178,6 +179,8 @@ def _prepare_package_camera(
 ) -> tuple[_PackageCamera | None, str | None]:
     """Check eligibility and reserve motion/battery limits before capturing."""
     with connection.transaction():
+        if not load_device_coverage(connection, device_id, now).covered:
+            return None, "skipped_coverage_unavailable"
         camera = _load_package_camera(connection, device_id, home_id)
         skipped = _eligibility_status(camera)
         if skipped is not None:
@@ -475,6 +478,8 @@ def _open_package_waiting(
 ) -> dict[str, object]:
     """Open per-camera Package Waiting directly from Ring's delivery subtype."""
     with connection.transaction():
+        if not load_device_coverage(connection, device_id, now).covered:
+            return {"status": "skipped_coverage_unavailable"}
         camera = _load_package_camera(connection, device_id, home_id)
         if not camera.enabled:
             return {"status": "skipped_package_watch_disabled"}
