@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
@@ -20,6 +20,30 @@ class RingWebhookEvent(BaseModel):
     ring_account_id: str | None
     payload: dict[str, object]
     received_at: datetime
+
+
+def ring_webhook_event_source_time(event: RingWebhookEvent) -> datetime:
+    """Return Ring's verified provider timestamp, or intake time when absent."""
+    data = event.payload.get("data")
+    if not isinstance(data, Mapping):
+        raise ValueError("Ring event data must be an object")
+    attributes = data.get("attributes")
+    if attributes is None:
+        return event.received_at
+    if not isinstance(attributes, Mapping):
+        raise ValueError("Ring event attributes must be an object")
+    raw_timestamp = attributes.get("timestamp")
+    if raw_timestamp is None:
+        return event.received_at
+    if not isinstance(raw_timestamp, str):
+        raise ValueError("Ring provider timestamp must be a string when present")
+    try:
+        parsed = datetime.fromisoformat(raw_timestamp.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError("Ring provider timestamp is invalid when present") from error
+    if parsed.tzinfo is None or parsed.utcoffset() != UTC.utcoffset(parsed):
+        raise ValueError("Ring provider timestamp is invalid when present")
+    return parsed
 
 
 def load_ring_webhook_event(

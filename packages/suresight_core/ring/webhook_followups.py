@@ -14,6 +14,7 @@ from psycopg import Connection, sql
 from psycopg.types.json import Jsonb
 
 from suresight_core.alexa.camera_health import refresh_camera_watching
+from suresight_core.billing.coverage import cache_subscription_coverage
 from suresight_core.billing.subscriptions import fetch_ring_subscriptions
 from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.domain.errors import SureSightError
@@ -35,6 +36,7 @@ from suresight_core.ring.webhook_events import (
     load_ring_webhook_event,
     ring_webhook_event_id,
     ring_webhook_event_source,
+    ring_webhook_event_source_time,
 )
 from suresight_core.ring.webhook_followup_storage import complete_webhook_job, provide_ring_auth
 from suresight_core.ring.webhook_unlink import unlink_ring_account
@@ -245,6 +247,25 @@ def _reconcile_subscriptions(
             ).fetchone()
             if link != ("active", home_id, location_id):
                 continue
+            devices = connection.execute(
+                """SELECT id, ring_device_id FROM app.devices
+                   WHERE home_id = %s ORDER BY id""",
+                (home_id,),
+            ).fetchall()
+            parsed_devices: list[tuple[UUID, str]] = []
+            for device_id, ring_device_id in devices:
+                if not isinstance(device_id, UUID) or not isinstance(ring_device_id, str):
+                    raise RuntimeError("Postgres returned invalid Ring device coverage identity")
+                parsed_devices.append((device_id, ring_device_id))
+            cache_subscription_coverage(
+                connection,
+                home_id,
+                location_id,
+                tuple(parsed_devices),
+                snapshot,
+                ring_webhook_event_source_time(event),
+                now,
+            )
             connection.execute(
                 "UPDATE app.homes SET subscription_status = %s, updated_at = %s WHERE id = %s",
                 (status, now, home_id),

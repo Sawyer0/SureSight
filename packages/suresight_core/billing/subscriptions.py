@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict
@@ -136,6 +137,44 @@ class RingSubscriptionsResponse(BaseModel):
         if active:
             return "trialing"
         return "lapsed"
+
+    def status_for_device(
+        self, device_id: str, location_id: str, source_updated_at: datetime
+    ) -> tuple[Literal["trialing", "active", "lapsed"], datetime]:
+        """Resolve direct device and containing-location subscriptions together.
+
+        Ring can describe the same entitlement through either relationship.
+        Inactive wins source-time ties, and a paid active entitlement wins an
+        equal-time active trial. Cache writes compare provider source times.
+        """
+        candidates: list[tuple[datetime, int, int, Literal["trialing", "active", "lapsed"]]] = []
+        for subscription in self.data:
+            relationships = subscription.relationships
+            matches_device = any(
+                reference.type in {"device", "devices"} and reference.id == device_id
+                for reference in relationships.devices.data
+            )
+            matches_location = any(
+                reference.type == "location" and reference.id == location_id
+                for reference in relationships.locations.data
+            )
+            if not (matches_device or matches_location):
+                continue
+            status = (
+                subscription.attributes.home_status
+                if subscription.attributes.status == "inactive"
+                else ("active" if subscription.attributes.sub_type == "paid" else "trialing")
+            )
+            source_time = source_updated_at
+            inactive_priority = int(status == "lapsed")
+            paid_priority = int(status == "active")
+            candidates.append((source_time, inactive_priority, paid_priority, status))
+        if not candidates:
+            return "lapsed", source_updated_at
+        newest_source_time = max(candidate[0] for candidate in candidates)
+        newest = [candidate for candidate in candidates if candidate[0] == newest_source_time]
+        resolved = max(newest, key=lambda candidate: (candidate[1], candidate[2]))
+        return resolved[3], resolved[0]
 
 
 def fetch_ring_subscriptions(client: RingClient) -> RingSubscriptionsResponse:
