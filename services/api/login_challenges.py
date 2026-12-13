@@ -13,6 +13,8 @@ from fastapi import HTTPException, Request
 from psycopg import Connection
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from suresight_core.channels.delivery_types import ProviderReceipt
+
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE_PATTERN = re.compile(r"^\+[1-9][0-9]{7,14}$")
 
@@ -24,6 +26,16 @@ class EmailCodeSender(Protocol):
         self, email: str, code: str, connection: Connection[tuple[object, ...]]
     ) -> object:
         """Send a locally rendered, short-lived sign-in code."""
+
+
+class AccountDeletionEmailSender(Protocol):
+    """Provider operation for a post-deletion confirmation message."""
+
+    def send_account_deletion_confirmation(
+        self, email: str, connection: Connection[tuple[object, ...]]
+    ) -> ProviderReceipt:
+        """Send a deletion receipt to the verified address after the purge."""
+        ...
 
 
 class SmsChallengeSender(Protocol):

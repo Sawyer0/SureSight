@@ -96,10 +96,17 @@ def test_stage4_task_2_1_encrypted_camera_falls_back_without_capture(
     """Stage 4 task 2.1: TAKE and E2EE camera looks stop before media capture."""
 
     class CameraConnection:
+        def __init__(self) -> None:
+            self.query = ""
+            self.coverage_checked_at = datetime.now(UTC)
+
         def execute(self, _query: str, _parameters: tuple[object, ...]) -> CameraConnection:
+            self.query = _query
             return self
 
         def fetchone(self) -> tuple[object, ...]:
+            if "FROM app.ring_device_coverage" in self.query:
+                return ("active", self.coverage_checked_at, self.coverage_checked_at)
             return ("ring-camera", None, "wired", encryption_mode, True, True, None)
 
     device_id = uuid4()

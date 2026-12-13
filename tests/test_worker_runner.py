@@ -140,8 +140,9 @@ def test_nightly_sweep_fanout_retry_and_terminal_fanin(
     with connect(_dsn(), autocommit=True, prepare_threshold=None) as connection:
         for index, device_id in enumerate(device_ids):
             connection.execute(
-                """INSERT INTO app.devices (id, home_id, ring_device_id, short_ref, name)
-                   VALUES (%s, %s, %s, %s, %s)""",
+                """INSERT INTO app.devices
+                   (id, home_id, ring_device_id, short_ref, name, is_camera)
+                   VALUES (%s, %s, %s, %s, %s, TRUE)""",
                 (
                     device_id,
                     home_id,

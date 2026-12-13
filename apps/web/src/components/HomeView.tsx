@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type DashboardCamera, type HomeStatus } from "@/lib/api";
 import { VirtualSensorConsent } from "@/components/VirtualSensorConsent";
 import { PackageWatchSetup } from "@/components/PackageWatchSetup";
+import { PackageWaitingClear } from "@/components/PackageWaitingClear";
 import { LiveCameraView } from "@/components/LiveCameraView";
 import { strings } from "@/strings";
 
@@ -262,6 +263,13 @@ export function HomeView() {
     <article className="card p-6" aria-labelledby="package-waiting-title">
       <h2 id="package-waiting-title" className="text-xl font-bold">{strings.packageWaitingTitle}</h2>
       <p className="mt-4 rounded-lg bg-accentSoft px-4 py-3 font-semibold" role="status" aria-live="polite">{packageLabel}</p>
+      {status.packageWaiting.status === "waiting" && <PackageWaitingClear
+        homeId={status.homeId}
+        onCleared={() => setStatus((current) => current === null ? current : {
+          ...current,
+          packageWaiting: { ...current.packageWaiting, status: "clear" },
+        })}
+      />}
     </article>
     <VirtualSensorConsent homeId={status.homeId} />
     <PackageWatchSetup homeId={status.homeId} />

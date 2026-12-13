@@ -75,7 +75,8 @@ def reconcile_battery_solar_jobs(
         """SELECT DISTINCT device.home_id
            FROM app.devices AS device
            JOIN app.ring_links AS link ON link.home_id = device.home_id AND link.status = 'active'
-           WHERE device.power_source = 'battery' OR device.is_solar IS TRUE
+           WHERE device.is_camera IS TRUE
+             AND (device.power_source = 'battery' OR device.is_solar IS TRUE)
            ORDER BY device.home_id"""
     ).fetchall()
     hour_bucket = int(now.timestamp()) // 3600
@@ -404,6 +405,7 @@ def _load_sample_cameras(
             AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
             AND coverage.refreshed_at <= %s
            WHERE device.home_id = %s
+             AND device.is_camera IS TRUE
              AND (device.power_source = 'battery' OR device.is_solar IS TRUE)
            ORDER BY device.id""",
         (now, now, home_id),

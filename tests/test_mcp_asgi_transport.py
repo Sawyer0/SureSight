@@ -30,30 +30,23 @@ from test_authz import MemberSession
 @pytest.fixture
 def asgi_member_session() -> Iterator[MemberSession]:
     dsn = DatabaseSettings.load().database_url
-    user_id, holder_user_id = uuid4(), uuid4()
-    home_id, member_id, holder_member_id = uuid4(), uuid4(), uuid4()
+    user_id, home_id, member_id = uuid4(), uuid4(), uuid4()
     with connect(dsn) as connection:
         connection.execute(
-            "INSERT INTO app.users (id, display_name) VALUES (%s, 'ASGI MCP manager'), "
-            "(%s, 'ASGI MCP holder')",
-            (user_id, holder_user_id),
+            "INSERT INTO app.users (id, display_name) VALUES (%s, 'ASGI MCP holder')",
+            (user_id,),
         )
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) "
             "VALUES (%s, %s, 'ASGI MCP test home')",
-            (home_id, holder_user_id),
+            (home_id, user_id),
         )
         connection.execute(
             """INSERT INTO app.members (
                    id, home_id, user_id, short_ref, display_name, role, invite_status,
                    can_look_in
-               ) VALUES (%s, %s, %s, %s, 'ASGI MCP holder', 'holder', 'accepted', FALSE),
-                        (%s, %s, %s, %s, 'ASGI MCP manager', 'manager', 'accepted', TRUE)""",
+               ) VALUES (%s, %s, %s, %s, 'ASGI MCP holder', 'holder', 'accepted', TRUE)""",
             (
-                holder_member_id,
-                home_id,
-                holder_user_id,
-                f"h-{uuid4().hex[:8]}",
                 member_id,
                 home_id,
                 user_id,
@@ -70,7 +63,7 @@ def asgi_member_session() -> Iterator[MemberSession]:
         user_id=user_id,
         member_id=member_id,
         home_id=home_id,
-        role="manager",
+        role="holder",
         is_person_at_home=False,
         can_look_in=True,
         channel="app",
@@ -79,7 +72,7 @@ def asgi_member_session() -> Iterator[MemberSession]:
     yield MemberSession(user_id, home_id, member_id, claims)
     with connect(dsn) as connection:
         connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
-        connection.execute("DELETE FROM app.users WHERE id IN (%s, %s)", (user_id, holder_user_id))
+        connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
 
 
 def _expired_token(claims: SessionClaims, signing_key: bytes) -> str:
@@ -101,7 +94,7 @@ def _service_settings(signing_key: str) -> Settings:
     return Settings(
         database_url=dsn,
         write_database_url=dsn,
-        app_alembic_head="035_camera_event_checks",
+        app_alembic_head="041_condition_alert_outbox",
         app_origin="https://app.example.test",
         session_signing_key=SecretStr(signing_key),
         app_env="test",

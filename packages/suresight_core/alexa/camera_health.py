@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from psycopg import Connection
 
 from suresight_core.alexa.smart_home_store import update_virtual_sensor
+from suresight_core.channels.condition_alerts import (
+    open_condition_alert,
+    resolve_condition_alert,
+)
 
 _BAD_QUALITY_OUTCOMES = frozenset({"CAMERA_CANT_SEE", "CAMERA_MOVED"})
 _CLEAR_QUALITY_OUTCOMES = frozenset({"clear", "clear_no_change", "completed"})
@@ -79,6 +83,7 @@ def refresh_camera_watching(
         """SELECT is_online, lens_strikes, battery_fault_active, solar_fault_active
            FROM app.devices AS device
            WHERE device.home_id = %s AND device.id = %s
+             AND device.is_camera IS TRUE
              AND EXISTS (
                  SELECT 1 FROM app.ring_device_coverage AS coverage
                  WHERE coverage.device_id = device.id
@@ -123,6 +128,7 @@ def refresh_camera_watching(
            WHERE home_id = %s AND id = %s""",
         (";".join(reasons) if reasons else None, now, home_id, device_id),
     )
+    _sync_camera_health_alerts(connection, home_id, device_id, online, lens_strikes, now)
     return update_virtual_sensor(
         connection,
         home_id=home_id,
@@ -132,3 +138,53 @@ def refresh_camera_watching(
         now=now,
         request_id=request_id,
     )
+
+
+def _sync_camera_health_alerts(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    device_id: UUID,
+    online: bool,
+    lens_strikes: int,
+    now: datetime,
+) -> None:
+    if online:
+        resolve_condition_alert(
+            connection,
+            home_id=home_id,
+            device_id=device_id,
+            condition="camera_offline",
+            body="Your camera is back online and watching again.",
+            due_at=now,
+            now=now,
+        )
+    else:
+        open_condition_alert(
+            connection,
+            home_id=home_id,
+            device_id=device_id,
+            condition="camera_offline",
+            body="Your camera is offline and needs attention.",
+            due_at=now + timedelta(minutes=5),
+            now=now,
+        )
+    if lens_strikes >= 2:
+        open_condition_alert(
+            connection,
+            home_id=home_id,
+            device_id=device_id,
+            condition="camera_view_blocked",
+            body="Your camera view is blocked or changed and needs attention.",
+            due_at=now,
+            now=now,
+        )
+    else:
+        resolve_condition_alert(
+            connection,
+            home_id=home_id,
+            device_id=device_id,
+            condition="camera_view_blocked",
+            body="Your camera view has recovered.",
+            due_at=now,
+            now=now,
+        )

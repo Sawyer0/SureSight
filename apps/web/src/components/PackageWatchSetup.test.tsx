@@ -28,7 +28,6 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
   const holderIdentity = {
     user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "holder@example.test",
     memberships: [{ home_id: "8c125c02-c78b-4531-b379-f799cafe2d05", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder", is_person_at_home: false }],
-    phone_e164: null, phone_verified_at: null,
   };
 
   it("accepts keyboard crop coordinates and saves settings as the account holder", async () => {

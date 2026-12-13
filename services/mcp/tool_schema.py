@@ -62,12 +62,10 @@ def input_schema_for(
 
 
 def home_views_for_role(role: SessionRole, is_person_at_home: bool = False) -> tuple[str, ...]:
-    """Return the view options visible to one access level and resident flag."""
-    if role in {"holder", "manager", "system_agent"}:
+    """Return the view options visible to the holder or internal system agent."""
+    if role in {"holder", "system_agent"}:
         return ("changes", "events", "overview", "settings", "setup")
-    if is_person_at_home:
-        return ("events", "overview", "setup")
-    return ("events", "overview")
+    return ()
 
 
 def _object_schema(

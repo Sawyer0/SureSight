@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import cast
 from uuid import UUID
 
 from psycopg import Connection, Cursor
@@ -51,7 +50,7 @@ def view_rows(
             "SELECT 'job-' || id::text AS event_ref, kind AS event_type, status, "
             "created_at AS occurred_at, 'job:' || id::text AS page_id, "
             "CASE WHEN kind IN ('camera_look', 'nightly_sweep') THEN 'camera_job' "
-            "ELSE 'worker_job' END::text, NULL::text "
+            "ELSE 'worker_job' END::text AS source_type, NULL::text AS event_subtype "
             "FROM app.worker_jobs WHERE home_id = %s AND kind IN "
             "('camera_look', 'nightly_sweep', 'storm_check') "
             "UNION ALL SELECT COALESCE(device.short_ref, 'ring-event'), activity.event_type, "
@@ -191,13 +190,3 @@ def available_home_names(
         )
         rows = cursor.fetchall()
     return [str(row["name"]) for row in rows]
-
-
-def _string_list(value: object) -> list[str]:
-    """Validate database string arrays before rendering them."""
-    if not isinstance(value, list):
-        raise RuntimeError("Postgres returned an invalid string array")
-    items = cast(list[object], value)
-    if any(not isinstance(item, str) for item in items):
-        raise RuntimeError("Postgres returned an invalid string array")
-    return [item for item in items if isinstance(item, str)]

@@ -203,8 +203,7 @@ def _me_endpoint(settings: Settings) -> Callable[[Request], dict[str, object]]:
         user_id = trusted_user_id(request)
         with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
             row = conn.execute(
-                """SELECT user_row.email, user_row.phone_e164, user_row.phone_verified_at,
-                          COALESCE(jsonb_agg(jsonb_build_object(
+                """SELECT user_row.email, COALESCE(jsonb_agg(jsonb_build_object(
                             'home_id', member_row.home_id, 'member_id', member_row.id,
                             'role', member_row.role,
                             'is_person_at_home', member_row.is_person_at_home
@@ -212,13 +211,20 @@ def _me_endpoint(settings: Settings) -> Callable[[Request], dict[str, object]]:
                                      member_row.home_id)
                             FILTER (WHERE member_row.id IS NOT NULL), '[]'::jsonb)
                    FROM app.users user_row LEFT JOIN app.members member_row
-                     ON member_row.user_id = user_row.id AND member_row.invite_status = 'accepted'
+                     ON member_row.user_id = user_row.id
+                    AND member_row.role = 'holder'
+                    AND member_row.invite_status = 'accepted'
+                    AND EXISTS (
+                      SELECT 1 FROM app.homes AS home
+                      WHERE home.id = member_row.home_id
+                        AND home.holder_user_id = user_row.id
+                    )
                    WHERE user_row.id = %s GROUP BY user_row.id""",
                 (user_id,),
             ).fetchone()
         if row is None:
             raise HTTPException(status_code=401, detail="A verified user session is required")
-        memberships: object = row[3]
+        memberships: object = row[1]
         primary_home_id: object | None = None
         if isinstance(memberships, list) and memberships:
             first_membership = cast(list[object], memberships)[0]
@@ -227,8 +233,6 @@ def _me_endpoint(settings: Settings) -> Callable[[Request], dict[str, object]]:
         return {
             "user_id": str(user_id),
             "email": row[0],
-            "phone_e164": row[1],
-            "phone_verified_at": row[2],
             "home_id": primary_home_id,
             "memberships": memberships,
         }

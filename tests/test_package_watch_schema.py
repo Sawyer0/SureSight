@@ -35,3 +35,19 @@ def test_package_watch_schema_has_a_validated_24_hour_enablement_anchor() -> Non
     assert "octet_length(package_present_signature) = 4096" in package_refs
     assert "package_delivery" in worker
     assert "reconcile_package_watch_jobs" not in worker
+
+
+def test_package_followup_state_caps_each_incident_at_three_pairs() -> None:
+    """OpenSpec package-waiting: persist incident identity and a bounded pair count."""
+    migration_dir = Path(__file__).parents[1] / "packages/suresight_core/alembic/versions"
+    upgrade = (migration_dir / "039_package_followup_caps.sql").read_text(encoding="utf-8")
+    downgrade = (migration_dir / "039_package_followup_caps_downgrade.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "package_incident_id UUID" in upgrade
+    assert "package_followup_pair_count SMALLINT NOT NULL DEFAULT 0" in upgrade
+    assert "package_followup_pair_count BETWEEN 0 AND 3" in upgrade
+    assert "WHERE package_present IS TRUE" in upgrade
+    assert "DROP COLUMN package_followup_pair_count" in downgrade
+    assert "DROP COLUMN package_incident_id" in downgrade

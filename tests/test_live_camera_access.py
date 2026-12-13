@@ -1,4 +1,4 @@
-"""Resident-flag and access-level checks for live-camera ticket authorization."""
+"""Holder-only membership and consent checks for live-camera tickets."""
 
 from __future__ import annotations
 
@@ -35,12 +35,7 @@ class _Connection:
     [
         ("holder", False, False, False, None),
         ("holder", True, False, True, None),
-        ("manager", False, True, False, None),
-        ("manager", True, False, True, None),
-        ("circle_member", False, False, False, "NOT_ALLOWED"),
-        ("circle_member", False, True, False, None),
-        ("circle_member", True, False, True, None),
-        ("circle_member", False, False, True, "LIVE_VIEW_UNAUTHORIZED"),
+        ("holder", False, True, True, "LIVE_VIEW_UNAUTHORIZED"),
     ],
 )
 def test_live_camera_access_combines_access_level_and_resident_flag(
@@ -63,4 +58,24 @@ def test_live_camera_access_combines_access_level_and_resident_flag(
         staging_override=False,
     )
     assert result == expected
-    assert "resident.is_person_at_home IS TRUE" in connection.query
+    if access_role == "holder":
+        assert "resident.is_person_at_home IS TRUE" in connection.query
+    else:
+        assert connection.query == ""
+
+
+@pytest.mark.parametrize("access_role", ["manager", "circle_member"])
+def test_live_camera_access_rejects_legacy_roles_before_query(access_role: str) -> None:
+    connection = _Connection(("holder", True, True, "active", True, True))
+    result = live_camera_access_error(
+        cast(Connection[tuple[object, ...]], connection),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        access_role,
+        True,
+        app_env="test",
+        staging_override=False,
+    )
+    assert result == "LIVE_VIEW_UNAUTHORIZED"
+    assert connection.query == ""

@@ -1,103 +1,15 @@
-"""Durable Alexa action persistence and worker scheduling."""
+"""Persist Alexa current-state reads."""
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable
-from datetime import UTC, datetime, time
-from typing import Literal, cast
+from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from psycopg import Connection, connect
 from services.api.settings import Settings
-
-from suresight_core.alexa.actions import (
-    VoiceChange,
-    answer_latest_check_in,
-    apply_alexa_voice_change,
-)
-from suresight_core.alexa.reminders import AlexaRemindersClient
-from suresight_core.checkins.consent import check_in_consent_active
-from suresight_core.domain.errors import SureSightError
-from suresight_core.emergencies.actions import apply_emergency_action
-from suresight_core.jobs.worker_jobs import enqueue_worker_job
-
-
-def answer_action(
-    connection: Connection[tuple[object, ...]], account_id: str, answer: str
-) -> tuple[UUID, str, UUID]:
-    """Persist one resident response and open an emergency for a help answer."""
-    with connection.transaction():
-        result = answer_latest_check_in(
-            connection,
-            alexa_account_id=account_id,
-            answer=cast(Literal["okay", "help", "later", "away"], answer),
-            now=datetime.now(UTC),
-        )
-        return result
-
-
-def anything_counts_enabled_action(
-    connection: Connection[tuple[object, ...]], account_id: str
-) -> bool:
-    """Read the linked resident home's explicit open-response preference."""
-    row = connection.execute(
-        """SELECT home.anything_counts_enabled FROM app.members AS member
-           JOIN app.homes AS home ON home.id = member.home_id
-           WHERE member.alexa_account_id = %s AND member.is_person_at_home IS TRUE
-             AND member.invite_status = 'accepted'""",
-        (account_id,),
-    ).fetchone()
-    if row is None or type(row[0]) is not bool:
-        raise ValueError("Alexa account is not linked to an accepted resident preference")
-    return row[0]
-
-
-def help_action(connection: Connection[tuple[object, ...]], account_id: str) -> UUID:
-    """Create a ranked circle emergency from an authenticated resident request."""
-    with connection.transaction():
-        row = connection.execute(
-            """SELECT home.id, member.id, member.user_id, member.role
-               FROM app.members AS member
-               JOIN app.homes AS home ON home.id = member.home_id
-             WHERE member.alexa_account_id = %s AND member.is_person_at_home IS TRUE
-                 AND member.invite_status = 'accepted'""",
-            (account_id,),
-        ).fetchone()
-        if (
-            row is None
-            or not isinstance(row[0], UUID)
-            or not isinstance(row[1], UUID)
-            or not isinstance(row[2], UUID)
-            or not isinstance(row[3], str)
-        ):
-            raise ValueError("Alexa account is not linked to an accepted resident")
-        return apply_emergency_action(
-            connection,
-            action="send",
-            home_id=row[0],
-            emergency_id=None,
-            member_id=row[1],
-            user_id=row[2],
-            member_role=row[3],
-            member_is_person_at_home=True,
-            reason="check_in_help",
-            now=datetime.now(UTC),
-        )
-
-
-def voice_change_action(
-    connection: Connection[tuple[object, ...]], account_id: str, change: str, value: str
-) -> tuple[UUID, UUID]:
-    """Apply a narrowly allowlisted, spoken resident change transactionally."""
-    with connection.transaction():
-        return apply_alexa_voice_change(
-            connection,
-            alexa_account_id=account_id,
-            change=cast(VoiceChange, change),
-            value=value,
-            now=datetime.now(UTC),
-        )
 
 
 def run_database_action(
@@ -115,90 +27,180 @@ def run_database_action(
         return action(connection, *arguments)
 
 
-def synchronize_reminder(
-    settings: Settings,
-    reminders: AlexaRemindersClient,
-    account_id: str,
-    endpoint: str,
-    token: str,
+AlexaCurrentState = Literal["all_cameras_watching", "camera_needs_attention", "package_waiting"]
+
+
+def read_alexa_current_state(
+    connection: Connection[tuple[object, ...]], account_id: str, question: AlexaCurrentState
 ) -> str:
-    """Synchronize the one-way reminder only after checking active consent."""
-    with connect(
-        settings.database_url,
-        autocommit=True,
-        prepare_threshold=None,
-        connect_timeout=2,
-    ) as connection:
-        row = connection.execute(
-            """SELECT home.id, home.checkins_enabled, home.checkin_time_local,
-                      home.checkin_days, home.timezone
-               FROM app.members AS member JOIN app.homes AS home ON home.id = member.home_id
-               WHERE member.alexa_account_id = %s AND member.is_person_at_home IS TRUE
-                 AND member.invite_status = 'accepted'""",
-            (account_id,),
-        ).fetchone()
-        if row is None or not isinstance(row[0], UUID):
-            raise ValueError("Alexa account is not linked to an accepted resident")
-        if row[1] is not True:
-            raise ValueError("Check-ins are not enabled")
-        if (
-            not isinstance(row[2], time)
-            or not isinstance(row[3], list)
-            or not isinstance(row[4], str)
-        ):
-            raise ValueError("The home check-in schedule is invalid")
-        raw_days = cast(list[object], row[3])
-        if any(type(day) is not int for day in raw_days):
-            raise ValueError("The home check-in days are invalid")
-        if not check_in_consent_active(connection, row[0]):
-            raise ValueError("The person at home has not accepted check-in consent")
-        return reminders.synchronize_daily_reminder(
-            api_endpoint=endpoint,
-            access_token=token,
-            now=datetime.now(UTC),
-            local_time=row[2],
-            timezone=row[4],
-            days=cast(list[int], raw_days),
-        )
-
-
-def enqueue_camera_check(
-    connection: Connection[tuple[object, ...]],
-    account_id: str,
-    question: str,
-    device: str,
-    request_id: str,
-    alexa_request_id: str,
-) -> int:
-    """Enqueue one idempotent live look for async delivery after the Alexa response."""
-    row = connection.execute(
-        """SELECT member.id, member.home_id FROM app.members AS member
-           JOIN app.home_consents AS consent ON consent.member_id = member.id
-                AND consent.home_id = member.home_id AND consent.purpose = 'look_in'
-                AND consent.revoked_at IS NULL
-           WHERE member.alexa_account_id = %s AND member.is_person_at_home IS TRUE
-             AND member.invite_status = 'accepted'""",
+    """Speak only the current persisted state for the linked account holder."""
+    home = connection.execute(
+        """SELECT home.id, home.timezone
+           FROM app.members AS member
+           JOIN app.homes AS home ON home.id = member.home_id
+           WHERE member.alexa_account_id = %s AND member.role = 'holder'
+             AND member.invite_status = 'accepted'
+             AND home.holder_user_id = member.user_id
+           ORDER BY home.created_at, home.id LIMIT 1""",
         (account_id,),
     ).fetchone()
-    if row is None or not isinstance(row[0], UUID) or not isinstance(row[1], UUID):
-        raise SureSightError(
-            "CONSENT_PENDING", "The person at home has not accepted look-in consent"
-        )
-    request_key = hashlib.sha256(alexa_request_id.encode("utf-8")).hexdigest()
-    return enqueue_worker_job(
-        connection,
-        kind="camera_look",
-        home_id=row[1],
-        payload={
-            "member_id": str(row[0]),
-            "question": question[:300],
-            "device": device[:80],
-            "delivery_channel": "alexa",
-        },
-        run_at=datetime.now(UTC),
-        request_id=request_id,
-        idempotency_key=f"alexa-camera-check:{request_key}",
+    if home is None or not isinstance(home[0], UUID) or not isinstance(home[1], str):
+        raise ValueError("Alexa account is not linked to an accepted account holder")
+    home_id = home[0]
+    timezone_name = home[1]
+    if question == "package_waiting":
+        return _read_package_waiting(connection, home_id, timezone_name)
+    cameras = _read_current_cameras(connection, home_id)
+    if question == "all_cameras_watching":
+        return _all_cameras_watching_answer(cameras)
+    return _camera_attention_answer(cameras)
+
+
+_AlexaCameraState = tuple[str, bool, int, bool]
+
+
+def _read_current_cameras(
+    connection: Connection[tuple[object, ...]], home_id: UUID
+) -> list[_AlexaCameraState]:
+    now = datetime.now(UTC)
+    rows = connection.execute(
+        """SELECT device.name, device.is_online, device.lens_strikes,
+                  light.current_state
+           FROM app.devices AS device
+           JOIN app.ring_device_coverage AS coverage ON coverage.device_id = device.id
+                AND coverage.home_id = device.home_id
+                AND coverage.coverage_status IN ('trialing', 'active')
+                AND coverage.refreshed_at >= %s
+                AND coverage.refreshed_at <= %s
+           LEFT JOIN app.alexa_virtual_sensors AS light
+                ON light.home_id = device.home_id AND light.device_id = device.id
+                AND light.sensor_kind = 'camera_needs_light'
+           WHERE device.home_id = %s AND device.is_camera IS TRUE
+           ORDER BY device.id""",
+        (now - timedelta(hours=24), now, home_id),
+    ).fetchall()
+    cameras: list[_AlexaCameraState] = []
+    for row in rows:
+        if (
+            not isinstance(row[0], str)
+            or type(row[1]) is not bool
+            or type(row[2]) is not int
+            or row[3] not in {None, "DETECTED", "NOT_DETECTED"}
+        ):
+            raise RuntimeError("Postgres returned invalid current camera state for Alexa")
+        cameras.append((row[0], row[1], row[2], row[3] == "NOT_DETECTED"))
+    if not cameras:
+        raise ValueError("Alexa camera state is unavailable")
+    return cameras
+
+
+def _all_cameras_watching_answer(cameras: list[_AlexaCameraState]) -> str:
+    watching = sum(
+        online and strikes < 2 and not needs_light for _, online, strikes, needs_light in cameras
     )
+    if watching == len(cameras):
+        return f"All {len(cameras)} cameras are watching."
+    details = " ".join(
+        f"The {name.lower()} camera is offline."
+        if not online
+        else f"The {name.lower()} camera needs attention."
+        if strikes >= 2
+        else f"The {name.lower()} camera needs light."
+        for name, online, strikes, needs_light in cameras
+        if not online or strikes >= 2 or needs_light
+    )
+    return f"{watching} of {len(cameras)} are watching. {details}"
+
+
+def _camera_attention_answer(cameras: list[_AlexaCameraState]) -> str:
+    attention = [camera for camera in cameras if not camera[1] or camera[2] >= 2 or camera[3]]
+    if not attention:
+        return "No cameras need attention right now."
+    details: list[str] = []
+    for name, online, strikes, needs_light in attention:
+        if not online:
+            details.append(f"The {name.lower()} camera is offline.")
+        elif strikes >= 2:
+            details.append(f"The {name.lower()} camera cannot see its view clearly.")
+        elif needs_light:
+            details.append(f"The {name.lower()} camera needs light.")
+    return " ".join(details)
+
+
+def _read_package_waiting(
+    connection: Connection[tuple[object, ...]], home_id: UUID, timezone_name: str
+) -> str:
+    now = datetime.now(UTC)
+    package_locations = _read_fresh_package_devices(connection, home_id, now)
+    package = connection.execute(
+        """SELECT sensor.current_state, sensor.last_changed_at
+           FROM app.alexa_virtual_sensors AS sensor
+           WHERE sensor.home_id = %s AND sensor.device_id IS NULL
+             AND sensor.sensor_kind = 'package_waiting'
+             AND EXISTS (
+                 SELECT 1 FROM app.home_consents AS consent
+                 WHERE consent.home_id = sensor.home_id
+                   AND consent.purpose = 'virtual_sensors' AND consent.revoked_at IS NULL
+             )""",
+        (home_id,),
+    ).fetchone()
+    if package is None or package[0] not in {"DETECTED", "NOT_DETECTED"}:
+        raise ValueError("Alexa package state is unavailable")
+    is_waiting = package[0] == "NOT_DETECTED"
+    if is_waiting != bool(package_locations):
+        raise ValueError("Alexa Package Waiting state does not match its camera state")
+    if not is_waiting:
+        return "No package is waiting."
+    if not isinstance(package[1], datetime) or package[1].tzinfo is None:
+        raise RuntimeError("Postgres returned an invalid Package Waiting timestamp")
+    local_time = package[1].astimezone(ZoneInfo(timezone_name)).strftime("%I:%M %p").lstrip("0")
+    if len(package_locations) == 1:
+        location = package_locations[0].lower()
+        return f"Yes, a package has been waiting at the {location} since {local_time}."
+    return f"Yes, a package has been waiting since {local_time}."
+
+
+def _read_fresh_package_devices(
+    connection: Connection[tuple[object, ...]], home_id: UUID, now: datetime
+) -> list[str]:
+    rows = connection.execute(
+        """SELECT device.name, device.package_present, device.package_last_confirmed_at,
+                  coverage.coverage_status, coverage.refreshed_at
+           FROM app.devices AS device
+           LEFT JOIN app.ring_device_coverage AS coverage
+                ON coverage.device_id = device.id AND coverage.home_id = device.home_id
+           WHERE device.home_id = %s AND device.is_camera IS TRUE
+             AND device.package_watch_enabled IS TRUE
+           ORDER BY device.id""",
+        (home_id,),
+    ).fetchall()
+    if not rows:
+        raise ValueError("Alexa package state is unavailable")
+    package_locations: list[str] = []
+    for row in rows:
+        if (
+            not isinstance(row[0], str)
+            or type(row[1]) is not bool
+            or not isinstance(row[2], datetime)
+            or row[2].tzinfo is None
+            or not isinstance(row[3], str)
+            or not isinstance(row[4], datetime)
+            or row[4].tzinfo is None
+        ):
+            raise RuntimeError("Postgres returned invalid covered Package Waiting state")
+        confirmed_at = row[2].astimezone(UTC)
+        refreshed_at = row[4].astimezone(UTC)
+        if (
+            row[3] not in {"active", "trialing"}
+            or refreshed_at < now - timedelta(hours=24)
+            or refreshed_at > now
+            or confirmed_at < now - timedelta(hours=24)
+            or confirmed_at > now
+        ):
+            raise ValueError("Alexa package state is stale or uncovered")
+        if row[1]:
+            package_locations.append(row[0])
+    return package_locations
 
 
 def response(text: str) -> dict[str, object]:

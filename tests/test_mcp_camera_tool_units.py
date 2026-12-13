@@ -11,10 +11,12 @@ from uuid import uuid4
 
 import pytest
 from psycopg import Connection
+from psycopg_pool import ConnectionPool
 from services.mcp import camera_check_tool
 from services.mcp.camera_tool_access import (
     camera_access_error,
     consume_camera_check,
+    media_delivery_access_error,
     media_get_access_error,
 )
 from services.mcp.camera_tool_queries import CameraRecord
@@ -109,15 +111,19 @@ def test_stage4_task_1_2_camera_access_blocks_unpaid_home() -> None:
     assert result == "SUBSCRIPTION_INACTIVE: paid camera features require an active subscription"
 
 
-def test_camera_access_rejects_circle_member_without_grant_before_query() -> None:
+@pytest.mark.parametrize("role", ["manager", "circle_member"])
+@pytest.mark.parametrize(
+    "can_look_in,is_person_at_home", [(False, False), (True, False), (False, True)]
+)
+def test_camera_access_rejects_legacy_roles_before_query(
+    role: MemberAccessRole, can_look_in: bool, is_person_at_home: bool
+) -> None:
     connection = FakeCursor(None)
-
     result = camera_access_error(
         cast(Connection[tuple[object, ...]], connection),
-        _claims("circle_member"),
+        _claims(role, can_look_in, is_person_at_home),
     )
-
-    assert result == "NOT_ALLOWED: this member cannot look in"
+    assert result == "NOT_ALLOWED: only the account holder can use camera tools"
     assert connection.sql == ""
 
 
@@ -127,11 +133,11 @@ def test_camera_access_rejects_circle_member_without_grant_before_query() -> Non
         ("holder", False, False, True),
         ("holder", True, False, True),
         ("manager", False, False, False),
-        ("manager", False, True, True),
-        ("manager", True, False, True),
+        ("manager", False, True, False),
+        ("manager", True, False, False),
         ("circle_member", False, False, False),
-        ("circle_member", False, True, True),
-        ("circle_member", True, False, True),
+        ("circle_member", False, True, False),
+        ("circle_member", True, False, False),
     ],
 )
 def test_media_get_access_matches_registered_read_roles(
@@ -144,7 +150,7 @@ def test_media_get_access_matches_registered_read_roles(
     if allowed:
         assert result is None
     else:
-        assert result == "NOT_ALLOWED: this member cannot request recorded camera media"
+        assert result == "NOT_ALLOWED: only the account holder can request recorded camera media"
 
 
 def test_media_get_rejects_system_agent() -> None:
@@ -154,7 +160,18 @@ def test_media_get_rejects_system_agent() -> None:
     )
 
     assert media_get_access_error(system_claims) == (
-        "NOT_ALLOWED: this member cannot request recorded camera media"
+        "NOT_ALLOWED: only the account holder can request recorded camera media"
+    )
+
+
+@pytest.mark.parametrize("role", ["manager", "circle_member"])
+def test_media_delivery_rejects_legacy_roles_before_query(role: MemberAccessRole) -> None:
+    claims = _claims(role, can_look_in=True)
+    assert (
+        media_delivery_access_error(
+            cast(ConnectionPool[Connection[tuple[object, ...]]], None), claims, kind="snapshot"
+        )
+        == "NOT_ALLOWED: only the account holder can request recorded camera media"
     )
 
 

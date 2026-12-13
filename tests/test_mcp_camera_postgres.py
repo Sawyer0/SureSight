@@ -136,26 +136,18 @@ def camera_tool_fixture(
     camera_consented_home: tuple[UUID, UUID, UUID],
     suresight_test_keys: SureSightTestKeys,
 ) -> Iterator[CameraToolFixture]:
-    home_id, _holder_user_id, resident_user_id = camera_consented_home
+    home_id, holder_user_id, _ = camera_consented_home
     database_url = DatabaseSettings.load().database_url
     device_id, ring_link_id = uuid4(), uuid4()
     now = datetime.now(UTC)
     camera_ref = f"cam-{device_id.hex[:8]}"
     with connect(database_url, autocommit=True) as connection:
         resident = connection.execute(
-            "SELECT id FROM app.members WHERE home_id = %s AND is_person_at_home IS TRUE",
+            "SELECT id FROM app.members WHERE home_id = %s AND role = 'holder'",
             (home_id,),
         ).fetchone()
         assert resident is not None and isinstance(resident[0], UUID)
         member_id = resident[0]
-        connection.execute(
-            """INSERT INTO app.home_consents
-               (home_id, member_id, purpose, accepted_at, channel, consent_text_version,
-                actor_role, actor_is_person_at_home)
-               VALUES (%s, %s, 'look_in', %s, 'app', 'camera-test-v1',
-                       'circle_member', TRUE)""",
-            (home_id, member_id, now),
-        )
         connection.execute(
             "UPDATE app.homes SET media_photos_enabled = TRUE WHERE id = %s", (home_id,)
         )
@@ -172,8 +164,8 @@ def camera_tool_fixture(
         )
         connection.execute(
             """INSERT INTO app.devices
-               (id, home_id, ring_device_id, short_ref, name, is_online)
-               VALUES (%s, %s, %s, %s, 'MCP camera test', TRUE)""",
+               (id, home_id, ring_device_id, short_ref, name, is_online, is_camera)
+               VALUES (%s, %s, %s, %s, 'MCP camera test', TRUE, TRUE)""",
             (device_id, home_id, f"ring-{device_id}", camera_ref),
         )
         connection.execute(
@@ -202,10 +194,10 @@ def camera_tool_fixture(
         jti=new_ulid(),
         iat=current,
         exp=current + 120,
-        user_id=resident_user_id,
+        user_id=holder_user_id,
         member_id=member_id,
         home_id=home_id,
-        role="circle_member",
+        role="holder",
         is_person_at_home=True,
         can_look_in=False,
         channel="app",
@@ -296,11 +288,9 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
     assert ticket_claims.snapshot_url == snapshot_media
     assert ticket_claims.member_id == member_id
     assert ticket_claims.home_id == home_id
-    assert ticket_claims.role == "circle_member"
+    assert ticket_claims.role == "holder"
     assert ticket_claims.is_person_at_home is True
-    assert (
-        notification_provider.notifications[0].body == "A home member started live camera viewing."
-    )
+    assert notification_provider.notifications == []
     assert isinstance(recorded, dict) and recorded["status"] == "DELIVERED"
     assert len(s3.objects) == 2
     assert all(item["ContentType"] == "image/jpeg" for item in s3.objects)
@@ -418,7 +408,8 @@ def _change_media_authorization(
     with connect(database_url, autocommit=True) as connection:
         if revoke_access:
             connection.execute(
-                "UPDATE app.members SET is_person_at_home = FALSE WHERE id = %s", (member_id,)
+                "UPDATE app.members SET invite_status = 'revoked' WHERE id = %s AND home_id = %s",
+                (member_id, home_id),
             )
         else:
             connection.execute(

@@ -48,7 +48,8 @@ def package_camera_list_endpoint(
                 """SELECT device.id, device.name, device.is_online, device.power_source,
                           device.is_solar, device.package_watch_enabled, device.package_crop_bbox
                    FROM app.devices AS device
-                   WHERE device.home_id = %s ORDER BY device.name, device.id""",
+                   WHERE device.home_id = %s AND device.is_camera IS TRUE
+                   ORDER BY device.name, device.id""",
                 (home_id,),
             ).fetchall()
         cameras: list[dict[str, object]] = []
@@ -114,7 +115,8 @@ def package_watch_preview_endpoint(
                 """SELECT device.name, device.is_online, device.encryption_mode
                    FROM app.devices AS device
                    JOIN app.ring_links AS link ON link.home_id = device.home_id
-                   WHERE device.id = %s AND device.home_id = %s AND link.status = 'active'
+                   WHERE device.id = %s AND device.home_id = %s
+                     AND device.is_camera IS TRUE AND link.status = 'active'
                    ORDER BY link.id LIMIT 1""",
                 (device_id, home_id),
             ).fetchone()

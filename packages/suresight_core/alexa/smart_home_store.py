@@ -21,13 +21,12 @@ SensorKind = Literal[
     "camera_needs_light",
     "all_cameras_watching",
     "package_waiting",
-    "check_in_trigger",
 ]
 SensorState = Literal["DETECTED", "NOT_DETECTED"]
 LwaTokenKind = Literal["access", "refresh"]
 _NONCE_LENGTH = 12
 _TAG_LENGTH = 16
-_DEBOUNCE = timedelta(seconds=10)
+CHANGE_REPORT_DEBOUNCE = timedelta(seconds=3)
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,7 +249,7 @@ def mark_smart_home_link_broken(
 def ensure_virtual_sensors(
     connection: Connection[tuple[object, ...]], home_id: UUID, now: datetime
 ) -> tuple[VirtualSensor, ...]:
-    """Create the stable 2-per-camera plus 3 home-wide endpoints for a home."""
+    """Create the stable 2-per-camera plus 2 home-wide endpoints for a home."""
     _require_utc(now, "now")
     home_row = connection.execute(
         "SELECT id FROM app.homes WHERE id = %s FOR UPDATE", (home_id,)
@@ -258,7 +257,8 @@ def ensure_virtual_sensors(
     if home_row is None:
         raise ValueError("The Alexa virtual sensor home does not exist")
     camera_rows = connection.execute(
-        "SELECT id, name FROM app.devices WHERE home_id = %s ORDER BY id", (home_id,)
+        "SELECT id, name FROM app.devices WHERE home_id = %s AND is_camera IS TRUE ORDER BY id",
+        (home_id,),
     ).fetchall()
     for camera_row in camera_rows:
         device_id = _uuid(camera_row[0], "device_id")
@@ -282,7 +282,6 @@ def ensure_virtual_sensors(
     home_sensors: tuple[tuple[SensorKind, str], ...] = (
         ("all_cameras_watching", "All Cameras Watching"),
         ("package_waiting", "Package Waiting"),
-        ("check_in_trigger", "SureSight Check-In"),
     )
     for kind, name in home_sensors:
         _ensure_sensor(
@@ -303,7 +302,12 @@ def list_virtual_sensors(
     rows = connection.execute(
         """SELECT id, home_id, device_id, sensor_kind, endpoint_id, friendly_name,
                   current_state, last_changed_at, last_reported_at
-           FROM app.alexa_virtual_sensors WHERE home_id = %s
+           FROM app.alexa_virtual_sensors AS sensor WHERE sensor.home_id = %s
+             AND sensor.sensor_kind <> 'check_in_trigger'
+             AND (sensor.device_id IS NULL OR EXISTS (
+                 SELECT 1 FROM app.devices AS device
+                 WHERE device.id = sensor.device_id AND device.is_camera IS TRUE
+             ))
            ORDER BY device_id NULLS FIRST, sensor_kind, endpoint_id""",
         (home_id,),
     ).fetchall()
@@ -317,7 +321,13 @@ def get_virtual_sensor(
     row = connection.execute(
         """SELECT id, home_id, device_id, sensor_kind, endpoint_id, friendly_name,
                   current_state, last_changed_at, last_reported_at
-           FROM app.alexa_virtual_sensors WHERE home_id = %s AND endpoint_id = %s""",
+           FROM app.alexa_virtual_sensors AS sensor
+           WHERE sensor.home_id = %s AND sensor.endpoint_id = %s
+             AND sensor.sensor_kind <> 'check_in_trigger'
+             AND (sensor.device_id IS NULL OR EXISTS (
+                 SELECT 1 FROM app.devices AS device
+                 WHERE device.id = sensor.device_id AND device.is_camera IS TRUE
+             ))""",
         (home_id, endpoint_id),
     ).fetchone()
     return _sensor_from_row(row) if row is not None else None
@@ -355,6 +365,11 @@ def update_virtual_sensor(
                    SELECT 1 FROM app.alexa_virtual_sensors
                    WHERE home_id = %s AND sensor_kind = 'camera_watching'
                      AND current_state = 'NOT_DETECTED'
+                     AND EXISTS (
+                         SELECT 1 FROM app.devices AS device
+                         WHERE device.id = app.alexa_virtual_sensors.device_id
+                           AND device.is_camera IS TRUE
+                     )
                )""",
             (home_id,),
         ).fetchone()
@@ -507,7 +522,7 @@ def _update_one_sensor(
         (uuid4(), home_id, sensor_id, request_id, current_state, state, now),
     )
     if enqueue_report:
-        run_at = max(now, reported_at + _DEBOUNCE) if reported_at is not None else now
+        run_at = max(now, reported_at + CHANGE_REPORT_DEBOUNCE) if reported_at is not None else now
         enqueue_worker_job(
             connection,
             kind="alexa_change_report",
@@ -530,7 +545,6 @@ def _sensor_from_row(row: tuple[object, ...]) -> VirtualSensor:
         "camera_needs_light",
         "all_cameras_watching",
         "package_waiting",
-        "check_in_trigger",
     }:
         raise RuntimeError("Postgres returned an invalid virtual sensor kind")
     if state not in {"DETECTED", "NOT_DETECTED"}:

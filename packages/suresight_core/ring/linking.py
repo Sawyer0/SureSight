@@ -81,8 +81,8 @@ def _save_camera(
             """
             INSERT INTO app.devices (
                 id, home_id, ring_device_id, short_ref, name, power_source,
-                encryption_mode, is_online, last_seen_at, created_at, updated_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                encryption_mode, is_online, last_seen_at, is_camera, created_at, updated_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 device_id,
@@ -94,6 +94,7 @@ def _save_camera(
                 "take" if is_take else "none",
                 is_online,
                 now if is_online else None,
+                camera.is_camera,
                 now,
                 now,
             ),
@@ -106,7 +107,8 @@ def _save_camera(
             """
             UPDATE app.devices
             SET name = %s, power_source = %s, encryption_mode = %s,
-                is_online = %s, last_seen_at = CASE WHEN %s THEN %s ELSE last_seen_at END,
+                is_online = %s, is_camera = %s,
+                last_seen_at = CASE WHEN %s THEN %s ELSE last_seen_at END,
                 updated_at = %s
             WHERE id = %s
             """,
@@ -115,6 +117,7 @@ def _save_camera(
                 power_source,
                 "take" if is_take else "none",
                 is_online,
+                camera.is_camera,
                 is_online,
                 now,
                 now,

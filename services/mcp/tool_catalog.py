@@ -23,14 +23,6 @@ _HUMAN_PROFILES: tuple[tuple[SessionRole, bool, bool], ...] = (
     ("holder", False, True),
     ("holder", True, False),
     ("holder", True, True),
-    ("manager", False, False),
-    ("manager", False, True),
-    ("manager", True, False),
-    ("manager", True, True),
-    ("circle_member", False, False),
-    ("circle_member", False, True),
-    ("circle_member", True, False),
-    ("circle_member", True, True),
 )
 _DESCRIPTIONS: dict[str, str] = {
     "home_read": (
@@ -65,7 +57,7 @@ def tool_contract(
 
 
 def profiles() -> tuple[tuple[SessionRole, bool, bool], ...]:
-    """Return every access, look-in, and resident profile in deterministic order."""
+    """Return holder permission profiles and the internal system profile."""
     return _HUMAN_PROFILES + (_SYSTEM_PROFILE,)
 
 

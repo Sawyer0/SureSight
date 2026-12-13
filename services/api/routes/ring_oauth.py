@@ -8,12 +8,19 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, HTTPException, Request
 from psycopg import connect
 from psycopg.errors import UniqueViolation
+from services.api.account_access import account_holder_member_id
 from services.api.authentication import trusted_user_id
 from services.api.routes.ring_clients import (
     ring_client_with_access_token,
 )
 from services.api.routes.ring_oauth_contract import (
+    AddCameraRequest,
+    CameraCandidate,
+    CameraCandidatesRequest,
+    CameraCandidatesResponse,
     LinkRequest,
+    ManagedCameraCandidate,
+    ManagedCameraCandidatesResponse,
     link_response,
     validate_link_request,
 )
@@ -21,9 +28,11 @@ from services.api.routes.ring_token_exchange import register_ring_token_exchange
 from services.api.settings import Settings
 from starlette.concurrency import run_in_threadpool
 
+from suresight_core.billing.coverage import cache_subscription_coverage
+from suresight_core.billing.subscriptions import fetch_ring_subscriptions
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.crypto import decrypt_token, encrypt_token
-from suresight_core.ring.device_discovery import discover_cameras
+from suresight_core.ring.device_discovery import discover_camera_candidates, discover_cameras
 from suresight_core.ring.integration_completion import (
     process_ring_integration_completion,
 )
@@ -33,9 +42,10 @@ from suresight_core.ring.link_claims import (
     load_ring_link_claim_context,
     persist_ring_link_claim,
 )
-from suresight_core.ring.linking import SyncedCamera
+from suresight_core.ring.linking import SyncedCamera, sync_devices
 from suresight_core.ring.oauth import find_unclaimed_ring_token
 from suresight_core.ring.settings import RingSettings
+from suresight_core.ring.tokens import get_ring_token
 
 
 def register_ring_oauth_routes(
@@ -47,6 +57,11 @@ def register_ring_oauth_routes(
     register_ring_token_exchange_route(app, settings, ring_settings)
     route = RingOAuthRoutes(settings, ring_settings)
     app.add_api_route("/link", route.claim_ring_link, methods=["POST"])
+    app.add_api_route("/ring/candidates", route.camera_candidates, methods=["POST"])
+    app.add_api_route(
+        "/homes/{home_id}/ring/cameras", route.managed_camera_candidates, methods=["GET"]
+    )
+    app.add_api_route("/homes/{home_id}/ring/cameras", route.add_managed_camera, methods=["POST"])
 
 
 class RingOAuthRoutes:
@@ -55,6 +70,138 @@ class RingOAuthRoutes:
     def __init__(self, settings: Settings, ring_settings: RingSettings) -> None:
         self.settings = settings
         self.ring_settings = ring_settings
+
+    async def camera_candidates(
+        self, body: CameraCandidatesRequest, request: Request
+    ) -> CameraCandidatesResponse:
+        """Return only Ring cameras covered by an active device or location plan."""
+        user_id = trusted_user_id(request)
+        now = datetime.now(UTC)
+        if abs(int(now.timestamp() * 1000) - body.time) > 600_000:
+            raise HTTPException(status_code=400, detail="Ring link nonce has expired")
+        try:
+            context = _load_claim_context(self.settings, self.ring_settings, body, user_id, now)
+            access = decrypt_token(
+                self.ring_settings.token_keyring,
+                context.token.id,
+                "access",
+                context.token.key_version,
+                context.token.access_token_enc,
+            )
+            client = ring_client_with_access_token(self.ring_settings, access, context.link_id)
+            candidates, subscriptions = await run_in_threadpool(_load_camera_candidates, client)
+            covered = subscriptions.covered_camera_ids(candidates)
+            return CameraCandidatesResponse(
+                cameras=[
+                    CameraCandidate(
+                        device_id=camera.ring_device_id,
+                        name=camera.name,
+                        location_id=camera.location_id,
+                    )
+                    for camera in candidates
+                    if camera.ring_device_id in covered
+                ]
+            )
+        except HTTPException:
+            raise
+        except ValueError as error:
+            raise HTTPException(
+                status_code=422, detail="Ring camera candidates are invalid"
+            ) from error
+
+    async def managed_camera_candidates(
+        self, home_id: UUID, request: Request
+    ) -> ManagedCameraCandidatesResponse:
+        """List covered cameras and show which ones the holder already added."""
+        user_id = trusted_user_id(request)
+        link_id, location_id, client = _active_ring_client(
+            self.settings, self.ring_settings, home_id, user_id
+        )
+        del link_id
+        candidates, subscriptions = await run_in_threadpool(_load_camera_candidates, client)
+        covered = subscriptions.covered_camera_ids(candidates)
+        with connect(
+            self.settings.database_url, autocommit=True, prepare_threshold=None
+        ) as connection:
+            rows = connection.execute(
+                "SELECT ring_device_id FROM app.devices WHERE home_id = %s",
+                (home_id,),
+            ).fetchall()
+        added_ids = {row[0] for row in rows if isinstance(row[0], str)}
+        return ManagedCameraCandidatesResponse(
+            cameras=[
+                ManagedCameraCandidate(
+                    device_id=camera.ring_device_id,
+                    name=camera.name,
+                    location_id=camera.location_id,
+                    added_to_suresight=camera.ring_device_id in added_ids,
+                )
+                for camera in candidates
+                if camera.location_id == location_id and camera.ring_device_id in covered
+            ]
+        )
+
+    async def add_managed_camera(
+        self, home_id: UUID, body: AddCameraRequest, request: Request
+    ) -> dict[str, str]:
+        """Add one explicitly holder-selected, currently covered Ring camera."""
+        user_id = trusted_user_id(request)
+        now = datetime.now(UTC)
+        link_id, location_id, client = _active_ring_client(
+            self.settings, self.ring_settings, home_id, user_id
+        )
+        candidates, subscriptions = await run_in_threadpool(_load_camera_candidates, client)
+        covered = subscriptions.covered_camera_ids(candidates)
+        selected = next(
+            (
+                camera
+                for camera in candidates
+                if camera.ring_device_id == body.device_id
+                and camera.location_id == location_id
+                and camera.ring_device_id in covered
+            ),
+            None,
+        )
+        if selected is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Select a camera covered by an active Ring subscription",
+            )
+        discovered = await run_in_threadpool(
+            discover_cameras,
+            client,
+            frozenset({body.device_id}),
+            candidates=(selected,),
+        )
+        with connect(
+            self.settings.database_url, autocommit=True, prepare_threshold=None
+        ) as connection:
+            synced = sync_devices(
+                connection,
+                link_id,
+                None,
+                frozenset({body.device_id}),
+                now,
+                discovered_cameras=discovered,
+            )
+            camera_row = connection.execute(
+                "SELECT id FROM app.devices WHERE home_id = %s AND ring_device_id = %s",
+                (home_id, body.device_id),
+            ).fetchone()
+            if camera_row is None or not isinstance(camera_row[0], UUID):
+                raise RuntimeError("Postgres returned an invalid added camera ID")
+            cache_subscription_coverage(
+                connection,
+                home_id,
+                location_id,
+                ((camera_row[0], body.device_id),),
+                subscriptions,
+                now,
+                now,
+            )
+        if len(synced) != 1:
+            raise RuntimeError("Ring camera selection did not persist one camera")
+        return {"status": "added"}
 
     async def claim_ring_link(self, body: LinkRequest, request: Request) -> dict[str, object]:
         """Validate the caller, discover cameras, atomically persist, then complete Ring."""
@@ -81,7 +228,22 @@ class RingOAuthRoutes:
             discovery_client = ring_client_with_access_token(
                 self.ring_settings, staged_access, context.link_id
             )
-            cameras = await run_in_threadpool(discover_cameras, discovery_client, camera_ids)
+            candidates, subscriptions = await run_in_threadpool(
+                _load_camera_candidates, discovery_client
+            )
+            covered = subscriptions.covered_camera_ids(candidates)
+            available_ids = {camera.ring_device_id for camera in candidates}
+            if not camera_ids.issubset(covered) or not camera_ids.issubset(available_ids):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Select cameras covered by an active Ring subscription",
+                )
+            cameras = await run_in_threadpool(
+                discover_cameras,
+                discovery_client,
+                camera_ids,
+                candidates=candidates,
+            )
             key_version, access_envelope, refresh_envelope = _encrypted_link_values(
                 self.ring_settings, context.link_id, staged_access, staged_refresh
             )
@@ -131,7 +293,7 @@ class RingOAuthRoutes:
 def _load_claim_context(
     settings: Settings,
     ring_settings: RingSettings,
-    body: LinkRequest,
+    body: LinkRequest | CameraCandidatesRequest,
     user_id: UUID,
     now: datetime,
 ) -> RingLinkClaimContext:
@@ -151,6 +313,39 @@ def _load_claim_context(
         if token is None:
             raise HTTPException(status_code=400, detail="Ring link nonce is invalid")
         return load_ring_link_claim_context(connection, body.home_id, user_id, token)
+
+
+def _active_ring_client(
+    settings: Settings,
+    ring_settings: RingSettings,
+    home_id: UUID,
+    user_id: UUID,
+) -> tuple[UUID, str, RingClient]:
+    """Authorize the home holder and load the active link's refreshed token."""
+    with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
+        account_holder_member_id(connection, home_id, user_id)
+        link = connection.execute(
+            """SELECT id, ring_location_id FROM app.ring_links
+               WHERE home_id = %s AND status = 'active'""",
+            (home_id,),
+        ).fetchone()
+        if link is None:
+            raise HTTPException(status_code=404, detail="An active Ring link was not found")
+        link_id, location_id = link
+        if not isinstance(link_id, UUID) or not isinstance(location_id, str):
+            raise RuntimeError("Postgres returned invalid active Ring link metadata")
+        access_token = get_ring_token(
+            connection,
+            link_id,
+            ring_settings,
+            request_id=str(uuid4()),
+        )
+    return link_id, location_id, ring_client_with_access_token(ring_settings, access_token, link_id)
+
+
+def _load_camera_candidates(client: RingClient):
+    """Fetch camera inventory and Ring's current subscription snapshot."""
+    return discover_camera_candidates(client), fetch_ring_subscriptions(client)
 
 
 def _encrypted_link_values(

@@ -86,7 +86,7 @@ def project_ring_home_activity_event(
             if provider_device_id is not None:
                 device = connection.execute(
                     """SELECT id FROM app.devices
-                       WHERE home_id = %s AND ring_device_id = %s
+                       WHERE home_id = %s AND ring_device_id = %s AND is_camera IS TRUE
                        ORDER BY id LIMIT 1""",
                     (home_id, provider_device_id),
                 ).fetchone()

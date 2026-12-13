@@ -18,6 +18,7 @@ from psycopg import Connection
 
 from suresight_core.alexa.endpoints import validated_alexa_endpoint
 from suresight_core.alexa.smart_home_store import (
+    CHANGE_REPORT_DEBOUNCE,
     SensorState,
     SmartHomeLink,
     VirtualSensor,
@@ -250,7 +251,7 @@ def dispatch_change_report(
         if link_id is None:
             return {"status": "skipped_link_missing"}
         if sensor.last_reported_at is not None:
-            next_allowed = sensor.last_reported_at + timedelta(seconds=10)
+            next_allowed = sensor.last_reported_at + CHANGE_REPORT_DEBOUNCE
             if now < next_allowed:
                 _defer_change_report(connection, sensor, next_allowed)
                 return {"status": "deferred_debounce"}

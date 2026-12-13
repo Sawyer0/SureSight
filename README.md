@@ -19,14 +19,18 @@ provide check-in escalation or multi-role circle workflows.
   camera settings. Consent changes require the holder to be physically at
   home. Package settings require an Alexa sensor consent and a doorstep crop
   before monitoring can be enabled.
-- Alexa supports camera checks. Spoken responses stay generic; camera results
-  are sent through the configured channel rather than announcing sensitive
-  home or security details.
-- The holder can request home account deletion through `DELETE /account` after
-  an approved deletion confirmation. The operation removes SureSight home
-  records, agent checkpoints, and stored media, revokes sessions, and attempts
-  to unlink Ring. If Ring unlinking cannot be completed, the response directs
-  the holder to remove SureSight from the Ring Appstore's linked apps.
+- V1 is single-holder: sign-in uses email, and check-in schedules, emergency
+  escalation, SMS alerts or actions, circle invitations, manager/resident roles,
+  and second-person setting approvals are not available.
+- Alexa answers whether all cameras are watching, which camera needs attention,
+  and whether a package is waiting.
+- The verified account holder can delete their own SureSight data through
+  `DELETE /account` after reviewing the deletion details and entering
+  `DELETE MY DATA`. There is no second-person approval. Deletion removes home
+  records, agent checkpoints, and stored media, revokes sessions, attempts to
+  unlink Ring, and sends a confirmation email. If Ring unlinking cannot be
+  completed, the response directs the holder to remove SureSight from the Ring
+  Appstore's linked apps. It does not delete the Ring account.
 
 ## Architecture
 

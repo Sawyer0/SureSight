@@ -12,6 +12,7 @@ from services.worker.battery_solar_jobs import dispatch_battery_solar_sample
 from services.worker.camera_contracts import CameraLookExecutor
 from services.worker.camera_sweep_aggregate import dispatch_sweep_aggregate
 from services.worker.camera_sweep_jobs import dispatch_nightly_sweep
+from services.worker.condition_alert_jobs import dispatch_condition_alert
 from services.worker.event_visual_checks import dispatch_camera_event_check
 from services.worker.package_watch_jobs import (
     PackageSnapshotExecutor,
@@ -48,8 +49,14 @@ def process_job(
     """Dispatch one claimed V1 camera, Ring, package, or Alexa job."""
     if job.home_id is None:
         raise ValueError("Home-scoped worker job has no home")
-    if job.kind in {"alexa_change_report", "battery_solar_sample"}:
-        return _process_integration_job(connection, job, now, settings, ring_settings)
+    if job.kind in {
+        "alexa_change_report",
+        "battery_solar_sample",
+        "condition_alert_delivery",
+    }:
+        return _process_integration_job(
+            connection, job, now, settings, ring_settings, providers, metrics
+        )
     if job.kind in _PAID_WORKER_JOB_KINDS and not _home_allows_paid_features(
         connection, job.home_id, settings
     ):
@@ -212,9 +219,13 @@ def _process_integration_job(
     now: datetime,
     settings: Settings,
     ring_settings: RingSettings | None,
+    providers: Mapping[Channel, NotificationProvider],
+    metrics: WorkerMetrics,
 ) -> dict[str, object]:
     if job.kind == "alexa_change_report":
         return _process_alexa_change_report(connection, job, now, settings)
+    if job.kind == "condition_alert_delivery":
+        return dispatch_condition_alert(connection, job, now, providers, settings, metrics)
     if ring_settings is None:
         raise RuntimeError("RingSettings are required for battery sampling")
     return dispatch_battery_solar_sample(connection, job, now, settings, ring_settings)

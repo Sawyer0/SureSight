@@ -8,11 +8,10 @@ vi.mock("@/lib/api", () => ({ api: apiMocks }));
 describe("VirtualSensorConsent", () => {
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-  it("explains Alexa sharing and lets the resident grant and withdraw consent", async () => {
+  it("lets the holder at home grant and withdraw Alexa sensor consent", async () => {
     apiMocks.me.mockResolvedValue({
-      user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "resident@example.test",
-      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "circle_member", is_person_at_home: true }],
-      phone_e164: null, phone_verified_at: null,
+      user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "holder@example.test",
+      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder", is_person_at_home: true }],
     });
     apiMocks.virtualSensorConsent.mockResolvedValue({ accepted: false });
     apiMocks.setVirtualSensorConsent.mockImplementation(async (_home: string, accepted: boolean) => ({ accepted }));
@@ -29,14 +28,24 @@ describe("VirtualSensorConsent", () => {
     expect(await screen.findByText("Alexa sensor consent is off.")).toBeInTheDocument();
   });
 
-  it("does not expose a consent control to a user without a resident membership", async () => {
+  it("does not expose consent to a holder who is not at home", async () => {
     apiMocks.me.mockResolvedValue({
       user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "holder@example.test",
       memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder", is_person_at_home: false }],
-      phone_e164: null, phone_verified_at: null,
     });
     render(<VirtualSensorConsent homeId="4c0e73c9-d714-4cca-8179-d4df8c039338" />);
     await waitFor(() => expect(apiMocks.me).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("button", { name: "Allow Alexa sensors" })).not.toBeInTheDocument();
+  });
+
+  it("does not expose consent to a non-holder even when marked at home", async () => {
+    apiMocks.me.mockResolvedValue({
+      user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "member@example.test",
+      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "circle_member", is_person_at_home: true }],
+    });
+    render(<VirtualSensorConsent homeId="4c0e73c9-d714-4cca-8179-d4df8c039338" />);
+    await waitFor(() => expect(apiMocks.me).toHaveBeenCalledOnce());
+    expect(apiMocks.virtualSensorConsent).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Allow Alexa sensors" })).not.toBeInTheDocument();
   });
 

@@ -45,8 +45,6 @@ from services.worker.settings import Settings as WorkerSettings
                 "database_url": "postgresql://localhost/test",
                 "app_alembic_head": "test",
                 "weather_user_agent": "test-agent",
-                "agent_internal_url": "http://agent.test",
-                "agent_internal_token": SecretStr("t" * 32),
             },
         ),
     ],

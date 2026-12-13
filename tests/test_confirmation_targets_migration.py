@@ -50,9 +50,15 @@ _INTERMEDIATE_REVISIONS = {
     "033_package_crop_references",
     "034_camera_observation_health",
     "035_camera_event_checks",
+    "036_ring_device_coverage",
+    "037_delivered_camera_snapshots",
+    "038_single_holder_account_deletion",
+    "039_package_followup_caps",
+    "040_ring_camera_classification",
+    "041_condition_alert_outbox",
 }
 _TARGET_REVISION = "005_confirmation_notice"
-_HEAD_REVISION = "035_camera_event_checks"
+_HEAD_REVISION = "041_condition_alert_outbox"
 
 
 def _alembic_config() -> Config:

@@ -8,7 +8,7 @@ import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Literal
+from typing import Literal, cast
 from unittest.mock import patch
 from urllib.parse import parse_qs
 from uuid import UUID, uuid4
@@ -73,11 +73,14 @@ class RingServerState:
             form = parse_qs(body.decode("ascii"))
             if self.expired_code or form.get("code") == ["expired-code"]:
                 return 400, {"error": "invalid_grant"}
-            return 200, {
-                "access_token": "synthetic-access-token",
-                "refresh_token": "synthetic-refresh-token",
-                "expires_in": 3600,
-            }
+            return 200, cast(
+                object,
+                {
+                    "access_token": "synthetic-access-token",
+                    "refresh_token": "synthetic-refresh-token",
+                    "expires_in": 3600,
+                },
+            )
         if path == "/v1/accounts/me/app-integrations":
             with self.lock:
                 self.integration_methods.append("POST")
@@ -92,20 +95,57 @@ class RingServerState:
             if self.user_error_status is not None:
                 return self.user_error_status, {"error": "Ring account unavailable"}
             return 200, {"data": {"type": "users", "id": _ACCOUNT_ID}}
-        if path == "/v1/devices":
+        if path.startswith("/v1/devices?include="):
             self.device_inventory_requests += 1
-            return 200, {
-                "data": [
-                    {
-                        "type": "devices",
-                        "id": _CAMERA_ID,
-                        "attributes": {"name": "Entry camera"},
-                        "relationships": {
-                            "location": {"data": {"type": "locations", "id": _LOCATION_ID}}
-                        },
-                    }
-                ]
-            }
+            return 200, cast(
+                object,
+                {
+                    "data": [
+                        {
+                            "type": "devices",
+                            "id": _CAMERA_ID,
+                            "attributes": {"name": "Entry camera"},
+                            "relationships": {
+                                "location": {"data": {"type": "locations", "id": _LOCATION_ID}},
+                                "capabilities": {
+                                    "data": {
+                                        "type": "device-capabilities",
+                                        "id": "camera-capabilities",
+                                    }
+                                },
+                            },
+                        }
+                    ],
+                    "included": [
+                        {
+                            "type": "device-capabilities",
+                            "id": "camera-capabilities",
+                            "attributes": {"video": {"max_resolution": 1080, "codecs": ["AVC"]}},
+                        }
+                    ],
+                },
+            )
+        if path == "/v1/accounts/me/subscriptions":
+            return 200, cast(
+                object,
+                {
+                    "data": [
+                        {
+                            "type": "subscriptions",
+                            "id": "camera-subscription",
+                            "attributes": {
+                                "sub_type": "paid",
+                                "status": "active",
+                                "plan_id": "plan",
+                            },
+                            "relationships": {
+                                "devices": {"data": [{"type": "devices", "id": _CAMERA_ID}]},
+                                "locations": {"data": []},
+                            },
+                        }
+                    ]
+                },
+            )
         if path == f"/v1/devices/{_CAMERA_ID}/status":
             return 200, {
                 "data": {

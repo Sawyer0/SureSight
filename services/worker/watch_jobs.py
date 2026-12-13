@@ -171,7 +171,8 @@ def _load_watch_dispatch_record(
            FROM app.watches AS watch
            JOIN app.devices AS device ON device.id = watch.device_id
            JOIN app.homes AS home ON home.id = watch.home_id
-           WHERE watch.id = %s AND watch.home_id = %s FOR UPDATE OF watch""",
+           WHERE watch.id = %s AND watch.home_id = %s
+             AND device.is_camera IS TRUE FOR UPDATE OF watch""",
         (watch_id, job.home_id),
     ).fetchone()
     if row is None:
@@ -282,7 +283,7 @@ def dispatch_camera_look(
     device = connection.execute(
         """SELECT ring_device_id, day_baseline_sig, power_source, encryption_mode,
                   checks_enabled, is_online, last_seen_at
-           FROM app.devices WHERE id = %s AND home_id = %s""",
+           FROM app.devices WHERE id = %s AND home_id = %s AND is_camera IS TRUE""",
         (device_id, job.home_id),
     ).fetchone()
     if device is None or not load_device_coverage(connection, device_id, now).covered:

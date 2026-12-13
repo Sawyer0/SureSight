@@ -80,7 +80,8 @@ def package_waiting_summary(
     rows = conn.execute(
         """SELECT package_crop_bbox IS NOT NULL, package_last_confirmed_at,
                   package_watch_enabled_at, package_last_look_outcome
-           FROM app.devices WHERE home_id = %s AND package_watch_enabled IS TRUE
+           FROM app.devices WHERE home_id = %s AND is_camera IS TRUE
+             AND package_watch_enabled IS TRUE
            ORDER BY id""",
         (home_id,),
     ).fetchall()

@@ -380,6 +380,17 @@ def test_refresh_watching_preserves_each_active_fault_reason(
         return True
 
     monkeypatch.setattr(camera_health, "update_virtual_sensor", capture_sensor_update)
+
+    def ignore_open_alert(_connection: Connection[tuple[object, ...]], **_kwargs: object) -> UUID:
+        return uuid4()
+
+    def ignore_resolved_alert(
+        _connection: Connection[tuple[object, ...]], **_kwargs: object
+    ) -> None:
+        return None
+
+    monkeypatch.setattr(camera_health, "open_condition_alert", ignore_open_alert)
+    monkeypatch.setattr(camera_health, "resolve_condition_alert", ignore_resolved_alert)
     now = datetime(2026, 12, 1, tzinfo=UTC)
     result = jobs.refresh_camera_watching(
         cast(Connection[tuple[object, ...]], connection), uuid4(), uuid4(), now

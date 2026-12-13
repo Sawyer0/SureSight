@@ -168,6 +168,26 @@ def test_resend_provider_sends_local_sign_in_code_template() -> None:
     assert "10 minutes" in payload["text"]
 
 
+def test_resend_provider_sends_deletion_receipt_to_captured_address() -> None:
+    transport = FakeTransport()
+    settings = DeliveryProviderSettings(
+        environment="production",
+        email_provider="resend",
+        resend_api_key=SecretStr("test-key"),
+        resend_from="SureSight <updates@example.test>",
+    )
+    provider = ResendEmailProvider(settings, transport)
+    connection = cast(Connection[tuple[object, ...]], FakeConnection())
+
+    receipt = provider.send_account_deletion_confirmation("Holder@example.test", connection)
+
+    assert receipt.state == "sent"
+    payload = json.loads(transport.calls[0][2])
+    assert payload["to"] == ["holder@example.test"]
+    assert payload["subject"] == "Your SureSight data was deleted"
+    assert "deletion has completed" in payload["text"]
+
+
 def test_resend_daily_cap_blocks_a_101st_development_email() -> None:
     transport = FakeTransport()
     settings = DeliveryProviderSettings(

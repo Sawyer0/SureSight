@@ -38,34 +38,25 @@ class HomeReadFixture:
 def home_read_fixture() -> Iterator[HomeReadFixture]:
     """Create disposable rows and read them using the `suresight_ro` role."""
     dsn = DatabaseSettings.load().database_url
-    holder_user_id, user_id, home_id, holder_member_id, member_id, device_id = (
-        uuid4() for _ in range(6)
-    )
+    user_id, home_id, member_id, device_id = (uuid4() for _ in range(4))
     camera_ref = f"cam-{uuid4().hex[:8]}"
-    member_ref = f"m-{uuid4().hex[:8]}"
     with connect(dsn) as connection:
         connection.execute(
-            "INSERT INTO app.users (id, display_name) VALUES (%s, %s), (%s, %s)",
-            (holder_user_id, "Home owner", user_id, "Home read test"),
+            "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
+            (user_id, "Home owner"),
         )
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
-            (home_id, holder_user_id, "Home read fixture"),
+            (home_id, user_id, "Home read fixture"),
         )
         connection.execute(
             "INSERT INTO app.members (id, home_id, user_id, short_ref, display_name, role, "
-            "invite_status) VALUES (%s, %s, %s, %s, 'Home owner', 'holder', 'accepted'), "
-            "(%s, %s, %s, %s, %s, 'manager', 'accepted')",
+            "invite_status) VALUES (%s, %s, %s, %s, 'Home owner', 'holder', 'accepted')",
             (
-                holder_member_id,
-                home_id,
-                holder_user_id,
-                f"holder-{uuid4().hex[:8]}",
                 member_id,
                 home_id,
                 user_id,
-                member_ref,
-                "Home read member",
+                f"holder-{uuid4().hex[:8]}",
             ),
         )
         connection.execute(
@@ -92,7 +83,7 @@ def home_read_fixture() -> Iterator[HomeReadFixture]:
         user_id=user_id,
         member_id=member_id,
         home_id=home_id,
-        role="manager",
+        role="holder",
         is_person_at_home=False,
         can_look_in=False,
         channel="app",
@@ -103,7 +94,7 @@ def home_read_fixture() -> Iterator[HomeReadFixture]:
     read_pool.close()
     with connect(dsn, autocommit=True) as connection:
         connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
-        connection.execute("DELETE FROM app.users WHERE id IN (%s, %s)", (holder_user_id, user_id))
+        connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
 
 
 @pytest.mark.parametrize(
@@ -275,11 +266,9 @@ def test_home_read_renders_camera_jobs_without_claiming_visual_findings() -> Non
     ("role", "is_person_at_home", "expected_views"),
     [
         ("holder", False, ["changes", "events", "overview", "settings", "setup"]),
-        ("manager", False, ["changes", "events", "overview", "settings", "setup"]),
         ("holder", True, ["changes", "events", "overview", "settings", "setup"]),
-        ("manager", True, ["changes", "events", "overview", "settings", "setup"]),
-        ("circle_member", False, ["events", "overview"]),
-        ("circle_member", True, ["events", "overview", "setup"]),
+        ("manager", False, []),
+        ("circle_member", True, []),
         ("system_agent", False, ["changes", "events", "overview", "settings", "setup"]),
     ],
 )

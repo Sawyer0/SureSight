@@ -1,4 +1,6 @@
-"""Generated V1 read and camera tool contract tests."""
+"""MCP contract tests for the single-holder-home-account OpenSpec requirement."""
+
+# openspec/changes/pivot-ring-alexa-camera-health/specs/single-holder-home-account/spec.md
 
 from __future__ import annotations
 
@@ -16,7 +18,14 @@ from services.mcp.tool_catalog import (
 
 
 def test_tool_profiles_contain_only_v1_home_and_camera_tools() -> None:
-    """MCP advertises only home_read, camera_check, and media_get in V1."""
+    """Only holder and system profiles advertise tools per single-holder-home-account."""
+    assert set(profiles()) == {
+        ("holder", False, False),
+        ("holder", False, True),
+        ("holder", True, False),
+        ("holder", True, True),
+        ("system_agent", False, False),
+    }
     for role, can_look_in, is_person_at_home in profiles():
         tools = list_profile_tools(role, can_look_in, is_person_at_home)
         names = [tool.name for tool in tools]

@@ -47,6 +47,7 @@ def consume_live_camera_ticket(
              AND ticket.status = 'issued' AND ticket.ticket_used_at IS NULL
              AND ticket.ticket_expires_at > %s
              AND device.id = ticket.device_id AND device.home_id = ticket.home_id
+             AND device.is_camera IS TRUE
              AND ring_link.home_id = ticket.home_id AND ring_link.status = 'active'
            RETURNING ring_link.id, device.ring_device_id, device.power_source,
                      device.encryption_mode""",

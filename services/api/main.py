@@ -8,7 +8,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from services.api.live_camera_expiry import run_live_camera_expiry_loop
-from services.api.login_challenges import EmailCodeSender
+from services.api.login_challenges import AccountDeletionEmailSender, EmailCodeSender
 from services.api.metrics import ApiMetrics
 from services.api.settings import Settings
 from services.api.status import register_status_routes
@@ -24,6 +24,7 @@ def create_app(
     ring_settings: RingSettings | None = None,
     provider_settings: DeliveryProviderSettings | None = None,
     email_sender: EmailCodeSender | None = None,
+    account_deletion_email_sender: AccountDeletionEmailSender | None = None,
 ) -> FastAPI:
     """Create the ingress application and validate its required settings."""
     configured = settings or Settings.load()
@@ -94,22 +95,39 @@ def create_app(
     configured_email_sender = email_sender
     if configured_email_sender is None and configured_providers.email_provider == "resend":
         configured_email_sender = ResendEmailProvider(configured_providers)
-    register_auth_routes(app, configured, configured_email_sender, None)
-    register_account_routes(app, configured, ring_settings)
+    configured_account_deletion_email_sender = account_deletion_email_sender
+    if configured_account_deletion_email_sender is None and isinstance(
+        configured_email_sender, ResendEmailProvider
+    ):
+        configured_account_deletion_email_sender = configured_email_sender
+    register_auth_routes(app, configured, configured_email_sender)
+    register_account_routes(
+        app, configured, ring_settings, email_sender=configured_account_deletion_email_sender
+    )
     register_camera_dashboard_routes(app, configured, ring_settings)
     register_home_status_route(app, configured)
     register_status_routes(app, configured)
     from services.api.routes.alexa import register_alexa_routes
     from services.api.routes.alexa_smart_home import register_alexa_smart_home_routes
+    from services.api.routes.condition_alert_settings import (
+        register_condition_alert_settings_routes,
+    )
+    from services.api.routes.dashboard_activity import register_dashboard_activity_routes
     from services.api.routes.email_webhooks import register_email_webhook_routes
     from services.api.routes.package_watch_settings import (
         register_package_camera_settings_routes,
     )
     from services.api.routes.push_subscriptions import register_push_subscription_routes
+    from services.api.routes.virtual_sensor_consent import (
+        register_virtual_sensor_consent_routes,
+    )
 
     register_email_webhook_routes(app, configured)
     register_push_subscription_routes(app, configured)
     register_package_camera_settings_routes(app, configured)
+    register_condition_alert_settings_routes(app, configured)
+    register_dashboard_activity_routes(app, configured)
+    register_virtual_sensor_consent_routes(app, configured)
     register_alexa_routes(app, configured)
     if (
         configured.alexa_smart_home_bridge_secret is not None

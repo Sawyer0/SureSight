@@ -95,8 +95,6 @@ def _worker_settings(suresight_test_keys: SureSightTestKeys, database_url: str) 
     return WorkerSettings(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
-        agent_internal_url="http://agent.invalid",
-        agent_internal_token=suresight_test_keys.secret("agent-internal-token"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
 
@@ -148,8 +146,8 @@ def _insert_ring_home(
         connection.execute(
             """
             INSERT INTO app.devices (
-                id, home_id, ring_device_id, short_ref, name, is_online
-            ) VALUES (%s, %s, %s, %s, 'Entry camera', %s)
+                id, home_id, ring_device_id, short_ref, name, is_online, is_camera
+            ) VALUES (%s, %s, %s, %s, 'Entry camera', %s, TRUE)
             """,
             (device_id, home_id, f"device-{device_id}", f"cam-{device_id}", online),
         )
@@ -727,6 +725,87 @@ def test_motion_subtypes_reach_watch_package_and_visual_routes(
                 (home_id, str(uncovered_event_id)),
             ).fetchone()
         assert uncovered_jobs == (0,)
+    finally:
+        for event_id, request_id in zip(event_ids, request_ids, strict=True):
+            _cleanup(database_url, home_id, user_id, event_id, request_id)
+
+
+def test_package_followups_stop_after_three_motion_ended_pairs(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """OpenSpec package-waiting: three follow-up pairs produce six durable looks max."""
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    keyring = TokenKeyring(
+        current_version=1, keys={1: suresight_test_keys.raw("ring-token-encryption")}
+    )
+    user_id, home_id, _link_id, device_id, _member_id, account_id = _insert_ring_home(
+        database_url, keyring, now, online=True
+    )
+    incident_id = uuid4()
+    request_ids: list[str] = []
+    event_ids: list[UUID] = []
+    try:
+        with connect(database_url, autocommit=True) as connection:
+            connection.execute(
+                """UPDATE app.devices SET package_watch_enabled = TRUE,
+                          package_watch_enabled_at = %s,
+                          package_present = TRUE, package_incident_id = %s,
+                          package_followup_pair_count = 0
+                   WHERE id = %s""",
+                (now, incident_id, device_id),
+            )
+        for event_index in range(4):
+            request_id = f"motion-ended-{uuid4()}"
+            request_ids.append(request_id)
+            payload: dict[str, object] = {
+                "meta": {"request_id": request_id, "account_id": account_id},
+                "data": {
+                    "type": "motion_ended",
+                    "id": f"motion-ended-event-{uuid4()}",
+                    "attributes": {
+                        "source": f"device-{device_id}",
+                        "timestamp": (now + timedelta(seconds=event_index * 40)).isoformat(),
+                    },
+                },
+            }
+            event_id = _store_event(database_url, payload, now)
+            event_ids.append(event_id)
+            assert process_one_ring_webhook_followup(
+                _worker_settings(suresight_test_keys, database_url),
+                _ring_settings(suresight_test_keys, "https://ring.invalid"),
+                "ring-worker-test",
+                now,
+            )
+
+        with connect(database_url) as connection:
+            jobs = connection.execute(
+                """SELECT payload->>'event_id', payload->>'pair_number',
+                          payload->>'look_number', run_at
+                   FROM app.worker_jobs
+                   WHERE home_id = %s AND kind = 'package_watch'
+                     AND payload->>'trigger' = 'package_followup'
+                     AND payload->>'incident_id' = %s
+                   ORDER BY payload->>'pair_number', payload->>'look_number'""",
+                (home_id, str(incident_id)),
+            ).fetchall()
+            package_state = connection.execute(
+                """SELECT package_followup_pair_count, package_present
+                   FROM app.devices WHERE id = %s""",
+                (device_id,),
+            ).fetchone()
+
+        assert len(jobs) == 6
+        assert package_state == (3, True)
+        grouped: dict[str, list[tuple[str, datetime]]] = {}
+        for raw_event_id, _pair, raw_look, run_at in jobs:
+            assert isinstance(raw_event_id, str) and isinstance(run_at, datetime)
+            assert isinstance(raw_look, str)
+            grouped.setdefault(raw_event_id, []).append((raw_look, run_at))
+        assert len(grouped) == 3
+        for look_rows in grouped.values():
+            assert sorted(row[0] for row in look_rows) == ["1", "2"]
+            assert look_rows[1][1] - look_rows[0][1] == timedelta(seconds=30)
     finally:
         for event_id, request_id in zip(event_ids, request_ids, strict=True):
             _cleanup(database_url, home_id, user_id, event_id, request_id)

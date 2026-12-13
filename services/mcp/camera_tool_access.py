@@ -56,13 +56,9 @@ def camera_access_error(
     app_env: str = "production",
     staging_override: bool = False,
 ) -> str | None:
-    """Check role, pause, and resident look-in consent before any camera call."""
-    if (
-        claims.role != "holder"
-        and not claims.is_person_at_home
-        and not (claims.role in {"manager", "circle_member"} and claims.can_look_in)
-    ):
-        return "NOT_ALLOWED: this member cannot look in"
+    """Require the verified holder before checking consent or camera state."""
+    if claims.role != "holder":
+        return "NOT_ALLOWED: only the account holder can use camera tools"
     row = connection.execute(
         """SELECT home.look_in_paused, home.subscription_status,
                   EXISTS (
@@ -91,13 +87,9 @@ def camera_access_error(
 
 
 def media_get_access_error(claims: SessionClaims) -> str | None:
-    """Require holder or resident status, or look-in access for other roles."""
-    if (
-        claims.role != "holder"
-        and not claims.is_person_at_home
-        and not (claims.role in {"manager", "circle_member"} and claims.can_look_in)
-    ):
-        return "NOT_ALLOWED: this member cannot request recorded camera media"
+    """Require the verified account-holder role for recorded camera media."""
+    if claims.role != "holder":
+        return "NOT_ALLOWED: only the account holder can request recorded camera media"
     return None
 
 
@@ -108,6 +100,8 @@ def media_delivery_access_error(
     kind: str,
 ) -> str | None:
     """Revalidate current membership permissions and the matching sharing setting."""
+    if claims.role != "holder":
+        return "NOT_ALLOWED: only the account holder can request recorded camera media"
     if claims.home_id is None or claims.member_id is None or claims.user_id is None:
         return "NOT_ALLOWED: media access requires a verified home member"
     with pool.connection() as connection:
@@ -131,12 +125,8 @@ def media_delivery_access_error(
         or type(clips_enabled) is not bool
     ):
         raise RuntimeError("Postgres returned invalid current media authorization state")
-    if (
-        role != "holder"
-        and not is_person_at_home
-        and not (role in {"manager", "circle_member"} and can_look_in)
-    ):
-        return "NOT_ALLOWED: current membership cannot request recorded camera media"
+    if role != "holder":
+        return "NOT_ALLOWED: current membership is not the account holder"
     sharing_enabled = photos_enabled if kind == "snapshot" else clips_enabled
     if not sharing_enabled:
         return "MEDIA_NOT_ALLOWED: ask the person at home to enable media sharing"

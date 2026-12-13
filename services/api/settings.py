@@ -104,6 +104,18 @@ class Settings(BaseSettings):
             "SURESIGHT_SMS_INBOUND_SIGNING_KEY",
         ),
     )
+    ring_kit_sensor_support_enabled: bool = Field(
+        default=False, validation_alias="SURESIGHT_RING_KIT_SENSOR_SUPPORT_ENABLED"
+    )
+    ring_plug_control_enabled: bool = Field(
+        default=False, validation_alias="SURESIGHT_RING_PLUG_CONTROL_ENABLED"
+    )
+    ring_switch_control_enabled: bool = Field(
+        default=False, validation_alias="SURESIGHT_RING_SWITCH_CONTROL_ENABLED"
+    )
+    alexa_routine_control_enabled: bool = Field(
+        default=False, validation_alias="SURESIGHT_ALEXA_ROUTINE_CONTROL_ENABLED"
+    )
     alexa_skill_id: str | None = Field(
         default=None,
         validation_alias=AliasChoices("SURESIGHT_ALEXA_SKILL_ID", "SURESIGHT_API_ALEXA_SKILL_ID"),

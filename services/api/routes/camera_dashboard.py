@@ -21,7 +21,7 @@ from services.api.settings import Settings
 
 from suresight_core.alexa.camera_health import record_camera_quality_observation
 from suresight_core.authz.live_camera_access import live_camera_access_error
-from suresight_core.authz.live_view_tokens import LiveViewRole, mint_live_view_ticket
+from suresight_core.authz.live_view_tokens import mint_live_view_ticket
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.ring.settings import RingSettings
@@ -109,6 +109,7 @@ def camera_dashboard_endpoint(
                        ORDER BY health.observed_at DESC LIMIT 1
                    ) AS observation ON TRUE
                    WHERE device.home_id = %s
+                     AND device.is_camera IS TRUE
                      AND coverage.coverage_status IN ('trialing', 'active')
                      AND coverage.refreshed_at >= %s - interval '24 hours'
                    ORDER BY device.name, device.id""",
@@ -225,6 +226,7 @@ def camera_snapshot_endpoint(  # noqa: C901
                        ORDER BY health.observed_at DESC LIMIT 1
                    ) AS observation ON TRUE
                    WHERE device.id = %s AND device.home_id = %s
+                     AND device.is_camera IS TRUE
                      AND coverage.coverage_status IN ('trialing', 'active')
                      AND coverage.refreshed_at >= %s - interval '24 hours'
                    ORDER BY link.id LIMIT 1""",
@@ -416,6 +418,7 @@ def _accept_view_camera(
                    ORDER BY health.observed_at DESC LIMIT 1
                ) AS observation ON TRUE
                WHERE device.id = %s AND device.home_id = %s
+                 AND device.is_camera IS TRUE
                  AND coverage.coverage_status IN ('trialing', 'active')
                  AND coverage.refreshed_at >= %s - interval '24 hours'
                ORDER BY link.id LIMIT 1"""
@@ -646,6 +649,7 @@ def camera_live_ticket_endpoint(
                      ON coverage.device_id = device.id AND coverage.home_id = device.home_id
                    JOIN app.ring_links AS link ON link.home_id = device.home_id
                    WHERE device.id = %s AND device.home_id = %s
+                     AND device.is_camera IS TRUE
                      AND coverage.coverage_status IN ('trialing', 'active')
                      AND coverage.refreshed_at >= %s - interval '24 hours'
                      AND link.status = 'active'
@@ -702,7 +706,7 @@ def camera_live_ticket_endpoint(
                 member_id=member_id,
                 home_id=home_id,
                 camera_id=device_id,
-                role=cast(LiveViewRole, "holder"),
+                role="holder",
                 is_person_at_home=member[0],
                 snapshot_url=snapshot_url,
                 now=int(now.timestamp()),

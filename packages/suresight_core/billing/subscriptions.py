@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict
 
 from suresight_core.ring.client import RingClient
+from suresight_core.ring.device_discovery import RingCameraCandidate
 
 _HOME_SUBSCRIPTION_STATUSES = frozenset({"trialing", "active", "lapsed", "canceled"})
 
@@ -101,6 +102,22 @@ class RingSubscriptionsResponse(BaseModel):
             if subscription.attributes.status == "active"
             for reference in subscription.relationships.locations.data
             if reference.type == "location"
+        )
+
+    def covered_camera_ids(self, cameras: Iterable[RingCameraCandidate]) -> frozenset[str]:
+        """Return camera IDs covered by the union of active device/location plans."""
+        active_devices = {
+            reference.id
+            for subscription in self.data
+            if subscription.attributes.status == "active"
+            for reference in subscription.relationships.devices.data
+            if reference.type in {"device", "devices"}
+        }
+        active_locations = self.active_location_ids()
+        return frozenset(
+            camera.ring_device_id
+            for camera in cameras
+            if camera.location_id in active_locations or camera.ring_device_id in active_devices
         )
 
     def lapsed_location_ids(self) -> frozenset[str]:

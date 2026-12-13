@@ -143,6 +143,7 @@ def _load_enabled_camera(
                    device.{}
             FROM app.devices AS device
             WHERE device.id = %s AND device.home_id = %s
+              AND device.is_camera IS TRUE
               AND device.{} IS TRUE AND device.is_online IS TRUE
             FOR SHARE""").format(sql.Identifier(recipients_column), sql.Identifier(enabled_column)),
         (device_id, job.home_id),

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import cast
 from urllib.parse import quote
 from uuid import UUID
@@ -24,7 +24,10 @@ from suresight_core.jobs.worker_jobs import (
     fail_worker_job,
 )
 from suresight_core.ring.client import RingClient
-from suresight_core.ring.device_discovery import RingStatusResponse
+from suresight_core.ring.device_discovery import (
+    RingStatusResponse,
+    discover_camera_candidates,
+)
 from suresight_core.ring.home_activity import (
     KNOWN_RING_MOTION_SUBTYPES,
     project_ring_home_activity_event,
@@ -44,12 +47,16 @@ from suresight_core.telemetry import current_traceparent, record_redacted_except
 
 logger = logging.getLogger(__name__)
 _DEVICE_STATUS_EVENTS = frozenset({"device_online", "device_offline"})
+_DEVICE_INVENTORY_EVENTS = frozenset({"device_added", "device_removed"})
 _MOTION_EVENTS = frozenset({"motion_detected"})
+_MOTION_ENDED_EVENTS = frozenset({"motion_ended"})
 _DOORBELL_EVENTS = frozenset({"button_press"})
 _SUBSCRIPTION_EVENTS = frozenset({"subscription_activated", "subscription_deactivated"})
 _KNOWN_EVENT_TYPES = (
     _DEVICE_STATUS_EVENTS
+    | _DEVICE_INVENTORY_EVENTS
     | _MOTION_EVENTS
+    | _MOTION_ENDED_EVENTS
     | _DOORBELL_EVENTS
     | _SUBSCRIPTION_EVENTS
     | frozenset({"app_integration_removed"})
@@ -162,6 +169,8 @@ def _dispatch(
         return {"doorbell_event_recorded": True, "event_type": event.event_type}
     if event.event_type in _MOTION_EVENTS:
         return _enqueue_motion_watch_looks(database_url, job, event, event_id, now)
+    if event.event_type in _MOTION_ENDED_EVENTS:
+        return _enqueue_package_followup_pair(database_url, job, event, event_id, now)
     if event.event_type in _SUBSCRIPTION_EVENTS:
         return _reconcile_subscriptions(
             database_url,
@@ -171,9 +180,14 @@ def _dispatch(
             now,
             observe_refresh_failure,
         )
-    if event.event_type in _DEVICE_STATUS_EVENTS:
-        return _refresh_device_status(
-            database_url, ring_settings, job, event, now, observe_refresh_failure
+    if event.event_type in (_DEVICE_STATUS_EVENTS | _DEVICE_INVENTORY_EVENTS):
+        return _refresh_device_event(
+            database_url,
+            ring_settings,
+            job,
+            event,
+            now,
+            observe_refresh_failure,
         )
     return {"ignored": True, "event_type": event.event_type}
 
@@ -249,7 +263,7 @@ def _reconcile_subscriptions(
                 continue
             devices = connection.execute(
                 """SELECT id, ring_device_id FROM app.devices
-                   WHERE home_id = %s ORDER BY id""",
+                   WHERE home_id = %s AND is_camera IS TRUE ORDER BY id""",
                 (home_id,),
             ).fetchall()
             parsed_devices: list[tuple[UUID, str]] = []
@@ -304,6 +318,7 @@ def _enqueue_motion_watch_looks(
                 AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
                 AND coverage.refreshed_at <= %s
                WHERE watch.home_id = %s AND device.ring_device_id = %s
+                 AND device.is_camera IS TRUE
                  AND watch.status = 'active' AND watch.expires_at > %s
                ORDER BY watch.id""",
             (now, now, home_id, source, now),
@@ -345,6 +360,7 @@ def _enqueue_motion_watch_looks(
                 AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
                 AND coverage.refreshed_at <= %s
                WHERE device.home_id = %s AND device.ring_device_id = %s
+                 AND device.is_camera IS TRUE
                  AND device.package_watch_enabled IS TRUE ORDER BY device.id""",
             (now, now, home_id, source),
         ).fetchall()
@@ -393,6 +409,102 @@ def _enqueue_motion_watch_looks(
         }
 
 
+def _enqueue_package_followup_pair(
+    database_url: str,
+    job: WorkerJob,
+    event: RingWebhookEvent,
+    event_id: UUID,
+    now: datetime,
+) -> Mapping[str, object]:
+    """Reserve at most three two-look pairs for active Package Waiting incidents."""
+    if event.ring_account_id is None:
+        return {"ignored": True, "reason": "ring_account_missing"}
+    source = ring_webhook_event_source(event.payload)
+    with connect_worker_database(database_url) as connection:
+        home_row = connection.execute(
+            """SELECT home_id FROM app.ring_links
+               WHERE ring_account_id = %s AND status = 'active' ORDER BY id LIMIT 1""",
+            (event.ring_account_id,),
+        ).fetchone()
+        if home_row is None or not isinstance(home_row[0], UUID):
+            return {"ignored": True, "reason": "active_link_not_found"}
+        home_id = home_row[0]
+        pairs = 0
+        with connection.transaction():
+            cameras = connection.execute(
+                """SELECT device.id, device.package_incident_id
+                   FROM app.devices AS device
+                   JOIN app.ring_device_coverage AS coverage
+                     ON coverage.device_id = device.id AND coverage.home_id = device.home_id
+                    AND coverage.coverage_status IN ('active', 'trialing')
+                    AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
+                    AND coverage.refreshed_at <= %s
+                   WHERE device.home_id = %s AND device.ring_device_id = %s
+                     AND device.is_camera IS TRUE
+                     AND device.package_watch_enabled IS TRUE
+                     AND device.package_present IS TRUE
+                     AND device.package_incident_id IS NOT NULL
+                     AND device.package_followup_pair_count < 3
+                   ORDER BY device.id FOR UPDATE OF device""",
+                (now, now, home_id, source),
+            ).fetchall()
+            for device_id, incident_id in cameras:
+                if not isinstance(device_id, UUID) or not isinstance(incident_id, UUID):
+                    raise RuntimeError("Postgres returned invalid Package Waiting incident state")
+                existing = connection.execute(
+                    """SELECT EXISTS (
+                           SELECT 1 FROM app.worker_jobs
+                           WHERE kind = 'package_watch'
+                             AND payload->>'trigger' = 'package_followup'
+                             AND payload->>'event_id' = %s
+                             AND payload->>'device_id' = %s
+                       )""",
+                    (str(event_id), str(device_id)),
+                ).fetchone()
+                if existing != (False,):
+                    continue
+                reserved = connection.execute(
+                    """UPDATE app.devices
+                       SET package_followup_pair_count = package_followup_pair_count + 1,
+                           updated_at = %s
+                       WHERE id = %s AND home_id = %s AND package_present IS TRUE
+                         AND package_incident_id = %s AND package_followup_pair_count < 3
+                       RETURNING package_followup_pair_count""",
+                    (now, device_id, home_id, incident_id),
+                ).fetchone()
+                if reserved is None or type(reserved[0]) is not int:
+                    continue
+                pair_number = reserved[0]
+                for look_number, delay in ((1, timedelta(0)), (2, timedelta(seconds=30))):
+                    payload = {
+                        "device_id": str(device_id),
+                        "trigger": "package_followup",
+                        "event_id": str(event_id),
+                        "event_type": event.event_type,
+                        "incident_id": str(incident_id),
+                        "pair_number": pair_number,
+                        "look_number": look_number,
+                        "provider_timestamp": _ring_provider_timestamp(event.payload),
+                    }
+                    connection.execute(
+                        """INSERT INTO app.worker_jobs
+                           (kind, home_id, payload, run_at, idempotency_key,
+                            request_id, traceparent)
+                           VALUES ('package_watch', %s, %s, %s, %s, %s, %s)
+                           ON CONFLICT (idempotency_key) DO NOTHING""",
+                        (
+                            home_id,
+                            Jsonb(payload),
+                            now + delay,
+                            f"package-followup:{event_id}:{device_id}:{look_number}",
+                            job.request_id,
+                            current_traceparent(),
+                        ),
+                    )
+                pairs += 1
+        return {"package_followup_pairs": pairs, "package_followup_looks": pairs * 2}
+
+
 def _enqueue_event_visual_checks(
     connection: Connection[tuple[object, ...]],
     home_id: UUID,
@@ -420,7 +532,8 @@ def _enqueue_event_visual_checks(
          AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
          AND coverage.refreshed_at <= %s
         WHERE device.home_id = %s AND device.ring_device_id = %s
-          AND device.{} IS TRUE AND home.look_in_paused IS FALSE
+          AND device.is_camera IS TRUE AND device.{} IS TRUE
+          AND home.look_in_paused IS FALSE
           AND EXISTS (
               SELECT 1 FROM app.home_consents AS consent
               JOIN app.members AS resident ON resident.id = consent.member_id
@@ -560,3 +673,69 @@ def _refresh_device_status(
                 request_id=job.request_id,
             )
     return {"device_updated": len(updated_devices) == 1, "online": online}
+
+
+def _refresh_device_event(
+    database_url: str,
+    ring_settings: RingSettings,
+    job: WorkerJob,
+    event: RingWebhookEvent,
+    now: datetime,
+    observe_refresh_failure: Callable[[], None] | None,
+) -> Mapping[str, object]:
+    """Dispatch one verified Ring device change to status or inventory sync."""
+    if event.event_type in _DEVICE_STATUS_EVENTS:
+        return _refresh_device_status(
+            database_url, ring_settings, job, event, now, observe_refresh_failure
+        )
+    return _refresh_device_classification(
+        database_url, ring_settings, job, event, now, observe_refresh_failure
+    )
+
+
+def _refresh_device_classification(
+    database_url: str,
+    ring_settings: RingSettings,
+    job: WorkerJob,
+    event: RingWebhookEvent,
+    now: datetime,
+    observe_refresh_failure: Callable[[], None] | None,
+) -> Mapping[str, object]:
+    """Reconcile a changed Ring device against the capability and coverage rules."""
+    if event.ring_account_id is None:
+        raise ValueError("Ring inventory event is missing its account ID")
+    source = ring_webhook_event_source(event.payload)
+    with connect_worker_database(database_url) as connection:
+        link_row = connection.execute(
+            """SELECT id, home_id FROM app.ring_links
+               WHERE ring_account_id = %s AND status = 'active' ORDER BY id LIMIT 1""",
+            (event.ring_account_id,),
+        ).fetchone()
+    if link_row is None:
+        return {"ignored": True, "reason": "active_link_not_found"}
+    link_id, home_id = link_row
+    if not isinstance(link_id, UUID) or not isinstance(home_id, UUID):
+        raise RuntimeError("Postgres returned invalid Ring link metadata")
+    client = RingClient(
+        ring_settings,
+        link_id,
+        lambda requested_id: provide_ring_auth(
+            database_url,
+            ring_settings,
+            requested_id,
+            job.request_id,
+            observe_refresh_failure,
+        ),
+    )
+    candidates = discover_camera_candidates(client)
+    candidate_ids = {camera.ring_device_id for camera in candidates}
+    covered_ids = fetch_ring_subscriptions(client).covered_camera_ids(candidates)
+    is_camera = source in candidate_ids and source in covered_ids
+    with connect_worker_database(database_url) as connection, connection.transaction():
+        updated = connection.execute(
+            """UPDATE app.devices SET is_camera = %s, updated_at = %s
+               WHERE home_id = %s AND ring_device_id = %s RETURNING id""",
+            (is_camera, now, home_id, source),
+        )
+        rows = updated.fetchall()
+    return {"classification_refreshed": len(rows) == 1, "is_camera": is_camera}

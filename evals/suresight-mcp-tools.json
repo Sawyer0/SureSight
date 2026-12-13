@@ -577,54 +577,6 @@
         }
       ]
     },
-    "manager|false|false": {
-      "role": "manager",
-      "can_look_in": false,
-      "is_person_at_home": false,
-      "tools": []
-    },
-    "manager|false|true": {
-      "role": "manager",
-      "can_look_in": false,
-      "is_person_at_home": true,
-      "tools": []
-    },
-    "manager|true|false": {
-      "role": "manager",
-      "can_look_in": true,
-      "is_person_at_home": false,
-      "tools": []
-    },
-    "manager|true|true": {
-      "role": "manager",
-      "can_look_in": true,
-      "is_person_at_home": true,
-      "tools": []
-    },
-    "circle_member|false|false": {
-      "role": "circle_member",
-      "can_look_in": false,
-      "is_person_at_home": false,
-      "tools": []
-    },
-    "circle_member|false|true": {
-      "role": "circle_member",
-      "can_look_in": false,
-      "is_person_at_home": true,
-      "tools": []
-    },
-    "circle_member|true|false": {
-      "role": "circle_member",
-      "can_look_in": true,
-      "is_person_at_home": false,
-      "tools": []
-    },
-    "circle_member|true|true": {
-      "role": "circle_member",
-      "can_look_in": true,
-      "is_person_at_home": true,
-      "tools": []
-    },
     "system_agent|false|false": {
       "role": "system_agent",
       "can_look_in": false,

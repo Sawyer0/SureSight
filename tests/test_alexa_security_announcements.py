@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import cast
 
 import pytest
 from services.api.alexa_intents import dispatch_alexa_request
 from services.api.settings import Settings
 
-from suresight_core.alexa.progressive import AlexaProgressiveClient
-from suresight_core.alexa.reminders import AlexaRemindersClient
 from suresight_core.alexa.request_models import AlexaEnvelope
 
 
@@ -45,11 +44,14 @@ async def test_alexa_does_not_announce_security_sensitive_events(intent: str) ->
     result = await dispatch_alexa_request(
         Settings(database_url="postgresql://unused", app_alembic_head="head"),
         envelope,
-        AlexaRemindersClient(lambda *_args: (200, b'{"alerts":[]}')),
-        AlexaProgressiveClient(lambda *_args: 204),
     )
     response = result["response"]
     assert isinstance(response, dict)
-    speech = response["outputSpeech"]
-    assert isinstance(speech, dict)
-    assert speech["text"] == "I can help with a camera check."
+    typed_response = cast(dict[str, object], response)
+    raw_speech = typed_response.get("outputSpeech")
+    assert isinstance(raw_speech, dict)
+    speech = cast(dict[str, object], raw_speech)
+    assert speech["text"] == (
+        "You can ask if all cameras are watching, which camera needs attention, "
+        "or if a package is waiting."
+    )
