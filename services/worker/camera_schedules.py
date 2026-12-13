@@ -17,7 +17,12 @@ WATCH_MAX_AGE = timedelta(days=7)
 STORM_COOLDOWN = timedelta(hours=6)
 
 
-def reconcile_camera_schedules(connection: Connection[tuple[object, ...]], now: datetime) -> int:
+def reconcile_camera_schedules(
+    connection: Connection[tuple[object, ...]],
+    now: datetime,
+    *,
+    battery_health_sampling_enabled: bool = False,
+) -> int:
     """Materialize due nightly sweeps and watch jobs once using durable keys."""
     require_utc(now)
     with connection.transaction():
@@ -25,7 +30,9 @@ def reconcile_camera_schedules(connection: Connection[tuple[object, ...]], now: 
             _reconcile_nightly_sweeps(connection, now)
             + _reconcile_storm_checks(connection, now)
             + _reconcile_watches(connection, now)
-            + reconcile_battery_solar_jobs(connection, now)
+            + reconcile_battery_solar_jobs(
+                connection, now, enabled=battery_health_sampling_enabled
+            )
         )
 
 

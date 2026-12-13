@@ -46,6 +46,9 @@ class Settings(BaseSettings):
         default=None, validation_alias="SURESIGHT_WORKER_ADMIN_OPERATOR_TOKEN"
     )
     ring_webhook_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    battery_health_sampling_enabled: bool = Field(
+        default=False, validation_alias="SURESIGHT_WORKER_BATTERY_HEALTH_SAMPLING_ENABLED"
+    )
     weather_user_agent: str = Field(
         min_length=1,
         validation_alias="SURESIGHT_WEATHER_USER_AGENT",

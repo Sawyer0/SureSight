@@ -39,7 +39,11 @@ def run_reconciler_once(
     with connect_worker_database(settings.database_url) as connection:
         schedules = reconcile_daily_check_ins(connection, now)
         slo_evaluations = reconcile_slo_evaluations(connection, now)
-        camera_schedules = reconcile_camera_schedules(connection, now)
+        camera_schedules = reconcile_camera_schedules(
+            connection,
+            now,
+            battery_health_sampling_enabled=settings.battery_health_sampling_enabled,
+        )
         expired_sweeps = enqueue_sweep_deadlines(connection, now)
         reaped_camera_children = reconcile_dead_camera_children(connection, now)
         recovered = recover_stuck_deliveries(connection, now, providers)

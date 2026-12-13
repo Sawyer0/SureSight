@@ -13,12 +13,17 @@ from services.worker.battery_solar_jobs import (
     _finalize_previous_solar_day,  # pyright: ignore[reportPrivateUsage]
     battery_fault_after_sample,
     battery_percentage_from_response,
+    battery_status_supported,
     current_hourly_weather,
+    dispatch_battery_solar_sample,
     solar_fault_after_daily_net,
 )
 from services.worker.settings import Settings
 
+from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
+from suresight_core.jobs.job_records import WorkerJob
+from suresight_core.ring.settings import RingSettings
 
 
 def _settings(keys: SureSightTestKeys) -> Settings:
@@ -75,12 +80,66 @@ def test_solar_fault_requires_three_consecutive_negative_days_below_eighty() -> 
 
 
 def test_ring_battery_percentage_reads_documented_status_field() -> None:
-    response = {"data": {"attributes": {"battery_status": {"percentage": 20}}}}
+    response = {
+        "data": {"attributes": {"battery_status": {"supported": True, "percentage": 20}}}
+    }
     assert battery_percentage_from_response(response) == 20
+    assert battery_status_supported(response) is True
+    unsupported_response = {
+        "data": {"attributes": {"battery_status": {"supported": False, "percentage": 20}}}
+    }
+    assert battery_status_supported(unsupported_response) is False
+    assert battery_status_supported(
+        {"data": {"attributes": {"battery_status": {"percentage": 20}}}}
+    ) is False
+    with pytest.raises(RuntimeError, match="supported is not true"):
+        battery_percentage_from_response(unsupported_response)
     with pytest.raises(RuntimeError, match="percentage is invalid"):
         battery_percentage_from_response(
-            {"data": {"attributes": {"battery_status": {"percentage": True}}}}
+            {
+                "data": {
+                    "attributes": {
+                        "battery_status": {"supported": True, "percentage": True}
+                    }
+                }
+            }
         )
+
+
+def test_battery_sampling_is_disabled_by_default(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    assert _settings(suresight_test_keys).battery_health_sampling_enabled is False
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_disabled_battery_sampling_returns_without_database_or_ring_access(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """Assumed: the disabled branch returns before any Ring client is constructed."""
+    class NoQueryConnection:
+        def execute(self, *_args: object, **_kwargs: object) -> None:
+            raise AssertionError("disabled battery sampling must not query Postgres")
+
+    job = WorkerJob(
+        id=1,
+        home_id=uuid4(),
+        kind="battery_solar_sample",
+        payload={},
+        attempts=0,
+        max_attempts=5,
+        request_id="test-request",
+        parent_job_id=None,
+        pending_children=0,
+    )
+    result = dispatch_battery_solar_sample(
+        cast(Connection[tuple[object, ...]], NoQueryConnection()),
+        job,
+        datetime(2026, 12, 1, tzinfo=UTC),
+        _settings(suresight_test_keys),
+        cast(RingSettings, object()),
+    )
+    assert result == {"status": "skipped_battery_sampling_disabled"}
 
 
 def test_solar_daily_net_uses_directional_daytime_change() -> None:
