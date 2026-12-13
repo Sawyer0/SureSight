@@ -78,8 +78,8 @@ async def test_alexa_launch_is_skill_scoped_and_privacy_safe() -> None:
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["response"]["outputSpeech"]["type"] == "PlainText"
-    assert result["response"]["outputSpeech"]["text"].startswith("Are you okay?")
-    assert result["response"]["shouldEndSession"] is False
+    assert result["response"]["outputSpeech"]["text"] == "You can ask for a camera check."
+    assert result["response"]["shouldEndSession"] is True
     assert "reprompt" in result["response"]
     assert "circle" not in result["response"]["outputSpeech"]["text"].lower()
 
@@ -211,111 +211,51 @@ def _empty_alerts_request(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("intent", "slots", "expected_action", "expected_value"),
+    "intent",
     [
-        ("AMAZON.HelpIntent", {}, None, None),
-        ("HelpIntent", {}, None, None),
-        ("AMAZON.CancelIntent", {}, None, None),
-        ("AMAZON.StopIntent", {}, None, None),
-        ("ImOkayIntent", {}, "answer_action", "okay"),
-        ("CheckInOkayIntent", {}, "answer_action", "okay"),
-        ("NeedHelpIntent", {}, "help_action", None),
-        ("INeedHelpIntent", {}, "help_action", None),
-        ("CheckInHelpIntent", {}, "answer_action", "help"),
-        ("CheckInLaterIntent", {}, "answer_action", "later"),
-        ("AwayIntent", {}, "answer_action", "away"),
-        ("PauseIntent", {}, "voice_change_action", "pause"),
-        ("ResumeIntent", {}, "voice_change_action", "resume"),
-        ("SetAwayIntent", {"until": "2026-12-10T08:00:00-05:00"}, "voice_change_action", "away"),
-        ("SetCheckInTimeIntent", {"time": "09:00"}, "voice_change_action", "check_in_time"),
-        ("SetCheckInReminderIntent", {}, "synchronize_reminder", None),
-        (
-            "CameraCheckIntent",
-            {"question": "Is the porch clear?", "device": "porch"},
-            "enqueue_camera_check",
-            None,
-        ),
-        ("SetLookInAccessIntent", {}, None, None),
-        ("SetMediaSharingIntent", {}, None, None),
-        ("ManageCircleIntent", {}, None, None),
+        "ImOkayIntent",
+        "CheckInOkayIntent",
+        "NeedHelpIntent",
+        "INeedHelpIntent",
+        "CheckInHelpIntent",
+        "CheckInLaterIntent",
+        "AwayIntent",
+        "PauseIntent",
+        "ResumeIntent",
+        "SetAwayIntent",
+        "SetCheckInTimeIntent",
+        "SetCheckInReminderIntent",
+        "SetLookInAccessIntent",
+        "SetMediaSharingIntent",
+        "ManageCircleIntent",
     ],
 )
-async def test_every_supported_alexa_intent_is_scoped_and_privacy_safe(
+async def test_v1_alexa_does_not_expose_checkin_emergency_or_circle_actions(
     monkeypatch: pytest.MonkeyPatch,
     intent: str,
-    slots: dict[str, str],
-    expected_action: str | None,
-    expected_value: str | None,
 ) -> None:
-    calls: list[tuple[str, tuple[object, ...]]] = []
+    """V1 excludes check-in and emergency escalation workflows (`single-holder-home-account`)."""
+    calls: list[str] = []
 
     async def fake_database_action(
-        _settings: Settings, action: Callable[..., object], *arguments: object
+        _settings: Settings, action: Callable[..., object], *_arguments: object
     ) -> object:
-        calls.append((action.__name__, arguments))
-        if action.__name__ == "answer_action":
-            return uuid4(), "CONFIRMED", uuid4()
+        calls.append(action.__name__)
         return uuid4()
 
-    async def fake_reminder_sync(
-        _settings: Settings,
-        _envelope: AlexaEnvelope,
-        _reminders: AlexaRemindersClient,
-    ) -> str:
-        calls.append(("synchronize_reminder", ()))
-        return "Your daily check-in reminder is set."
-
     monkeypatch.setattr(alexa_intents, "_database_action", fake_database_action)
-    monkeypatch.setattr(alexa_intents, "_synchronize_reminder", fake_reminder_sync)
     progressive = AlexaProgressiveClient(lambda _endpoint, _token, _body: 204)
     result = await alexa_intents.dispatch_alexa_request(
         Settings(database_url="postgresql://unused", app_alembic_head="head"),
-        _intent_envelope(intent, slots),
+        _intent_envelope(intent),
         AlexaRemindersClient(_empty_alerts_request),
         progressive,
     )
 
     speech = _spoken_text(result)
-    assert "other-member-name" not in speech
-    assert "garage motion detected" not in speech.lower()
-    assert "security event details" not in speech.lower()
-    if expected_action is None:
-        assert not calls
-        if intent in {"SetLookInAccessIntent", "SetMediaSharingIntent", "ManageCircleIntent"}:
-            assert "companion app" in speech
-    else:
-        assert calls
-        assert calls[0][0] == expected_action
-        if expected_value is not None:
-            assert expected_value in calls[0][1]
-    if intent in {"NeedHelpIntent", "INeedHelpIntent", "CheckInHelpIntent"}:
-        assert "does not call 911" in speech
-        assert "call 911 now" in speech
-
-
-@pytest.mark.asyncio
-async def test_anything_counts_fallback_uses_resident_preference(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[str] = []
-
-    async def fake_database_action(
-        _settings: Settings, action: Callable[..., object], *arguments: object
-    ) -> object:
-        calls.append(action.__name__)
-        if action.__name__ == "anything_counts_enabled_action":
-            return True
-        return uuid4(), "CONFIRMED", uuid4()
-
-    monkeypatch.setattr(alexa_intents, "_database_action", fake_database_action)
-    result = await alexa_intents.dispatch_alexa_request(
-        Settings(database_url="postgresql://unused", app_alembic_head="head"),
-        _intent_envelope("AMAZON.FallbackIntent"),
-        AlexaRemindersClient(_empty_alerts_request),
-        AlexaProgressiveClient(lambda _endpoint, _token, _body: 204),
-    )
-    assert calls == ["anything_counts_enabled_action", "answer_action"]
-    assert "recorded" in _spoken_text(result).lower()
+    assert calls == []
+    assert "check-in" not in speech.lower()
+    assert "circle" not in speech.lower()
 
 
 @pytest.mark.asyncio

@@ -27,8 +27,6 @@ from services.worker.settings import Settings as WorkerSettings
                 "app_alembic_head": "test",
                 "app_origin": "https://example.test",
                 "session_signing_key": SecretStr("t" * 32),
-                "invitation_token_encryption_keys": {1: SecretStr("test")},
-                "invitation_current_key_version": 1,
             },
         ),
         (

@@ -448,10 +448,6 @@ def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
         app_alembic_head="020_camera_consent_read_access",
         app_origin="https://app.example.test",
         session_signing_key=SecretStr(suresight_test_keys.text("mcp-session-auth")),
-        invitation_token_encryption_keys={
-            1: SecretStr(suresight_test_keys.base64("mcp-invitation-auth"))
-        },
-        invitation_current_key_version=1,
     )
     with TestClient(create_app(settings)) as client:
         initialized = client.post(
@@ -474,10 +470,6 @@ def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
         assert [tool["name"] for tool in listed_tools] == [
             "home_read",
             "media_get",
-            "change",
-            "message_send",
-            "check_in_act",
-            "emergency_act",
             "camera_check",
         ]
         response = client.post(

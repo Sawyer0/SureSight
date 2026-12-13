@@ -115,11 +115,9 @@ async def _dispatch_safely(
 
 def _suresight_error_response(error: SureSightError) -> dict[str, object]:
     if error.code == "CONSENT_PENDING":
-        return response(
-            "Check-ins or camera look-in are off until you accept consent in the companion app."
-        )
+        return response("Camera look-in is off until you accept consent in the companion app.")
     if error.code == "NOT_FOUND":
-        return response("There is no check-in waiting for an answer.")
+        return response("I could not find that camera or request.")
     logger.info(
         "alexa_action_rejected",
         extra={"event": "alexa_action_rejected", "code": error.code},

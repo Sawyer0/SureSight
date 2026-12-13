@@ -1,19 +1,16 @@
-"""Nightly lens strike accounting and camera-dark check-in creation."""
+"""Nightly lens strike accounting and camera-health projection."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timedelta
-from uuid import UUID, uuid4
+from datetime import datetime
+from uuid import UUID
 
 from psycopg import Connection
 
 from suresight_core.alexa.camera_health import record_camera_quality_observation
 from suresight_core.alexa.smart_home_store import update_virtual_sensor
-from suresight_core.checkins.consent import check_in_consent_active
-from suresight_core.db.refs import allocate_short_ref
 from suresight_core.jobs.job_records import WorkerJob
-from suresight_core.jobs.worker_jobs import enqueue_worker_job
 
 _BAD_LENS_RESULTS = frozenset({"CAMERA_CANT_SEE", "CAMERA_MOVED"})
 
@@ -24,7 +21,7 @@ def apply_nightly_lens_result(
     result: Mapping[str, object],
     now: datetime,
 ) -> None:
-    """Count only terminal nightly frame results and open check-in on strike two."""
+    """Count terminal nightly frame results and update camera health state."""
     sweep_date = job.payload.get("sweep_date")
     device_value = job.payload.get("device_id")
     if not isinstance(sweep_date, str) or not isinstance(device_value, str):
@@ -76,8 +73,6 @@ def apply_quality_observation(
         now=now,
         request_id=request_id,
     )
-    if outcome in _BAD_LENS_RESULTS and strikes == 2:
-        create_camera_dark_check_in(connection, home_id, now)
     return strikes
 
 
@@ -111,30 +106,4 @@ def apply_camera_light_result(
         state="NOT_DETECTED" if frame_too_dark else "DETECTED",
         now=now,
         request_id=request_id,
-    )
-
-
-def create_camera_dark_check_in(
-    connection: Connection[tuple[object, ...]], home_id: UUID, now: datetime
-) -> None:
-    """Schedule one consented camera-dark check-in with the 15-minute grace period."""
-    if not check_in_consent_active(connection, home_id):
-        return
-    check_in_id = uuid4()
-    short_ref = allocate_short_ref(connection, home_id, "check_in")
-    row = connection.execute(
-        """INSERT INTO app.check_ins (id, home_id, short_ref, kind, scheduled_for, status)
-           VALUES (%s, %s, %s, 'camera_dark', %s, 'scheduled')
-           ON CONFLICT (home_id, kind, scheduled_for) DO NOTHING RETURNING id""",
-        (check_in_id, home_id, short_ref, now),
-    ).fetchone()
-    if row is None:
-        return
-    enqueue_worker_job(
-        connection,
-        kind="check_in_due",
-        home_id=home_id,
-        payload={"check_in_id": str(check_in_id)},
-        run_at=now + timedelta(minutes=15),
-        idempotency_key=f"camera-dark-check-in:{check_in_id}",
     )
