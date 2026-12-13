@@ -78,6 +78,7 @@ def test_v1_api_does_not_register_cut_household_workflows() -> None:
 
     assert "/home/status" in paths
     assert "/homes/{home_id}/camera-dashboard" in paths
+    assert "/homes/{home_id}/cameras/{device_id}/accept-view" in paths
     assert "/homes/{home_id}/cameras/{device_id}/live-ticket" in paths
     assert "/homes/{home_id}/checkins" not in paths
     assert "/homes/{home_id}/checkins/extra" not in paths

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -10,6 +11,7 @@ import pytest
 from fastapi import HTTPException, Request
 from pydantic import SecretStr
 from services.api.routes.camera_dashboard import (
+    camera_accept_view_endpoint,
     camera_dashboard_endpoint,
     camera_live_ticket_endpoint,
     camera_snapshot_endpoint,
@@ -20,6 +22,7 @@ from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.authz.live_view_tokens import verify_live_view_ticket
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.settings import RingSettings
+from suresight_core.vision.lens_check import LensOutcome
 
 
 class Result:
@@ -43,12 +46,16 @@ class FakeConnection:
         self.rows = rows
         self.statements: list[str] = []
         self.live_camera: tuple[object, ...] = ("Front door", True, None, None, None)
+        self.updated_baseline: object | None = None
 
     def __enter__(self) -> FakeConnection:
         return self
 
     def __exit__(self, *_: object) -> None:
         return None
+
+    def transaction(self) -> AbstractContextManager[None]:
+        return nullcontext()
 
     def execute(self, query: str, params: object = None) -> Result:
         self.statements.append(query)
@@ -151,6 +158,7 @@ def test_dashboard_returns_fresh_signed_delivered_snapshot_and_current_status(
         "powerSource": "battery",
         "snapshotUrl": "https://camera-media.s3.us-east-1.amazonaws.com/snapshot?short-lived",
         "snapshotCapturedAt": connection.rows[0][6].isoformat(),
+        "viewChanged": False,
     }
     assert result["cameras"][1]["snapshotUrl"] is None
     assert result["cameras"][2]["snapshotUrl"] == (
@@ -188,6 +196,24 @@ def test_dashboard_rejects_non_holder(monkeypatch: pytest.MonkeyPatch) -> None:
         handler(uuid4(), _request(uuid4()))
 
     assert error.value.status_code == 403
+
+
+def test_dashboard_marks_camera_with_latest_moved_observation_for_action(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
+    connection = FakeConnection(
+        home_id,
+        member_id,
+        [(device_id, "Front door", True, "battery", None, None, None, "CAMERA_MOVED")],
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+    )
+    result = camera_dashboard_endpoint(_settings())(home_id, _request(user_id))
+
+    assert result["cameras"][0]["status"] == "needs_attention"
+    assert result["cameras"][0]["viewChanged"] is True
 
 
 def test_live_ticket_is_holder_bound_and_requires_current_coverage(
@@ -311,7 +337,9 @@ def _snapshot_connection(home_id: UUID, member_id: UUID, *, camera: bool = True)
         if "SELECT device.name, device.is_online, device.power_source" in query:
             if not camera:
                 return Result(None)
-            return Result(("Front door", True, "battery", "ring-device-1", "none", uuid4()))
+            return Result(
+                ("Front door", True, "battery", "ring-device-1", "none", uuid4(), "clear")
+            )
         if "SELECT member.role, member.can_look_in" in query:
             return Result(("holder", False, False, "active", True, True))
         if "UPDATE app.devices AS device" in query:
@@ -360,9 +388,10 @@ def test_snapshot_refresh_delivers_unmodified_ring_bytes_and_actual_capture_time
     assert result["snapshotUrl"] == (
         "https://camera-media.s3.us-east-1.amazonaws.com/latest?short-lived"
     )
-    assert result["snapshotCapturedAt"] == datetime.fromtimestamp(
-        timestamp_ms / 1000, UTC
-    ).isoformat()
+    assert (
+        result["snapshotCapturedAt"] == datetime.fromtimestamp(timestamp_ms / 1000, UTC).isoformat()
+    )
+    assert result["viewChanged"] is False
     assert store.frames == [ring_bytes]
     assert created and created[0][2] == "holder-ring-token"
     assert any("ring_device_coverage" in query for query in connection.statements)
@@ -456,3 +485,227 @@ def test_snapshot_refresh_differentiates_offline_from_unavailable_media(
         handler(home_id, device_id, _request(user_id))
 
     assert error.value.status_code == status_code
+
+
+def _new_view_connection(
+    home_id: UUID, member_id: UUID, *, outcome: str = "CAMERA_MOVED"
+) -> FakeConnection:
+    connection = FakeConnection(home_id, member_id, [])
+
+    def execute(query: str, params: object = None) -> Result:
+        connection.statements.append(query)
+        if "SELECT member.id FROM app.homes" in query:
+            return Result((member_id,))
+        if "SELECT is_person_at_home FROM app.members" in query:
+            return Result((False,))
+        if "SELECT device.is_online, device.power_source" in query:
+            return Result((True, "battery", "ring-device-1", "none", uuid4(), outcome))
+        if "SELECT member.role, member.can_look_in" in query:
+            return Result(("holder", False, False, "active", True, True))
+        if "UPDATE app.devices AS device" in query:
+            if not isinstance(params, tuple):
+                raise AssertionError("baseline update arguments must be a tuple")
+            connection.updated_baseline = params[0]
+            return Result((uuid4(),))
+        if "INSERT INTO app.camera_health_observations" in query:
+            return Result((uuid4(),))
+        if "UPDATE app.devices SET lens_strikes = 0" in query:
+            return Result((0,))
+        return Result()
+
+    connection.execute = execute  # type: ignore[method-assign]
+    return connection
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_accept_view_requires_explicit_holder_action_and_delivers_unstored_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """View changes require confirmation; camera checks protect captured frames.
+
+    OpenSpec: pivot-ring-alexa-camera-health/specs/camera-health-monitoring/spec.md.
+    """
+    import base64
+    from types import SimpleNamespace
+
+    home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
+    connection = _new_view_connection(home_id, member_id)
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.get_ring_token", lambda *args: "ring-token"
+    )
+    raw_frame = b"original Ring frame"
+    masked_frame = b"masked in-memory analysis copy"
+    masked: list[bytes] = []
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.mask_ring_watermark_corners",
+        lambda frame: masked.append(frame) or masked_frame,
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.check_frame",
+        lambda frame: (
+            masked.append(frame)
+            or SimpleNamespace(
+                outcome=LensOutcome.CLEAR,
+                baseline_signature=bytes([9]) * (64 * 64),
+            )
+        ),
+    )
+    frame_time = datetime.now(UTC)
+    source = SnapshotSource((raw_frame, int(frame_time.timestamp() * 1000)))
+    handler = camera_accept_view_endpoint(
+        _settings(app_env="test"),
+        RingSettings.model_construct(),
+        frame_source_factory=lambda *_: source,
+    )
+
+    response = handler(home_id, device_id, _request(user_id))
+
+    assert response.status_code == 200
+    assert response.media_type == "image/jpeg"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.body == raw_frame
+    assert response.headers["x-suresight-captured-at"]
+    assert masked == [raw_frame, masked_frame]
+    assert connection.updated_baseline is not None
+    stored = connection.updated_baseline.obj  # type: ignore[attr-defined]
+    assert stored == {
+        "encoding": "base64-gray-signature-v1",
+        "value": base64.b64encode(bytes([9]) * (64 * 64)).decode("ascii"),
+    }
+    assert any(
+        "INSERT INTO app.camera_health_observations" in query for query in connection.statements
+    )
+    assert not any("last_delivered_snapshot" in query for query in connection.statements)
+    assert not any(
+        "media" in query.lower() or "s3" in query.lower() for query in connection.statements
+    )
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_accept_view_denies_non_holder_before_ring_capture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-holder cannot start a capture or update the camera baseline."""
+    connection = _new_view_connection(uuid4(), uuid4())
+
+    def denied(query: str, params: object = None) -> Result:
+        connection.statements.append(query)
+        return Result(None)
+
+    connection.execute = denied  # type: ignore[method-assign]
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.get_ring_token",
+        lambda *args: pytest.fail("Ring credentials must not load for a non-holder"),
+    )
+    handler = camera_accept_view_endpoint(
+        _settings(),
+        RingSettings.model_construct(),
+        frame_source_factory=lambda *_: pytest.fail("Ring capture must not run for a non-holder"),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        handler(uuid4(), uuid4(), _request(uuid4()))
+
+    assert error.value.status_code == 403
+    assert connection.updated_baseline is None
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_accept_view_is_only_available_for_a_reported_moved_view(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The explicit acceptance action is rejected when no moved view is current."""
+    connection = _new_view_connection(uuid4(), uuid4(), outcome="clear")
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.get_ring_token",
+        lambda *args: pytest.fail("Ring credentials must not load without a moved view"),
+    )
+    handler = camera_accept_view_endpoint(
+        _settings(),
+        RingSettings.model_construct(),
+        frame_source_factory=lambda *_: pytest.fail(
+            "Ring capture must not run without a moved view"
+        ),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        handler(uuid4(), uuid4(), _request(uuid4()))
+
+    assert error.value.status_code == 409
+    assert connection.updated_baseline is None
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_accept_view_rejects_unclear_frame_without_updating_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unclear current view cannot replace the camera baseline."""
+    from types import SimpleNamespace
+
+    connection = _new_view_connection(uuid4(), uuid4())
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.get_ring_token", lambda *args: "ring-token"
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.mask_ring_watermark_corners",
+        lambda frame: frame,
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.check_frame",
+        lambda frame: SimpleNamespace(
+            outcome=LensOutcome.CAMERA_CANT_SEE,
+            baseline_signature=bytes([9]) * (64 * 64),
+        ),
+    )
+    frame_time = datetime.now(UTC)
+    source = SnapshotSource((b"dark frame", int(frame_time.timestamp() * 1000)))
+    handler = camera_accept_view_endpoint(
+        _settings(app_env="test"),
+        RingSettings.model_construct(),
+        frame_source_factory=lambda *_: source,
+    )
+
+    with pytest.raises(HTTPException) as error:
+        handler(uuid4(), uuid4(), _request(uuid4()))
+
+    assert error.value.status_code == 409
+    assert connection.updated_baseline is None
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_accept_view_rejects_stale_frame_without_updating_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A frame outside the current five-minute window cannot replace the baseline."""
+    connection = _new_view_connection(uuid4(), uuid4())
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.get_ring_token", lambda *args: "ring-token"
+    )
+    old_timestamp = int((datetime.now(UTC) - timedelta(minutes=6)).timestamp() * 1000)
+    source = SnapshotSource((b"stale frame", old_timestamp))
+    handler = camera_accept_view_endpoint(
+        _settings(app_env="test"),
+        RingSettings.model_construct(),
+        frame_source_factory=lambda *_: source,
+    )
+
+    with pytest.raises(HTTPException) as error:
+        handler(uuid4(), uuid4(), _request(uuid4()))
+
+    assert error.value.status_code == 503
+    assert connection.updated_baseline is None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
@@ -10,13 +11,15 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import boto3  # pyright: ignore[reportMissingTypeStubs]
-from fastapi import FastAPI, HTTPException, Request
-from psycopg import connect
+from fastapi import FastAPI, HTTPException, Request, Response
+from psycopg import Connection, connect
+from psycopg.types.json import Jsonb
 from services.api.account_access import account_holder_member_id
 from services.api.authentication import trusted_user_id
 from services.api.routes.ring_clients import ring_client_with_access_token
 from services.api.settings import Settings
 
+from suresight_core.alexa.camera_health import record_camera_quality_observation
 from suresight_core.authz.live_camera_access import live_camera_access_error
 from suresight_core.authz.live_view_tokens import LiveViewRole, mint_live_view_ticket
 from suresight_core.domain.errors import SureSightError
@@ -25,11 +28,14 @@ from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import get_ring_token
 from suresight_core.vision.capture import capture_frames
 from suresight_core.vision.capture_contracts import CapturePower, CaptureRequest, FrameSource
+from suresight_core.vision.lens_check import LensOutcome, check_frame
 from suresight_core.vision.media_store import MediaStore, S3MediaClient
 from suresight_core.vision.ring_media import RingMediaSource
+from suresight_core.vision.ring_watermark_mask import mask_ring_watermark_corners
 
 SNAPSHOT_RETENTION = timedelta(days=30)
 SNAPSHOT_URL_TTL_SECONDS = 600
+NEW_VIEW_FRAME_MAX_AGE = timedelta(minutes=5)
 
 
 class S3UrlSigner(Protocol):
@@ -63,6 +69,11 @@ def register_camera_dashboard_routes(
     app.add_api_route(
         "/homes/{home_id}/cameras/{device_id}/snapshot",
         camera_snapshot_endpoint(settings, ring_settings),
+        methods=["POST"],
+    )
+    app.add_api_route(
+        "/homes/{home_id}/cameras/{device_id}/accept-view",
+        camera_accept_view_endpoint(settings, ring_settings),
         methods=["POST"],
     )
     app.add_api_route(
@@ -162,6 +173,7 @@ def camera_dashboard_endpoint(
                     "snapshotCapturedAt": captured_at.isoformat()
                     if snapshot_url is not None and captured_at is not None
                     else None,
+                    "viewChanged": outcome == "CAMERA_MOVED",
                 }
             )
         return {"cameras": cameras}
@@ -197,21 +209,28 @@ def camera_snapshot_endpoint(  # noqa: C901
                 raise HTTPException(status_code=403, detail="Active home membership is required")
             camera = connection.execute(
                 """SELECT device.name, device.is_online, device.power_source,
-                          device.ring_device_id, device.encryption_mode, link.id
+                          device.ring_device_id, device.encryption_mode, link.id,
+                          observation.outcome
                    FROM app.devices AS device
                    JOIN app.ring_device_coverage AS coverage
                      ON coverage.device_id = device.id AND coverage.home_id = device.home_id
                    JOIN app.ring_links AS link
                      ON link.home_id = device.home_id AND link.status = 'active'
+                   LEFT JOIN LATERAL (
+                       SELECT outcome FROM app.camera_health_observations AS health
+                       WHERE health.device_id = device.id AND health.home_id = device.home_id
+                         AND health.observed_at >= %s - interval '24 hours'
+                       ORDER BY health.observed_at DESC LIMIT 1
+                   ) AS observation ON TRUE
                    WHERE device.id = %s AND device.home_id = %s
                      AND coverage.coverage_status IN ('trialing', 'active')
                      AND coverage.refreshed_at >= %s - interval '24 hours'
                    ORDER BY link.id LIMIT 1""",
-                (device_id, home_id, now),
+                (now, device_id, home_id, now),
             ).fetchone()
             if camera is None:
                 raise HTTPException(status_code=404, detail="Covered camera was not found")
-            name, online, power, ring_device_id, encryption_mode, link_id = camera
+            name, online, power, ring_device_id, encryption_mode, link_id, outcome = camera
             if (
                 not isinstance(name, str)
                 or type(online) is not bool
@@ -219,6 +238,7 @@ def camera_snapshot_endpoint(  # noqa: C901
                 or not isinstance(ring_device_id, str)
                 or not isinstance(encryption_mode, str)
                 or not isinstance(link_id, UUID)
+                or (outcome is not None and not isinstance(outcome, str))
             ):
                 raise RuntimeError("Postgres returned invalid camera snapshot metadata")
             if not online:
@@ -337,9 +357,259 @@ def camera_snapshot_endpoint(  # noqa: C901
             "powerSource": power,
             "snapshotUrl": delivered.url,
             "snapshotCapturedAt": captured_at.isoformat() if captured_at is not None else None,
+            "viewChanged": outcome == "CAMERA_MOVED",
         }
 
     return deliver_latest_snapshot
+
+
+def camera_accept_view_endpoint(
+    settings: Settings,
+    ring_settings: RingSettings | None,
+    *,
+    frame_source_factory: Callable[[RingSettings, UUID, str], FrameSource] | None = None,
+) -> Callable[[UUID, UUID, Request], Response]:
+    """Capture, display, and explicitly accept a newly moved camera view."""
+
+    def accept_view(home_id: UUID, device_id: UUID, request: Request) -> Response:
+        user_id = trusted_user_id(request)
+        if ring_settings is None:
+            raise HTTPException(status_code=503, detail="Ring camera access is not configured")
+        now = datetime.now(UTC)
+        power, ring_device_id, link_id, token = _authorized_view_capture(
+            settings, ring_settings, home_id, device_id, user_id, now
+        )
+        source = _view_frame_source(ring_settings, link_id, token, frame_source_factory)
+        frame, captured_at = _capture_current_view(source, ring_device_id, power, now)
+        signature = _new_view_signature(frame)
+        _save_accepted_view(settings, home_id, device_id, user_id, signature, now)
+        return Response(
+            content=frame,
+            media_type="image/jpeg",
+            headers={
+                "Cache-Control": "no-store",
+                "X-SureSight-Captured-At": captured_at.isoformat(),
+            },
+        )
+
+    return accept_view
+
+
+def _accept_view_camera(
+    connection: Connection[tuple[object, ...]], home_id: UUID, device_id: UUID, now: datetime
+) -> tuple[bool, str, str, str, UUID]:
+    """Load an online, covered, unencrypted camera whose current view changed."""
+    query = """SELECT device.is_online, device.power_source,
+                      device.ring_device_id, device.encryption_mode, link.id,
+                      observation.outcome
+               FROM app.devices AS device
+               JOIN app.ring_device_coverage AS coverage
+                 ON coverage.device_id = device.id AND coverage.home_id = device.home_id
+               JOIN app.ring_links AS link
+                 ON link.home_id = device.home_id AND link.status = 'active'
+               LEFT JOIN LATERAL (
+                   SELECT outcome FROM app.camera_health_observations AS health
+                   WHERE health.device_id = device.id AND health.home_id = device.home_id
+                     AND health.observed_at >= %s - interval '24 hours'
+                   ORDER BY health.observed_at DESC LIMIT 1
+               ) AS observation ON TRUE
+               WHERE device.id = %s AND device.home_id = %s
+                 AND coverage.coverage_status IN ('trialing', 'active')
+                 AND coverage.refreshed_at >= %s - interval '24 hours'
+               ORDER BY link.id LIMIT 1"""
+    row = connection.execute(query, (now, device_id, home_id, now)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Covered camera was not found")
+    online, power, ring_device_id, encryption_mode, link_id, outcome = row
+    if (
+        type(online) is not bool
+        or not isinstance(power, str)
+        or not isinstance(ring_device_id, str)
+        or not isinstance(encryption_mode, str)
+        or not isinstance(link_id, UUID)
+        or outcome != "CAMERA_MOVED"
+    ):
+        if outcome != "CAMERA_MOVED":
+            raise HTTPException(status_code=409, detail="The camera view has not changed")
+        raise RuntimeError("Postgres returned invalid camera view metadata")
+    return online, power, ring_device_id, encryption_mode, link_id
+
+
+def _authorized_view_capture(
+    settings: Settings,
+    ring_settings: RingSettings,
+    home_id: UUID,
+    device_id: UUID,
+    user_id: UUID,
+    now: datetime,
+) -> tuple[str, str, UUID, str]:
+    """Authorize the holder and load current Ring credentials for one moved camera."""
+    with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
+        member_id = account_holder_member_id(connection, home_id, user_id)
+        member = connection.execute(
+            """SELECT is_person_at_home FROM app.members
+               WHERE id = %s AND home_id = %s AND user_id = %s
+                 AND invite_status = 'accepted'""",
+            (member_id, home_id, user_id),
+        ).fetchone()
+        if member is None or type(member[0]) is not bool:
+            raise HTTPException(status_code=403, detail="Active home membership is required")
+        online, power, ring_device_id, encryption_mode, link_id = _accept_view_camera(
+            connection, home_id, device_id, now
+        )
+        if not online:
+            raise HTTPException(status_code=503, detail="This camera is offline")
+        if encryption_mode != "none":
+            raise HTTPException(status_code=409, detail="Camera view cannot be analyzed")
+        _require_live_camera_access(connection, settings, user_id, member_id, home_id, member[0])
+        token = get_ring_token(connection, link_id, ring_settings, new_ulid())
+    return power, ring_device_id, link_id, token
+
+
+def _require_live_camera_access(
+    connection: Connection[tuple[object, ...]],
+    settings: Settings,
+    user_id: UUID,
+    member_id: UUID,
+    home_id: UUID,
+    is_person_at_home: bool,
+) -> None:
+    access_error = live_camera_access_error(
+        connection,
+        user_id,
+        member_id,
+        home_id,
+        "holder",
+        is_person_at_home,
+        app_env=settings.app_env,
+        staging_override=settings.billing_staging_override,
+    )
+    if access_error is not None:
+        status_code = 403 if access_error in {"NOT_ALLOWED", "LIVE_VIEW_UNAUTHORIZED"} else 409
+        raise HTTPException(status_code=status_code, detail=access_error)
+
+
+def _view_frame_source(
+    ring_settings: RingSettings,
+    link_id: UUID,
+    token: str,
+    factory: Callable[[RingSettings, UUID, str], FrameSource] | None,
+) -> FrameSource:
+    if factory is not None:
+        return factory(ring_settings, link_id, token)
+    return RingMediaSource(
+        ring_client_with_access_token(ring_settings, token, link_id),
+        _NoLiveUrls(),
+        http_client=None,
+        api_base_url=ring_settings.api_base_url,
+        ice_server_url=None,
+        ring_settings=ring_settings,
+    )
+
+
+def _capture_current_view(
+    source: FrameSource, ring_device_id: str, power: str, now: datetime
+) -> tuple[bytes, datetime]:
+    try:
+        captured = asyncio.run(
+            capture_frames(
+                source,
+                CaptureRequest(
+                    device_id=ring_device_id,
+                    since=now - NEW_VIEW_FRAME_MAX_AGE,
+                    power=CapturePower.WIRED if power == "wired" else CapturePower.BATTERY,
+                    stream_protocol=None,
+                ),
+            )
+        )
+    except SureSightError as error:
+        status_code = 503 if error.code == "DEVICE_OFFLINE" else 502
+        raise HTTPException(
+            status_code=status_code, detail="A current camera frame is unavailable"
+        ) from error
+    if not captured.frames or captured.timestamp_ms is None:
+        raise HTTPException(status_code=503, detail="A current camera frame is unavailable")
+    captured_at = datetime.fromtimestamp(captured.timestamp_ms / 1000, UTC)
+    if captured_at < now - NEW_VIEW_FRAME_MAX_AGE or captured_at > now + timedelta(seconds=30):
+        raise HTTPException(status_code=503, detail="A current camera frame is unavailable")
+    return captured.frames[0], captured_at
+
+
+def _new_view_signature(frame: bytes) -> bytes:
+    """Analyze only a watermark-masked in-memory copy of the delivered frame."""
+    try:
+        analysis = check_frame(mask_ring_watermark_corners(frame))
+    except ValueError as error:
+        raise HTTPException(
+            status_code=502, detail="The camera frame could not be analyzed"
+        ) from error
+    if analysis.outcome is not LensOutcome.CLEAR:
+        raise HTTPException(status_code=409, detail="The camera frame is not clear enough")
+    return analysis.baseline_signature
+
+
+def _save_accepted_view(
+    settings: Settings,
+    home_id: UUID,
+    device_id: UUID,
+    user_id: UUID,
+    signature: bytes,
+    now: datetime,
+) -> None:
+    encoded_baseline = Jsonb(
+        {
+            "encoding": "base64-gray-signature-v1",
+            "value": base64.b64encode(signature).decode("ascii"),
+        }
+    )
+    with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
+        member_id = account_holder_member_id(connection, home_id, user_id)
+        member = connection.execute(
+            """SELECT is_person_at_home FROM app.members
+               WHERE id = %s AND home_id = %s AND user_id = %s
+                 AND invite_status = 'accepted'""",
+            (member_id, home_id, user_id),
+        ).fetchone()
+        if member is None or type(member[0]) is not bool:
+            raise HTTPException(status_code=403, detail="Active home membership is required")
+        _require_live_camera_access(connection, settings, user_id, member_id, home_id, member[0])
+        with connection.transaction():
+            updated = connection.execute(
+                """UPDATE app.devices AS device
+               SET day_baseline_sig = %s, updated_at = %s
+               FROM app.ring_device_coverage AS coverage
+               WHERE device.id = %s AND device.home_id = %s
+                 AND coverage.device_id = device.id AND coverage.home_id = device.home_id
+                 AND coverage.coverage_status IN ('trialing', 'active')
+                 AND coverage.refreshed_at >= %s - interval '24 hours'
+                 AND EXISTS (
+                     SELECT 1 FROM app.camera_health_observations AS health
+                     WHERE health.device_id = device.id AND health.home_id = device.home_id
+                       AND health.outcome = 'CAMERA_MOVED'
+                       AND health.observed_at >= %s - interval '24 hours'
+                       AND NOT EXISTS (
+                           SELECT 1 FROM app.camera_health_observations AS latest
+                           WHERE latest.device_id = device.id AND latest.home_id = device.home_id
+                             AND latest.observed_at > health.observed_at
+                             AND latest.observed_at >= %s - interval '24 hours'
+                       )
+                 )
+               RETURNING device.id""",
+                (encoded_baseline, now, device_id, home_id, now, now, now),
+            ).fetchone()
+            if updated is None:
+                raise HTTPException(
+                    status_code=409, detail="The camera view no longer needs to be changed"
+                )
+            record_camera_quality_observation(
+                connection,
+                home_id,
+                device_id,
+                f"accepted-view:{new_ulid()}",
+                "clear",
+                now,
+                new_ulid(),
+            )
 
 
 def camera_live_ticket_endpoint(
@@ -462,9 +732,7 @@ def _signer(
     if settings.aws_region is None or not settings.aws_region.strip():
         raise HTTPException(status_code=503, detail="Camera snapshots are not configured")
     client: S3UrlSigner = (
-        signer_factory(settings.aws_region)
-        if signer_factory
-        else _s3_client(settings.aws_region)
+        signer_factory(settings.aws_region) if signer_factory else _s3_client(settings.aws_region)
     )
     return client
 

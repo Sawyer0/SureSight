@@ -1,12 +1,6 @@
 import { z } from "zod";
 
 const ApiErrorSchema = z.object({ detail: z.unknown().optional() });
-const ConfirmationSchema = z.object({
-  id: z.string().uuid(), status: z.enum(["pending", "approved", "declined", "expired", "applied", "superseded"]),
-  summary: z.string().min(1), requestedBy: z.string().min(1),
-  expiresAt: z.string().datetime({ offset: true }), timezone: z.string().min(1),
-});
-const ConfirmationResultSchema = z.object({ status: z.string() });
 const AuthenticatedSchema = z.object({ user_id: z.string().uuid() });
 const HomeStatusSchema = z.object({
   homeId: z.string().uuid(),
@@ -26,6 +20,7 @@ const DashboardCameraSchema = z.object({
   deviceId: z.string().uuid(), name: z.string().min(1),
   status: z.enum(["online", "offline", "needs_attention"]), online: z.boolean(),
   powerSource: z.enum(["battery", "wired", "unknown"]),
+  viewChanged: z.boolean(),
   snapshotUrl: z.string().url().nullable(),
   snapshotCapturedAt: z.string().datetime({ offset: true }).nullable(),
 });
@@ -53,9 +48,7 @@ const AuthMeSchema = z.object({
   phone_verified_at: z.string().datetime({ offset: true }).nullable(),
 });
 
-export type Confirmation = z.infer<typeof ConfirmationSchema>;
 export type HomeStatus = z.infer<typeof HomeStatusSchema>;
-export type ConfirmationAction = "accept" | "decline";
 export type AuthMe = z.infer<typeof AuthMeSchema>;
 export type LiveSession = z.infer<typeof LiveSessionSchema>;
 export type PackageCamera = z.infer<typeof PackageCameraSchema>;
@@ -159,14 +152,6 @@ export const api = {
   httpStatus(error: unknown): number | null {
     return error instanceof ApiHttpError ? error.status : null;
   },
-  confirmation(id: string): Promise<Confirmation> {
-    return request(`/confirm/${encodeURIComponent(z.string().uuid().parse(id))}`, ConfirmationSchema);
-  },
-  respondToConfirmation(id: string, action: ConfirmationAction): Promise<{ status: string }> {
-    return request(`/confirm/${encodeURIComponent(z.string().uuid().parse(id))}`, ConfirmationResultSchema, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
-    });
-  },
   homeStatus(): Promise<HomeStatus> { return request("/home/status", HomeStatusSchema); },
   cameraDashboard(homeId: string): Promise<{ cameras: DashboardCamera[] }> {
     return request(
@@ -180,6 +165,21 @@ export const api = {
       DashboardCameraSchema,
       { method: "POST" },
     );
+  },
+  async acceptCameraView(homeId: string, deviceId: string): Promise<{ frame: Blob; capturedAt: string }> {
+    const response = await fetch(
+      `${apiOrigin()}/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/cameras/${encodeURIComponent(z.string().uuid().parse(deviceId))}/accept-view`,
+      { method: "POST", credentials: "include", headers: { Accept: "image/jpeg" } },
+    );
+    if (!response.ok) throw new ApiHttpError(`Request failed (${response.status})`, response.status);
+    if (response.headers.get("Content-Type")?.split(";")[0]?.trim() !== "image/jpeg") {
+      throw new Error("Camera view response was not a JPEG image");
+    }
+    const capturedAt = response.headers.get("X-SureSight-Captured-At");
+    if (capturedAt === null || Number.isNaN(Date.parse(capturedAt))) {
+      throw new Error("Camera view response is missing its capture time");
+    }
+    return { frame: await response.blob(), capturedAt };
   },
   cameraLiveTicket(homeId: string, deviceId: string): Promise<{ ticket: string }> {
     return request(

@@ -77,6 +77,7 @@ def test_split_jpeg_stream_returns_only_complete_frames() -> None:
 
 
 def test_ring_corner_mask_changes_stamp_regions_and_preserves_center() -> None:
+    """Camera checks protect captured frames (`camera-health-monitoring`)."""
     image = np.full((360, 640, 3), 110, dtype=np.uint8)
     cv2.putText(image, "RING", (5, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
     cv2.putText(image, "DEVICE 2026", (490, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
