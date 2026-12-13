@@ -37,10 +37,13 @@ describe("Ring camera selection page", () => {
     params = new URLSearchParams();
     apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338" });
     apiMocks.ringManagedCameraCandidates.mockResolvedValue({ cameras: [
-      { device_id: "ring-camera-new", name: "Patio", location_id: "location-a", added_to_suresight: false },
+      { device_id: "ring-camera-new", name: "Patio", location_id: "location-a", added_to_suresight: false, subscription_covered: true },
+      { device_id: "ring-camera-uncovered", name: "Driveway", location_id: "location-a", added_to_suresight: false, subscription_covered: false },
     ] });
     apiMocks.addRingCamera.mockResolvedValue({ status: "added" });
     render(<LinkPage />);
+    expect(await screen.findAllByText("Not added to SureSight")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Open Ring Appstore device selection" })).toHaveAttribute("href", "https://ring.com/");
     fireEvent.click(await screen.findByRole("button", { name: "Add camera to SureSight" }));
     await waitFor(() => expect(apiMocks.addRingCamera).toHaveBeenCalledWith(
       "4c0e73c9-d714-4cca-8179-d4df8c039338", "ring-camera-new",

@@ -31,6 +31,21 @@ describe("HomeView", () => {
     expect(screen.queryByText(/check-in|emergency|circle/i)).not.toBeInTheDocument();
   });
 
+  it("shows confirmed darkness as Needs light on the camera tile", async () => {
+    apiMocks.homeStatus.mockResolvedValue({
+      homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", timezone: "America/New_York",
+      ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" },
+    });
+    apiMocks.cameraDashboard.mockResolvedValue({ cameras: [{
+      deviceId: "6c0e73c9-d714-4cca-8179-d4df8c039338", name: "Front door",
+      status: "needs_light", online: true, powerSource: "wired", viewChanged: false,
+      snapshotUrl: null, snapshotCapturedAt: null,
+    }] });
+    render(<HomeView />);
+
+    expect(await screen.findByText("Needs light")).toHaveAttribute("role", "status");
+  });
+
   it("refreshes status periodically without automatically capturing new snapshots (OpenSpec pivot-ring-alexa-camera-health: Main screen is a snapshot status grid)", async () => {
     vi.useFakeTimers();
     apiMocks.homeStatus.mockResolvedValue({

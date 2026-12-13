@@ -118,6 +118,7 @@ def test_dashboard_returns_fresh_signed_delivered_snapshot_and_current_status(
                 datetime.now(UTC) - timedelta(minutes=3),
                 "clear",
                 0,
+                False,
             ),
             (
                 uuid4(),
@@ -129,6 +130,7 @@ def test_dashboard_returns_fresh_signed_delivered_snapshot_and_current_status(
                 None,
                 None,
                 0,
+                False,
             ),
             (
                 uuid4(),
@@ -140,6 +142,7 @@ def test_dashboard_returns_fresh_signed_delivered_snapshot_and_current_status(
                 None,
                 None,
                 0,
+                False,
             ),
         ],
     )
@@ -210,7 +213,7 @@ def test_dashboard_marks_camera_with_latest_moved_observation_for_action(
     connection = FakeConnection(
         home_id,
         member_id,
-        [(device_id, "Front door", True, "battery", None, None, None, "CAMERA_MOVED", 1)],
+        [(device_id, "Front door", True, "battery", None, None, None, "CAMERA_MOVED", 1, False)],
     )
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
@@ -229,7 +232,7 @@ def test_dashboard_confirms_moved_view_after_two_bad_observations(
     connection = FakeConnection(
         home_id,
         member_id,
-        [(device_id, "Front door", True, "battery", None, None, None, "CAMERA_MOVED", 2)],
+        [(device_id, "Front door", True, "battery", None, None, None, "CAMERA_MOVED", 2, False)],
     )
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
@@ -239,6 +242,26 @@ def test_dashboard_confirms_moved_view_after_two_bad_observations(
 
     assert result["cameras"][0]["status"] == "needs_attention"
     assert result["cameras"][0]["viewChanged"] is True
+
+
+def test_dashboard_shows_confirmed_darkness_as_needs_light(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec pivot-ring-alexa-camera-health: confirmed darkness is in current camera health."""
+    home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
+    connection = FakeConnection(
+        home_id,
+        member_id,
+        [(device_id, "Front door", True, "battery", None, None, None, "clear", 0, True)],
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+    )
+
+    result = camera_dashboard_endpoint(_settings())(home_id, _request(user_id))
+
+    assert result["cameras"][0]["status"] == "needs_light"
+    assert any("condition_alert_incidents" in query for query in connection.statements)
 
 
 def test_live_ticket_is_holder_bound_and_requires_current_coverage(
@@ -350,7 +373,13 @@ class SnapshotStore:
         )
 
 
-def _snapshot_connection(home_id: UUID, member_id: UUID, *, camera: bool = True) -> FakeConnection:
+def _snapshot_connection(
+    home_id: UUID,
+    member_id: UUID,
+    *,
+    camera: bool = True,
+    needs_light: bool = False,
+) -> FakeConnection:
     connection = FakeConnection(home_id, member_id, [])
 
     def execute(query: str, params: object = None) -> Result:
@@ -363,7 +392,17 @@ def _snapshot_connection(home_id: UUID, member_id: UUID, *, camera: bool = True)
             if not camera:
                 return Result(None)
             return Result(
-                ("Front door", True, "battery", "ring-device-1", "none", uuid4(), "clear")
+                (
+                    "Front door",
+                    True,
+                    "battery",
+                    "ring-device-1",
+                    "none",
+                    uuid4(),
+                    "clear",
+                    0,
+                    needs_light,
+                )
             )
         if "SELECT member.role, member.can_look_in" in query:
             return Result(("holder", False, False, "active", True, True))
@@ -375,13 +414,14 @@ def _snapshot_connection(home_id: UUID, member_id: UUID, *, camera: bool = True)
     return connection
 
 
+@pytest.mark.parametrize("needs_light", [False, True])
 @ring_behavior_suite(RingVerificationTag.ASSUMED)
 def test_snapshot_refresh_delivers_unmodified_ring_bytes_and_actual_capture_time(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, needs_light: bool
 ) -> None:
     """Ring latest-image GET bytes and response capture time are delivered as-is."""
     home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
-    connection = _snapshot_connection(home_id, member_id)
+    connection = _snapshot_connection(home_id, member_id, needs_light=needs_light)
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
     )
@@ -416,6 +456,7 @@ def test_snapshot_refresh_delivers_unmodified_ring_bytes_and_actual_capture_time
     assert (
         result["snapshotCapturedAt"] == datetime.fromtimestamp(timestamp_ms / 1000, UTC).isoformat()
     )
+    assert result["status"] == ("needs_light" if needs_light else "online")
     assert result["viewChanged"] is False
     assert store.frames == [ring_bytes]
     assert created and created[0][2] == "holder-ring-token"

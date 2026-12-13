@@ -41,6 +41,7 @@ pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 _ACCOUNT_ID = "ring-account-integration-test"
 _CAMERA_ID = "ring-camera-integration-test"
+_UNCOVERED_CAMERA_ID = "ring-camera-uncovered-integration-test"
 _LOCATION_ID = "ring-location-integration-test"
 
 
@@ -114,14 +115,33 @@ class RingServerState:
                                     }
                                 },
                             },
-                        }
+                        },
+                        {
+                            "type": "devices",
+                            "id": _UNCOVERED_CAMERA_ID,
+                            "attributes": {"name": "Side camera"},
+                            "relationships": {
+                                "location": {"data": {"type": "locations", "id": _LOCATION_ID}},
+                                "capabilities": {
+                                    "data": {
+                                        "type": "device-capabilities",
+                                        "id": "uncovered-camera-capabilities",
+                                    }
+                                },
+                            },
+                        },
                     ],
                     "included": [
                         {
                             "type": "device-capabilities",
                             "id": "camera-capabilities",
                             "attributes": {"video": {"max_resolution": 1080, "codecs": ["AVC"]}},
-                        }
+                        },
+                        {
+                            "type": "device-capabilities",
+                            "id": "uncovered-camera-capabilities",
+                            "attributes": {"video": {"max_resolution": 1080, "codecs": ["AVC"]}},
+                        },
                     ],
                 },
             )
@@ -390,6 +410,41 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     assert staged[1] is not None
     assert link == (_ACCOUNT_ID, _LOCATION_ID, "active")
     assert camera == (_CAMERA_ID, "wired")
+
+
+def test_managed_camera_list_includes_uncovered_devices_without_enabling_add(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """OpenSpec pivot-ring-alexa-camera-health: uncovered cameras are clearly identified."""
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        candidates = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+        )
+        assert candidates.status_code == 200, candidates.text
+        assert [camera["device_id"] for camera in candidates.json()["cameras"]] == [_CAMERA_ID]
+        response_status, response_text, _ = _claim_link(client, settings, home_id)
+        assert response_status == 200, response_text
+
+        response = client.get(f"/homes/{home_id}/ring/cameras")
+
+    assert response.status_code == 200, response.text
+    cameras = {camera["device_id"]: camera for camera in response.json()["cameras"]}
+    assert cameras[_CAMERA_ID]["subscription_covered"] is True
+    assert cameras[_CAMERA_ID]["added_to_suresight"] is True
+    assert cameras[_UNCOVERED_CAMERA_ID]["subscription_covered"] is False
+    assert cameras[_UNCOVERED_CAMERA_ID]["added_to_suresight"] is False
 
 
 def test_ring_integration_completion_retries_after_post_link_patch_failure(

@@ -96,7 +96,14 @@ def camera_dashboard_endpoint(
                           device.last_delivered_snapshot_key,
                           device.last_delivered_snapshot_delivered_at,
                           device.last_delivered_snapshot_captured_at,
-                          observation.outcome, device.lens_strikes
+                          observation.outcome, device.lens_strikes,
+                          EXISTS (
+                              SELECT 1 FROM app.condition_alert_incidents AS incident
+                              WHERE incident.home_id = device.home_id
+                                AND incident.device_id = device.id
+                                AND incident.condition = 'camera_needs_light'
+                                AND incident.status = 'open'
+                          )
                    FROM app.devices AS device
                    JOIN app.ring_device_coverage AS coverage
                      ON coverage.device_id = device.id AND coverage.home_id = device.home_id
@@ -135,6 +142,7 @@ def camera_dashboard_endpoint(
                 captured_at,
                 outcome,
                 lens_strikes,
+                needs_light,
             ) = row
             if (
                 not isinstance(device_id, UUID)
@@ -146,6 +154,7 @@ def camera_dashboard_endpoint(
                 or (captured_at is not None and not isinstance(captured_at, datetime))
                 or (outcome is not None and not isinstance(outcome, str))
                 or type(lens_strikes) is not int
+                or type(needs_light) is not bool
             ):
                 raise RuntimeError("Postgres returned invalid camera dashboard data")
             snapshot_url = None
@@ -169,7 +178,7 @@ def camera_dashboard_endpoint(
                 {
                     "deviceId": str(device_id),
                     "name": name,
-                    "status": _camera_status(online, lens_strikes),
+                    "status": _camera_status(online, lens_strikes, needs_light),
                     "online": online,
                     "powerSource": power_source,
                     "snapshotUrl": snapshot_url,
@@ -213,7 +222,14 @@ def camera_snapshot_endpoint(  # noqa: C901
             camera = connection.execute(
                 """SELECT device.name, device.is_online, device.power_source,
                           device.ring_device_id, device.encryption_mode, link.id,
-                          observation.outcome
+                          observation.outcome, device.lens_strikes,
+                          EXISTS (
+                              SELECT 1 FROM app.condition_alert_incidents AS incident
+                              WHERE incident.home_id = device.home_id
+                                AND incident.device_id = device.id
+                                AND incident.condition = 'camera_needs_light'
+                                AND incident.status = 'open'
+                          )
                    FROM app.devices AS device
                    JOIN app.ring_device_coverage AS coverage
                      ON coverage.device_id = device.id AND coverage.home_id = device.home_id
@@ -234,7 +250,17 @@ def camera_snapshot_endpoint(  # noqa: C901
             ).fetchone()
             if camera is None:
                 raise HTTPException(status_code=404, detail="Covered camera was not found")
-            name, online, power, ring_device_id, encryption_mode, link_id, outcome = camera
+            (
+                name,
+                online,
+                power,
+                ring_device_id,
+                encryption_mode,
+                link_id,
+                outcome,
+                lens_strikes,
+                needs_light,
+            ) = camera
             if (
                 not isinstance(name, str)
                 or type(online) is not bool
@@ -243,6 +269,8 @@ def camera_snapshot_endpoint(  # noqa: C901
                 or not isinstance(encryption_mode, str)
                 or not isinstance(link_id, UUID)
                 or (outcome is not None and not isinstance(outcome, str))
+                or type(lens_strikes) is not int
+                or type(needs_light) is not bool
             ):
                 raise RuntimeError("Postgres returned invalid camera snapshot metadata")
             if not online:
@@ -356,12 +384,12 @@ def camera_snapshot_endpoint(  # noqa: C901
         return {
             "deviceId": str(device_id),
             "name": name,
-            "status": "online",
-            "online": True,
+            "status": _camera_status(online, lens_strikes, needs_light),
+            "online": online,
             "powerSource": power,
             "snapshotUrl": delivered.url,
             "snapshotCapturedAt": captured_at.isoformat() if captured_at is not None else None,
-            "viewChanged": outcome == "CAMERA_MOVED",
+            "viewChanged": outcome == "CAMERA_MOVED" and lens_strikes >= 2,
         }
 
     return deliver_latest_snapshot
@@ -755,9 +783,11 @@ def _s3_client(region: str) -> S3MediaClient:
     return cast(S3MediaClient, raw_client)
 
 
-def _camera_status(online: bool, lens_strikes: int) -> str:
+def _camera_status(online: bool, lens_strikes: int, needs_light: bool = False) -> str:
     if not online:
         return "offline"
+    if needs_light:
+        return "needs_light"
     if lens_strikes >= 2:
         return "needs_attention"
     return "online"

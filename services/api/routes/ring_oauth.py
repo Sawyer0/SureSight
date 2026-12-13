@@ -112,7 +112,7 @@ class RingOAuthRoutes:
     async def managed_camera_candidates(
         self, home_id: UUID, request: Request
     ) -> ManagedCameraCandidatesResponse:
-        """List covered cameras and show which ones the holder already added."""
+        """List discovered cameras with Ring coverage and SureSight mapping state."""
         user_id = trusted_user_id(request)
         link_id, location_id, client = _active_ring_client(
             self.settings, self.ring_settings, home_id, user_id
@@ -134,10 +134,13 @@ class RingOAuthRoutes:
                     device_id=camera.ring_device_id,
                     name=camera.name,
                     location_id=camera.location_id,
-                    added_to_suresight=camera.ring_device_id in added_ids,
+                    added_to_suresight=(
+                        camera.ring_device_id in added_ids and camera.ring_device_id in covered
+                    ),
+                    subscription_covered=camera.ring_device_id in covered,
                 )
                 for camera in candidates
-                if camera.location_id == location_id and camera.ring_device_id in covered
+                if camera.location_id == location_id
             ]
         )
 

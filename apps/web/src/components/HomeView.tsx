@@ -121,7 +121,8 @@ export function HomeView() {
             : status.packageWaiting.status === "clear" ? strings.packageClear : strings.packageDisabled;
   const statusLabel = (camera: DashboardCamera): string => camera.status === "offline"
     ? strings.cameraOffline
-    : camera.viewChanged ? strings.cameraViewChanged
+    : camera.status === "needs_light" ? strings.cameraNeedsLight
+      : camera.viewChanged ? strings.cameraViewChanged
       : camera.status === "needs_attention" ? strings.cameraNeedsAttention : strings.cameraOnline;
   async function startLive(camera: DashboardCamera): Promise<void> {
     const homeId = latestStatus.current?.homeId;

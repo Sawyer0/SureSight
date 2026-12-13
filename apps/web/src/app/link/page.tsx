@@ -6,7 +6,10 @@ import { api } from "@/lib/api";
 import { strings } from "@/strings";
 
 type CameraOption = { device_id: string; name: string; location_id: string };
-type ManagedCameraOption = CameraOption & { added_to_suresight: boolean };
+type ManagedCameraOption = CameraOption & {
+  added_to_suresight: boolean;
+  subscription_covered: boolean;
+};
 
 export default function LinkPage() {
   const params = useSearchParams();
@@ -96,7 +99,12 @@ export default function LinkPage() {
           <span>{camera.name}</span>
           {camera.added_to_suresight
             ? <span>{strings.ringManagedAdded}</span>
-            : <span className="flex items-center gap-3"><span>{strings.ringManagedNotAdded}</span><button className="button button-primary" type="button" disabled={busy} onClick={() => void addManagedCamera(camera.device_id)}>{strings.ringManagedAdd}</button></span>}
+            : <span className="flex flex-wrap items-center gap-3">
+              <span>{strings.ringManagedNotAdded}</span>
+              {camera.subscription_covered
+                ? <button className="button button-primary" type="button" disabled={busy} onClick={() => void addManagedCamera(camera.device_id)}>{strings.ringManagedAdd}</button>
+                : <a href={strings.linkStartUrl} rel="noopener noreferrer" target="_blank">{strings.ringManagedCoverageAction}</a>}
+            </span>}
         </li>)}
       </ul>
     </>}

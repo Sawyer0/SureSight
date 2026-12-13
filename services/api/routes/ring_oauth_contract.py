@@ -51,13 +51,14 @@ class CameraCandidatesResponse(BaseModel):
 
 
 class ManagedCameraCandidate(CameraCandidate):
-    """Current subscription eligible camera and whether the holder added it."""
+    """One discovered camera, current Ring coverage, and SureSight mapping state."""
 
     added_to_suresight: bool
+    subscription_covered: bool
 
 
 class ManagedCameraCandidatesResponse(BaseModel):
-    """Eligible cameras for an active Ring link."""
+    """Discovered cameras for an active Ring link, including uncovered devices."""
 
     cameras: list[ManagedCameraCandidate]
 
