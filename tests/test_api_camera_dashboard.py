@@ -102,6 +102,7 @@ def _settings(**values: object) -> Settings:
 def test_dashboard_returns_fresh_signed_delivered_snapshot_and_current_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """OpenSpec pivot-ring-alexa-camera-health: view changes require confirmation."""
     home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
     connection = FakeConnection(
         home_id,
@@ -116,6 +117,7 @@ def test_dashboard_returns_fresh_signed_delivered_snapshot_and_current_status(
                 datetime.now(UTC) - timedelta(minutes=2),
                 datetime.now(UTC) - timedelta(minutes=3),
                 "clear",
+                0,
             ),
             (
                 uuid4(),
@@ -126,6 +128,7 @@ def test_dashboard_returns_fresh_signed_delivered_snapshot_and_current_status(
                 None,
                 None,
                 None,
+                0,
             ),
             (
                 uuid4(),
@@ -136,6 +139,7 @@ def test_dashboard_returns_fresh_signed_delivered_snapshot_and_current_status(
                 datetime.now(UTC) - timedelta(minutes=1),
                 None,
                 None,
+                0,
             ),
         ],
     )
@@ -201,15 +205,36 @@ def test_dashboard_rejects_non_holder(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_dashboard_marks_camera_with_latest_moved_observation_for_action(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """OpenSpec pivot-ring-alexa-camera-health: view changes require confirmation."""
     home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
     connection = FakeConnection(
         home_id,
         member_id,
-        [(device_id, "Front door", True, "battery", None, None, None, "CAMERA_MOVED")],
+        [(device_id, "Front door", True, "battery", None, None, None, "CAMERA_MOVED", 1)],
     )
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
     )
+    result = camera_dashboard_endpoint(_settings())(home_id, _request(user_id))
+
+    assert result["cameras"][0]["status"] == "online"
+    assert result["cameras"][0]["viewChanged"] is False
+
+
+def test_dashboard_confirms_moved_view_after_two_bad_observations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec pivot-ring-alexa-camera-health: view changes require confirmation."""
+    home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
+    connection = FakeConnection(
+        home_id,
+        member_id,
+        [(device_id, "Front door", True, "battery", None, None, None, "CAMERA_MOVED", 2)],
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+    )
+
     result = camera_dashboard_endpoint(_settings())(home_id, _request(user_id))
 
     assert result["cameras"][0]["status"] == "needs_attention"
@@ -488,7 +513,11 @@ def test_snapshot_refresh_differentiates_offline_from_unavailable_media(
 
 
 def _new_view_connection(
-    home_id: UUID, member_id: UUID, *, outcome: str = "CAMERA_MOVED"
+    home_id: UUID,
+    member_id: UUID,
+    *,
+    outcome: str = "CAMERA_MOVED",
+    lens_strikes: int = 2,
 ) -> FakeConnection:
     connection = FakeConnection(home_id, member_id, [])
 
@@ -499,7 +528,9 @@ def _new_view_connection(
         if "SELECT is_person_at_home FROM app.members" in query:
             return Result((False,))
         if "SELECT device.is_online, device.power_source" in query:
-            return Result((True, "battery", "ring-device-1", "none", uuid4(), outcome))
+            return Result(
+                (True, "battery", "ring-device-1", "none", uuid4(), outcome, lens_strikes)
+            )
         if "SELECT member.role, member.can_look_in" in query:
             return Result(("holder", False, False, "active", True, True))
         if "UPDATE app.devices AS device" in query:
@@ -635,6 +666,32 @@ def test_accept_view_is_only_available_for_a_reported_moved_view(
         frame_source_factory=lambda *_: pytest.fail(
             "Ring capture must not run without a moved view"
         ),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        handler(uuid4(), uuid4(), _request(uuid4()))
+
+    assert error.value.status_code == 409
+    assert connection.updated_baseline is None
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_accept_view_waits_for_confirming_bad_observation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec pivot-ring-alexa-camera-health: holder confirms a changed view after check two."""
+    connection = _new_view_connection(uuid4(), uuid4(), lens_strikes=1)
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+    )
+    monkeypatch.setattr(
+        "services.api.routes.camera_dashboard.get_ring_token",
+        lambda *args: pytest.fail("Ring credentials must not load before confirmation"),
+    )
+    handler = camera_accept_view_endpoint(
+        _settings(),
+        RingSettings.model_construct(),
+        frame_source_factory=lambda *_: pytest.fail("Capture must wait for confirmation"),
     )
 
     with pytest.raises(HTTPException) as error:

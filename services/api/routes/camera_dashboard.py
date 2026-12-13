@@ -96,7 +96,7 @@ def camera_dashboard_endpoint(
                           device.last_delivered_snapshot_key,
                           device.last_delivered_snapshot_delivered_at,
                           device.last_delivered_snapshot_captured_at,
-                          observation.outcome
+                          observation.outcome, device.lens_strikes
                    FROM app.devices AS device
                    JOIN app.ring_device_coverage AS coverage
                      ON coverage.device_id = device.id AND coverage.home_id = device.home_id
@@ -133,6 +133,7 @@ def camera_dashboard_endpoint(
                 delivered_at,
                 captured_at,
                 outcome,
+                lens_strikes,
             ) = row
             if (
                 not isinstance(device_id, UUID)
@@ -143,6 +144,7 @@ def camera_dashboard_endpoint(
                 or (delivered_at is not None and not isinstance(delivered_at, datetime))
                 or (captured_at is not None and not isinstance(captured_at, datetime))
                 or (outcome is not None and not isinstance(outcome, str))
+                or type(lens_strikes) is not int
             ):
                 raise RuntimeError("Postgres returned invalid camera dashboard data")
             snapshot_url = None
@@ -166,14 +168,14 @@ def camera_dashboard_endpoint(
                 {
                     "deviceId": str(device_id),
                     "name": name,
-                    "status": _camera_status(online, outcome),
+                    "status": _camera_status(online, lens_strikes),
                     "online": online,
                     "powerSource": power_source,
                     "snapshotUrl": snapshot_url,
                     "snapshotCapturedAt": captured_at.isoformat()
                     if snapshot_url is not None and captured_at is not None
                     else None,
-                    "viewChanged": outcome == "CAMERA_MOVED",
+                    "viewChanged": outcome == "CAMERA_MOVED" and lens_strikes >= 2,
                 }
             )
         return {"cameras": cameras}
@@ -401,7 +403,7 @@ def _accept_view_camera(
     """Load an online, covered, unencrypted camera whose current view changed."""
     query = """SELECT device.is_online, device.power_source,
                       device.ring_device_id, device.encryption_mode, link.id,
-                      observation.outcome
+                      observation.outcome, device.lens_strikes
                FROM app.devices AS device
                JOIN app.ring_device_coverage AS coverage
                  ON coverage.device_id = device.id AND coverage.home_id = device.home_id
@@ -420,18 +422,21 @@ def _accept_view_camera(
     row = connection.execute(query, (now, device_id, home_id, now)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Covered camera was not found")
-    online, power, ring_device_id, encryption_mode, link_id, outcome = row
+    online, power, ring_device_id, encryption_mode, link_id, outcome, lens_strikes = row
     if (
         type(online) is not bool
         or not isinstance(power, str)
         or not isinstance(ring_device_id, str)
         or not isinstance(encryption_mode, str)
         or not isinstance(link_id, UUID)
+        or type(lens_strikes) is not int
         or outcome != "CAMERA_MOVED"
     ):
         if outcome != "CAMERA_MOVED":
             raise HTTPException(status_code=409, detail="The camera view has not changed")
         raise RuntimeError("Postgres returned invalid camera view metadata")
+    if lens_strikes < 2:
+        raise HTTPException(status_code=409, detail="The camera view needs a confirming check")
     return online, power, ring_device_id, encryption_mode, link_id
 
 
@@ -578,7 +583,7 @@ def _save_accepted_view(
                 """UPDATE app.devices AS device
                SET day_baseline_sig = %s, updated_at = %s
                FROM app.ring_device_coverage AS coverage
-               WHERE device.id = %s AND device.home_id = %s
+               WHERE device.id = %s AND device.home_id = %s AND device.lens_strikes >= 2
                  AND coverage.device_id = device.id AND coverage.home_id = device.home_id
                  AND coverage.coverage_status IN ('trialing', 'active')
                  AND coverage.refreshed_at >= %s - interval '24 hours'
@@ -746,10 +751,10 @@ def _s3_client(region: str) -> S3MediaClient:
     return cast(S3MediaClient, raw_client)
 
 
-def _camera_status(online: bool, outcome: str | None) -> str:
+def _camera_status(online: bool, lens_strikes: int) -> str:
     if not online:
         return "offline"
-    if outcome in {"CAMERA_CANT_SEE", "CAMERA_MOVED"}:
+    if lens_strikes >= 2:
         return "needs_attention"
     return "online"
 
