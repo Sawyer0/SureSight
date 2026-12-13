@@ -22,7 +22,7 @@ from services.api.main import create_app
 from services.api.routes.ring_oauth import RingOAuthRoutes
 from services.api.routes.ring_oauth_contract import LinkRequest
 from services.api.settings import Settings as ApiSettings
-from services.worker.confirmation_expiry import sweep_expired_confirmations
+from services.worker.ring_token_expiry import sweep_expired_ring_tokens
 from services.worker.settings import Settings as WorkerSettings
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
@@ -705,18 +705,12 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
     worker_settings = WorkerSettings(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
-        agent_internal_url="http://agent.invalid",
-        agent_internal_token=suresight_test_keys.secret("agent-internal-token"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
 
-    deleted = sweep_expired_confirmations(
-        worker_settings,
-        now,
-        resume=lambda _settings, _confirmation: None,
-    )
+    deleted = sweep_expired_ring_tokens(worker_settings, now)
 
-    assert deleted == 0
+    assert deleted == 1
     with connect(database_url) as connection:
         row = connection.execute(
             "SELECT 1 FROM app.unclaimed_ring_tokens WHERE id = %s", (token_id,)
