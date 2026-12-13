@@ -32,9 +32,7 @@ from suresight_core.vision.package_detection import (
 from suresight_core.vision.settings import VisionSettings
 
 logger = logging.getLogger(__name__)
-_CRITICAL_JOB_KINDS = (
-    "ring_link_lapsed",
-)
+_CRITICAL_JOB_KINDS = ("ring_link_lapsed",)
 
 
 def _queued_critical_job_observations(

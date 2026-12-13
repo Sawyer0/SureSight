@@ -80,29 +80,22 @@ def test_solar_fault_requires_three_consecutive_negative_days_below_eighty() -> 
 
 
 def test_ring_battery_percentage_reads_documented_status_field() -> None:
-    response = {
-        "data": {"attributes": {"battery_status": {"supported": True, "percentage": 20}}}
-    }
+    response = {"data": {"attributes": {"battery_status": {"supported": True, "percentage": 20}}}}
     assert battery_percentage_from_response(response) == 20
     assert battery_status_supported(response) is True
     unsupported_response = {
         "data": {"attributes": {"battery_status": {"supported": False, "percentage": 20}}}
     }
     assert battery_status_supported(unsupported_response) is False
-    assert battery_status_supported(
-        {"data": {"attributes": {"battery_status": {"percentage": 20}}}}
-    ) is False
+    assert (
+        battery_status_supported({"data": {"attributes": {"battery_status": {"percentage": 20}}}})
+        is False
+    )
     with pytest.raises(RuntimeError, match="supported is not true"):
         battery_percentage_from_response(unsupported_response)
     with pytest.raises(RuntimeError, match="percentage is invalid"):
         battery_percentage_from_response(
-            {
-                "data": {
-                    "attributes": {
-                        "battery_status": {"supported": True, "percentage": True}
-                    }
-                }
-            }
+            {"data": {"attributes": {"battery_status": {"supported": True, "percentage": True}}}}
         )
 
 
@@ -117,6 +110,7 @@ def test_disabled_battery_sampling_returns_without_database_or_ring_access(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """Assumed: the disabled branch returns before any Ring client is constructed."""
+
     class NoQueryConnection:
         def execute(self, *_args: object, **_kwargs: object) -> None:
             raise AssertionError("disabled battery sampling must not query Postgres")

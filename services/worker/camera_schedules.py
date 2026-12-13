@@ -30,9 +30,7 @@ def reconcile_camera_schedules(
             _reconcile_nightly_sweeps(connection, now)
             + _reconcile_storm_checks(connection, now)
             + _reconcile_watches(connection, now)
-            + reconcile_battery_solar_jobs(
-                connection, now, enabled=battery_health_sampling_enabled
-            )
+            + reconcile_battery_solar_jobs(connection, now, enabled=battery_health_sampling_enabled)
         )
 
 

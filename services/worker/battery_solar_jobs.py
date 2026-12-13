@@ -197,9 +197,7 @@ def _load_supported_sample_cameras(
     supported: list[tuple[SampleCamera, Mapping[str, object]]] = []
     unsupported_count = 0
     for camera in cameras:
-        response = _fetch_battery_status(
-            camera, settings, ring_settings, request_id, ring_request
-        )
+        response = _fetch_battery_status(camera, settings, ring_settings, request_id, ring_request)
         if battery_status_supported(response):
             supported.append((camera, response))
             continue

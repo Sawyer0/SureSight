@@ -19,9 +19,7 @@ from suresight_core.authz.live_view_tokens import LiveViewRole, mint_live_view_t
 from suresight_core.checkins.consent import virtual_sensor_consent_active
 
 
-def register_package_watch_preview_route(
-    app: FastAPI, settings: Settings
-) -> None:
+def register_package_watch_preview_route(app: FastAPI, settings: Settings) -> None:
     """Register account-holder package camera listing and preview endpoints."""
     app.add_api_route(
         "/homes/{home_id}/package-watch/cameras",

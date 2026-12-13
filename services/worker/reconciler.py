@@ -45,13 +45,7 @@ def run_reconciler_once(
         pruned = prune_worker_jobs(connection, now)
         metrics.oldest_queued = queued_job_age_metrics(connection, now)
         metrics.dead_jobs_by_urgency = dead_jobs_by_urgency(connection)
-    if (
-        recovered
-        or pruned
-        or camera_schedules
-        or expired_sweeps
-        or reaped_camera_children
-    ):
+    if recovered or pruned or camera_schedules or expired_sweeps or reaped_camera_children:
         logger.info(
             "worker_reconciler_sweeps_completed",
             extra={

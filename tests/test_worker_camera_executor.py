@@ -121,6 +121,7 @@ def test_automated_look_keeps_first_frame_as_normalized_baseline_only() -> None:
 def test_automated_vision_receives_masked_frame_while_source_bytes_stay_unchanged() -> None:
     """Camera checks protect captured frames (`camera-health-monitoring`)."""
     """Assumed: Ring's display stamp is excluded from in-memory camera analysis."""
+
     class FakeVision:
         frame: bytes | None = None
 
