@@ -31,13 +31,6 @@ def view_rows(
             "AND (%s::text IS NULL OR short_ref > %s) ORDER BY short_ref LIMIT %s",
             (home_id, decoded_cursor, decoded_cursor, limit + 1),
         )
-    elif view == "circle":
-        cursor.execute(
-            "SELECT short_ref, display_name, role, invite_status, gets, channels "
-            "FROM app.members WHERE home_id = %s "
-            "AND (%s::text IS NULL OR short_ref > %s) ORDER BY short_ref LIMIT %s",
-            (home_id, decoded_cursor, decoded_cursor, limit + 1),
-        )
     elif view == "changes":
         decoded_since, change_id = decode_time_cursor(decoded_cursor)
         cursor.execute(
@@ -55,13 +48,8 @@ def view_rows(
         decoded_since, event_id = decode_time_cursor(decoded_cursor)
         cursor.execute(
             "WITH events AS ("
-            "SELECT short_ref AS event_ref, kind AS event_type, status, "
-            "scheduled_for AS occurred_at, 'check_in:' || id::text AS page_id, "
-            "'check_in'::text AS source_type, NULL::text AS event_subtype "
-            "FROM app.check_ins WHERE home_id = %s "
-            "UNION ALL SELECT short_ref, reason, status, created_at, 'emergency:' || id::text, "
-            "'emergency'::text, NULL::text FROM app.emergencies WHERE home_id = %s "
-            "UNION ALL SELECT 'job-' || id::text, kind, status, created_at, 'job:' || id::text, "
+            "SELECT 'job-' || id::text AS event_ref, kind AS event_type, status, "
+            "created_at AS occurred_at, 'job:' || id::text AS page_id, "
             "CASE WHEN kind IN ('camera_look', 'nightly_sweep') THEN 'camera_job' "
             "ELSE 'worker_job' END::text, NULL::text "
             "FROM app.worker_jobs WHERE home_id = %s AND kind IN "
@@ -89,8 +77,6 @@ def view_rows(
                 home_id,
                 home_id,
                 home_id,
-                home_id,
-                home_id,
                 since,
                 since,
                 decoded_since,
@@ -105,13 +91,10 @@ def view_rows(
             "('ring_link', EXISTS (SELECT 1 FROM app.ring_links "
             "WHERE home_id = %s AND status = 'active')), "
             "('camera', EXISTS (SELECT 1 FROM app.devices WHERE home_id = %s)), "
-            "('person_at_home', EXISTS (SELECT 1 FROM app.members WHERE home_id = %s "
-            "AND is_person_at_home IS TRUE AND invite_status = 'accepted')), "
-            "('check_ins', (SELECT checkins_enabled FROM app.homes WHERE id = %s)), "
             "('weather_location', EXISTS (SELECT 1 FROM app.homes WHERE id = %s "
             "AND weather_location_source IS NOT NULL AND weather_location_geoid IS NOT NULL))"
             ") AS setup(item, complete)",
-            (home_id, home_id, home_id, home_id, home_id),
+            (home_id, home_id, home_id),
         )
     elif view == "settings":
         return []
@@ -131,9 +114,7 @@ def render_view(
     """Render bounded Markdown with short references and no secrets."""
     if view == "settings":
         return (
-            f"{name}: check-in {home['checkin_time_local']} "
-            f"({home['checkin_wait_minutes']} min wait); "
-            f"away until {home['away_until'] or 'not away'}; "
+            f"{name}: away until {home['away_until'] or 'not away'}; "
             f"media photos {home['media_photos_enabled']}; "
             f"clips {home['media_clips_enabled']}; "
             f"look-in {'paused' if home['look_in_paused'] else 'available'}."
@@ -149,17 +130,6 @@ def render_view(
             lines.extend(
                 f"  Power: {row['power_source']}; encryption: {row['encryption_mode']}; "
                 f"last seen: {row['last_seen_at'] or 'unknown'}"
-                for row in rows
-            )
-    elif view == "circle":
-        lines = [
-            f"{row['display_name']} ({row['short_ref']}): {row['role']}, {row['invite_status']}"
-            for row in rows
-        ]
-        if detail == "full":
-            lines.extend(
-                f"  Gets: {', '.join(_string_list(row['gets']))}; "
-                f"channels: {', '.join(_string_list(row['channels']))}"
                 for row in rows
             )
     elif view == "setup":

@@ -89,8 +89,7 @@ def read_home(
     with pool.connection() as connection, connection.cursor(row_factory=dict_row) as cursor_handle:
         cursor_handle.execute(
             "SELECT name, timezone, zip_code, media_photos_enabled, media_clips_enabled, "
-            "look_in_paused, away_until, checkin_time_local, checkin_wait_minutes, "
-            "checkins_enabled, nightly_sweep_enabled, storm_check_enabled "
+            "look_in_paused, away_until, nightly_sweep_enabled, storm_check_enabled "
             "FROM app.homes WHERE id = %s",
             (home_id,),
         )

@@ -12,10 +12,7 @@ from suresight_core.authz.membership import verify_membership
 from suresight_core.authz.session_tokens import SessionClaims, SessionIdentityError
 from suresight_core.changes.application import AppliedChange, apply_confirmed_changes
 from suresight_core.changes.confirmations import lock_pending_confirmation
-from suresight_core.changes.contracts import (
-    canonical_batch_hash,
-    validate_change_batch,
-)
+from suresight_core.changes.contracts import canonical_batch_hash, validate_change_batch
 from suresight_core.ring.crypto import TokenKeyring
 
 

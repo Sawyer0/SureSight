@@ -110,11 +110,10 @@ def home_read_fixture() -> Iterator[HomeReadFixture]:
     ("view", "detail", "expected"),
     [
         ("overview", "brief", "Front door"),
-        ("circle", "brief", "Home read member"),
-        ("settings", "brief", "check-in"),
+        ("settings", "brief", "away until"),
         ("setup", "brief", "ring_link: needs setup"),
         ("changes", "brief", "no changes entries found"),
-        ("events", "brief", "check_in_help (resolved)"),
+        ("events", "brief", "no events entries found"),
     ],
 )
 def test_home_read_views_query_migrated_columns(
@@ -123,7 +122,7 @@ def test_home_read_views_query_migrated_columns(
     detail: str,
     expected: str,
 ) -> None:
-    """Every advertised view executes against the current Postgres migrations."""
+    """V1 home views run against current migrations and omit cut workflows."""
     result = read_home(
         home_read_fixture.pool,
         home_read_fixture.claims,
@@ -136,6 +135,9 @@ def test_home_read_views_query_migrated_columns(
     )
     assert not result.is_error
     assert expected in _result_text(result)
+    if view == "events":
+        assert "check_in_help" not in _result_text(result)
+        assert "emergency" not in _result_text(result)
 
 
 def test_home_read_full_detail_includes_camera_fields(home_read_fixture: HomeReadFixture) -> None:
@@ -272,13 +274,13 @@ def test_home_read_renders_camera_jobs_without_claiming_visual_findings() -> Non
 @pytest.mark.parametrize(
     ("role", "is_person_at_home", "expected_views"),
     [
-        ("holder", False, ["changes", "circle", "events", "overview", "settings", "setup"]),
-        ("manager", False, ["changes", "circle", "events", "overview", "settings", "setup"]),
-        ("holder", True, ["changes", "circle", "events", "overview", "settings", "setup"]),
-        ("manager", True, ["changes", "circle", "events", "overview", "settings", "setup"]),
-        ("circle_member", False, ["circle", "events", "overview"]),
-        ("circle_member", True, ["circle", "events", "overview", "setup"]),
-        ("system_agent", False, ["changes", "circle", "events", "overview", "settings", "setup"]),
+        ("holder", False, ["changes", "events", "overview", "settings", "setup"]),
+        ("manager", False, ["changes", "events", "overview", "settings", "setup"]),
+        ("holder", True, ["changes", "events", "overview", "settings", "setup"]),
+        ("manager", True, ["changes", "events", "overview", "settings", "setup"]),
+        ("circle_member", False, ["events", "overview"]),
+        ("circle_member", True, ["events", "overview", "setup"]),
+        ("system_agent", False, ["changes", "events", "overview", "settings", "setup"]),
     ],
 )
 def test_home_read_acl_matches_published_tool_schema(

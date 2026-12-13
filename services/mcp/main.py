@@ -14,10 +14,7 @@ from services.mcp.authentication import (
 )
 from services.mcp.camera_check_tool import create_camera_check_tool
 from services.mcp.camera_tool_runtime import CameraToolRuntime
-from services.mcp.change_tool import create_change_tool
-from services.mcp.check_in_tool import create_check_in_tool
 from services.mcp.database import ToolDatabasePools
-from services.mcp.emergency_tool import create_emergency_tool
 from services.mcp.error_boundaries import ToolErrorBoundary
 from services.mcp.home_read_tool import create_home_read_tool
 from services.mcp.media_get_tool import create_media_get_tool
@@ -106,16 +103,6 @@ def create_app(
         "SureSight",
         middleware=[ToolErrorBoundary(), session_middleware],
     )
-    mcp_server.tool(name="change")(
-        create_change_tool(
-            configured.app_origin,
-            configured.invitation_keyring,
-            app_env=configured.app_env,
-            staging_override=configured.billing_staging_override,
-        )
-    )
-    mcp_server.tool(name="check_in_act")(create_check_in_tool())
-    mcp_server.tool(name="emergency_act")(create_emergency_tool())
     mcp_server.tool(name="home_read")(create_home_read_tool())
     mcp_server.tool(name="camera_check")(create_camera_check_tool(configured_camera_runtime))
     mcp_server.tool(name="media_get")(create_media_get_tool(configured_camera_runtime))

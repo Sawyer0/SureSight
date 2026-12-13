@@ -5,18 +5,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Literal
 
-from services.mcp.tool_roles import MESSAGE_TYPES_BY_ROLE
-
 from suresight_core.authz.session_tokens import SessionRole
-from suresight_core.changes.contracts import allowed_change_types
 
 ToolName = Literal[
     "home_read",
     "media_get",
-    "change",
-    "message_send",
-    "check_in_act",
-    "emergency_act",
     "camera_check",
 ]
 
@@ -54,74 +47,6 @@ def input_schema_for(
             },
             ("kind", "device"),
         )
-    if name == "change":
-        change_types = allowed_change_types(role, is_person_at_home)
-        return _object_schema(
-            {
-                "home_id": _string_schema(),
-                "changes": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 5,
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "type": _enum_schema(change_types),
-                            "params": {"type": "object"},
-                        },
-                        "required": ["type", "params"],
-                        "additionalProperties": False,
-                    },
-                },
-            },
-            ("home_id", "changes"),
-        )
-    if name == "message_send":
-        return _object_schema(
-            {
-                "to": _string_schema(),
-                "message": _enum_schema(MESSAGE_TYPES_BY_ROLE[role]),
-                "vars": {"type": "object"},
-            },
-            ("to", "message"),
-        )
-    if name == "check_in_act":
-        action_options = {
-            "holder": ("claim", "close", "start"),
-            "manager": ("claim", "close", "start"),
-            "circle_member": ("claim", "close"),
-            "system_agent": ("escalate",),
-        }[role]
-        if is_person_at_home and role != "system_agent":
-            action_options = (*action_options, "answer", "consent")
-        return _object_schema(
-            {
-                "home_id": _string_schema(),
-                "action": _enum_schema(action_options),
-                "check_in": _string_schema(),
-                "answer": _enum_schema(("okay", "help", "later", "away")),
-                "purpose": _enum_schema(("check_ins", "look_in")),
-                "accepted": {"type": "boolean"},
-                "outcome": _enum_schema(("fine", "helped", "false_alarm", "other")),
-                "note": _string_schema(maximum=280),
-            },
-            ("home_id", "action"),
-        )
-    if name == "emergency_act":
-        action_options = ("send",) if role == "system_agent" else ("claim", "close")
-        return _object_schema(
-            {
-                "home_id": _string_schema(),
-                "action": _enum_schema(action_options),
-                "emergency": _string_schema(),
-                "kind": _enum_schema(("check_in_missed", "check_in_help", "camera_dark_no_answer")),
-                "related": _string_schema(),
-                "attach": _enum_schema(("none", "before_after", "latest_clip"), default="none"),
-                "outcome": _enum_schema(("fine", "helped", "false_alarm", "other")),
-                "note": _string_schema(maximum=500),
-            },
-            ("home_id", "action"),
-        )
     if name == "camera_check":
         return _object_schema(
             {
@@ -139,10 +64,10 @@ def input_schema_for(
 def home_views_for_role(role: SessionRole, is_person_at_home: bool = False) -> tuple[str, ...]:
     """Return the view options visible to one access level and resident flag."""
     if role in {"holder", "manager", "system_agent"}:
-        return ("changes", "circle", "events", "overview", "settings", "setup")
+        return ("changes", "events", "overview", "settings", "setup")
     if is_person_at_home:
-        return ("circle", "events", "overview", "setup")
-    return ("circle", "events", "overview")
+        return ("events", "overview", "setup")
+    return ("events", "overview")
 
 
 def _object_schema(
