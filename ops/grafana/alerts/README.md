@@ -27,18 +27,16 @@ page-versus-ticket delivery is not certified.
 - Worker supervision exports
   `suresight_worker_loop_heartbeat_timestamp_seconds{loop_name}` as the Unix
   time of each loop's most recent heartbeat.
-- The confirmation expiry sweep exports
-  `suresight_confirmation_expiry_last_success_timestamp_seconds` as the Unix
-  time of its latest successful sweep.
+- The Ring token expiry sweep exports
+  `suresight_ring_token_expiry_last_success_timestamp_seconds` as the Unix
+  time of its latest successful staging-token cleanup.
 - Ring refresh failures increment
   `suresight_ring_token_refresh_failures_total`.
 - The worker reconciler exports
   `suresight_worker_queued_critical_job_age_seconds{job_kind}` for bounded
-  safety-critical job kinds; `suresight_worker_undelivered_expected_check_ins`
-  for expected daily check-ins without any sent prompt after ten minutes;
+  critical jobs such as an expired Ring link; and
   `suresight_worker_dead_jobs{urgency="critical|ticket"}` for retained dead
-  jobs; and `suresight_worker_overdue_emergency_first_contacts` for emergencies
-  without a first sent contact within sixty seconds.
+  jobs. The V1 worker does not schedule check-ins or emergency escalation.
 - API request duration counts use
   `http_server_request_duration_seconds_count` with bounded `service_name`,
   `http_request_method`, and `http_response_status_code` labels. Request paths

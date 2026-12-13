@@ -7,8 +7,6 @@ cap is rejected and does not increment that window again.
 
 | Operation | Allowance | Scope and window | Rejection |
 | --- | ---: | --- | --- |
-| Extra check-ins | 3 | Member, home-local calendar day | `RATE_LIMITED` |
-| Invitation links | 2 | Member, home-local calendar day | `RATE_LIMITED` |
 | Interactive camera checks | 3 | Member, UTC hour | `RATE_LIMITED` |
 | Automated battery-camera looks | 12 | Camera, home-local calendar day | Watch is skipped and recorded as checked |
 

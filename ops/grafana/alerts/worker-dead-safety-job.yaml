@@ -17,8 +17,8 @@ spec:
     action: page
     service_name: worker
   annotations:
-    summary: A safety-critical check-in, emergency, or confirmation job exhausted retries.
-    description: Inspect the dead-letter record and restore the affected safety workflow.
+    summary: A Ring link lapse job exhausted retries.
+    description: Inspect the dead-letter record and restore the Ring link health workflow.
   expressions:
     A:
       datasourceUID: grafanacloud-prom
