@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -66,7 +66,7 @@ def _settings(keys: SureSightTestKeys) -> Settings:
     )
 
 
-def test_consent_endpoint_uses_verified_resident_identity_and_records_explicit_choice(
+def test_consent_endpoint_uses_verified_holder_identity_and_records_explicit_choice(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
@@ -84,18 +84,16 @@ def test_consent_endpoint_uses_verified_resident_identity_and_records_explicit_c
         def __exit__(self, *_args: object) -> None:
             return None
 
-    def active_member(
-        _conn: object, received_home: object, received_user: object
-    ) -> tuple[object, str]:
+    def holder_member(_conn: object, received_home: object, received_user: object) -> UUID:
         assert received_home == home_id
         assert received_user == user_id
-        return member_id, "holder"
+        return member_id
 
     def record(_conn: object, **kwargs: object) -> None:
         decisions.append(kwargs)
 
     monkeypatch.setattr(route, "connect", _Connect)
-    monkeypatch.setattr(route, "active_member", active_member)
+    monkeypatch.setattr(route, "account_holder_member_id", holder_member)
     monkeypatch.setattr(route, "record_person_at_home_consent", record)
     endpoint = route.set_consent_endpoint(_settings(suresight_test_keys))
 
@@ -140,7 +138,7 @@ def test_consent_route_requires_verified_session_before_database_access(
     assert failure.value.status_code == 401
 
 
-def test_consent_route_rejects_nonresident_members(
+def test_consent_route_requires_holder_to_be_at_home(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
@@ -158,13 +156,13 @@ def test_consent_route_rejects_nonresident_members(
 
     monkeypatch.setattr(route, "connect", _Connect)
 
-    def holder_member(*_args: object) -> tuple[object, str]:
-        return uuid4(), "holder"
+    def holder_member(*_args: object) -> UUID:
+        return uuid4()
 
     def reject_mutation(*_args: object, **_kwargs: object) -> None:
-        pytest.fail("consent mutation must not run for a holder")
+        pytest.fail("consent mutation must not run when the holder is not at home")
 
-    monkeypatch.setattr(route, "active_member", holder_member)
+    monkeypatch.setattr(route, "account_holder_member_id", holder_member)
     monkeypatch.setattr(route, "record_person_at_home_consent", reject_mutation)
     with pytest.raises(HTTPException) as failure:
         route.set_consent_endpoint(_settings(suresight_test_keys))(
@@ -173,7 +171,7 @@ def test_consent_route_rejects_nonresident_members(
     assert failure.value.status_code == 403
 
 
-def test_consent_status_reads_only_callers_resident_record(
+def test_consent_status_reads_only_verified_holders_record(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
@@ -193,10 +191,10 @@ def test_consent_status_reads_only_callers_resident_record(
 
     monkeypatch.setattr(route, "connect", _Connect)
 
-    def resident_member(*_args: object) -> tuple[object, str]:
-        return member_id, "circle_member"
+    def holder_member(*_args: object) -> UUID:
+        return member_id
 
-    monkeypatch.setattr(route, "active_member", resident_member)
+    monkeypatch.setattr(route, "account_holder_member_id", holder_member)
     result = route.get_consent_endpoint(_settings(suresight_test_keys))(home_id, _request(user_id))
     assert result == {"accepted": True}
     assert connection.executions[1][1] == (home_id, member_id)

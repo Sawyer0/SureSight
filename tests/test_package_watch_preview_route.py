@@ -1,11 +1,10 @@
-"""OpenSpec camera-state-routine-triggers 4.3 preview ticket authorization tests."""
+"""Single-holder account access for camera setup previews."""
 
 from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -37,8 +36,8 @@ class _Connection:
         return None
 
     def execute(self, query: str, params: tuple[object, ...] = ()) -> _Result:
-        if "SELECT id, role FROM app.members" in query:
-            return _Result((MEMBER_ID, self.role))
+        if "SELECT member.id FROM app.homes" in query:
+            return _Result((MEMBER_ID,) if self.role == "holder" else None)
         if "SELECT is_person_at_home FROM app.members" in query:
             return _Result((self.is_person_at_home,))
         if "SELECT member.id, member.user_id FROM app.members" in query:
@@ -124,7 +123,7 @@ def test_package_preview_issues_session_bound_single_use_ticket(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
-    """OpenSpec 4.3: preview ticket binds the verified member to the selected camera."""
+    """Caller identity comes from the verified session (`single-holder-home-account`)."""
     connection = _Connection(is_person_at_home=True)
 
     @contextmanager
@@ -153,11 +152,11 @@ def test_package_preview_issues_session_bound_single_use_ticket(
     assert connection.inserted[6] is True
 
 
-def test_package_preview_rejects_non_holder_and_non_manager(
+def test_package_preview_rejects_non_holder_membership(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
-    """OpenSpec 4.3: only an authorized home settings role can request preview."""
+    """Only the verified account holder can request a preview (`single-holder-home-account`)."""
     connection = _Connection(role="circle_member")
 
     @contextmanager
@@ -221,11 +220,11 @@ def test_package_camera_list_returns_only_validated_home_camera_settings(
     }
 
 
-def test_manager_preview_requires_holder_notice_to_be_sent(
+def test_package_preview_does_not_notify_another_home_role(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
-    """OpenSpec 4.3: a manager preview does not start when owner notice is deferred."""
+    """V1 has no manager access or cross-role approval flow (`single-holder-home-account`)."""
     connection = _Connection(role="manager")
 
     @contextmanager
@@ -234,12 +233,8 @@ def test_manager_preview_requires_holder_notice_to_be_sent(
 
     monkeypatch.setattr(package_watch_preview, "connect", connect_fake)
 
-    def deferred_notice(*_args: object, **_kwargs: object) -> SimpleNamespace:
-        return SimpleNamespace(status="deferred")
-
-    monkeypatch.setattr(package_watch_preview, "deliver_notification", deferred_notice)
     endpoint = package_watch_preview.package_watch_preview_endpoint(_settings(suresight_test_keys))
     with pytest.raises(HTTPException) as caught:
         endpoint(HOME_ID, DEVICE_ID, _request())
-    assert caught.value.status_code == 409
+    assert caught.value.status_code == 403
     assert connection.inserted is None
