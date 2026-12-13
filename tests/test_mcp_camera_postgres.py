@@ -408,7 +408,7 @@ def _change_media_authorization(
     with connect(database_url, autocommit=True) as connection:
         if revoke_access:
             connection.execute(
-                "UPDATE app.members SET invite_status = 'revoked' WHERE id = %s AND home_id = %s",
+                "UPDATE app.members SET is_person_at_home = FALSE WHERE id = %s AND home_id = %s",
                 (member_id, home_id),
             )
         else:
