@@ -26,7 +26,7 @@ from suresight_core.alexa.smart_home_store import (
     list_virtual_sensors,
     store_lwa_tokens,
 )
-from suresight_core.checkins.consent import virtual_sensor_consent_active
+from suresight_core.home_consents import virtual_sensor_consent_active
 
 logger = logging.getLogger(__name__)
 _MAX_DIRECTIVE_BYTES = 131072

@@ -34,29 +34,25 @@ class _Connection:
         *,
         consent: bool,
         devices: Sequence[tuple[object, ...]],
-        sensor: str | None,
     ):
         self.consent = consent
         self.devices = devices
-        self.sensor = sensor
 
     def execute(self, query: str, _params: object) -> _Result:
         if "FROM app.home_consents" in query:
             return _Result((self.consent,))
         if "FROM app.devices" in query:
             return _Result(rows=self.devices)
-        if "FROM app.alexa_virtual_sensors" in query:
-            return _Result(None if self.sensor is None else (self.sensor,))
         raise AssertionError("Unexpected package status query")
 
 
 def test_package_status_reports_waiting_and_clear_states() -> None:
     recent = NOW - timedelta(minutes=10)
-    configured = [(True, recent, recent, "PACKAGE_PRESENT")]
+    configured = [(True, recent, recent, "PACKAGE_PRESENT", True)]
     assert package_waiting_summary(
         cast(
             Connection[tuple[object, ...]],
-            _Connection(consent=True, devices=configured, sensor="NOT_DETECTED"),
+            _Connection(consent=True, devices=configured),
         ),
         HOME_ID,
         NOW,
@@ -64,7 +60,7 @@ def test_package_status_reports_waiting_and_clear_states() -> None:
     assert package_waiting_summary(
         cast(
             Connection[tuple[object, ...]],
-            _Connection(consent=True, devices=configured, sensor="DETECTED"),
+            _Connection(consent=True, devices=[(True, recent, recent, "NO_PACKAGE", False)]),
         ),
         HOME_ID,
         NOW,
@@ -78,8 +74,7 @@ def test_package_status_reports_cannot_confirm_after_24_hours() -> None:
             Connection[tuple[object, ...]],
             _Connection(
                 consent=True,
-                devices=[(True, None, enabled_at, None)],
-                sensor="DETECTED",
+                devices=[(True, None, enabled_at, None, False)],
             ),
         ),
         HOME_ID,
@@ -94,11 +89,26 @@ def test_package_status_hides_sensor_state_when_consent_is_withdrawn() -> None:
             Connection[tuple[object, ...]],
             _Connection(
                 consent=False,
-                devices=[(True, NOW, NOW, "PACKAGE_PRESENT")],
-                sensor="NOT_DETECTED",
+                devices=[(True, NOW, NOW, "PACKAGE_PRESENT", True)],
             ),
         ),
         HOME_ID,
         NOW,
     )
     assert summary == {"enabled": True, "status": "consent_required"}
+
+
+def test_package_status_works_without_alexa_sensor_state() -> None:
+    recent = NOW - timedelta(minutes=10)
+    summary = package_waiting_summary(
+        cast(
+            Connection[tuple[object, ...]],
+            _Connection(
+                consent=True,
+                devices=[(True, recent, recent, "PACKAGE_PRESENT", True)],
+            ),
+        ),
+        HOME_ID,
+        NOW,
+    )
+    assert summary == {"enabled": True, "status": "waiting"}

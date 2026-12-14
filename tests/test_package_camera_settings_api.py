@@ -91,6 +91,34 @@ def test_account_holder_updates_camera_settings_from_verified_session(
     assert captured["params"] == {"is_solar": True, "device_id": "cam-7"}
 
 
+def test_package_watch_can_be_enabled_with_camera_consent_without_alexa_consent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home_id, device_id, user_id, member_id = uuid4(), uuid4(), uuid4(), uuid4()
+    connection = _Connection(member_id)
+    captured: dict[str, Any] = {}
+    monkeypatch.setattr(route_module, "connect", lambda *_args, **_kwargs: connection)
+    monkeypatch.setattr(route_module, "look_in_consent_active", lambda *_args: True)
+
+    def apply(_connection: object, **kwargs: object) -> None:
+        captured.update(kwargs)
+
+    monkeypatch.setattr(route_module, "apply_account_holder_camera_preferences", apply)
+    result = package_camera_settings_endpoint(_settings())(
+        home_id,
+        device_id,
+        PackageCameraSettingsInput(
+            package_watch_enabled=True,
+            package_crop_bbox=[0.1, 0.2, 0.8, 0.9],
+        ),
+        _request(user_id),
+    )
+
+    assert result == {"status": "applied"}
+    assert captured["params"]["package_watch_enabled"] is True
+    assert not hasattr(route_module, "virtual_sensor_consent_active")
+
+
 def test_settings_reject_home_not_owned_by_verified_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -109,6 +109,7 @@ def create_app(
     register_status_routes(app, configured)
     from services.api.routes.alexa import register_alexa_routes
     from services.api.routes.alexa_smart_home import register_alexa_smart_home_routes
+    from services.api.routes.camera_consent import register_camera_consent_routes
     from services.api.routes.condition_alert_settings import (
         register_condition_alert_settings_routes,
     )
@@ -125,6 +126,7 @@ def create_app(
     register_email_webhook_routes(app, configured)
     register_push_subscription_routes(app, configured)
     register_package_camera_settings_routes(app, configured)
+    register_camera_consent_routes(app, configured)
     register_condition_alert_settings_routes(app, configured)
     register_dashboard_activity_routes(app, configured)
     register_virtual_sensor_consent_routes(app, configured)

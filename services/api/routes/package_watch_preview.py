@@ -16,7 +16,7 @@ from services.api.settings import Settings
 
 from suresight_core.authz.live_camera_access import live_camera_access_error
 from suresight_core.authz.live_view_tokens import LiveViewRole, mint_live_view_ticket
-from suresight_core.checkins.consent import virtual_sensor_consent_active
+from suresight_core.home_consents import look_in_consent_active
 
 
 def register_package_watch_preview_route(app: FastAPI, settings: Settings) -> None:
@@ -40,9 +40,9 @@ def package_camera_list_endpoint(
         user_id = trusted_user_id(request)
         with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
             _authorized_settings_member(connection, home_id, user_id)
-            if not virtual_sensor_consent_active(connection, home_id):
+            if not look_in_consent_active(connection, home_id):
                 raise HTTPException(
-                    status_code=409, detail="Virtual sensor consent is required for setup"
+                    status_code=409, detail="Account-holder camera consent is required for setup"
                 )
             rows = connection.execute(
                 """SELECT device.id, device.name, device.is_online, device.power_source,
@@ -95,9 +95,9 @@ def package_watch_preview_endpoint(
             member_id, role, is_person_at_home = _authorized_settings_member(
                 connection, home_id, user_id
             )
-            if not virtual_sensor_consent_active(connection, home_id):
+            if not look_in_consent_active(connection, home_id):
                 raise HTTPException(
-                    status_code=409, detail="Virtual sensor consent is required for setup"
+                    status_code=409, detail="Account-holder camera consent is required for setup"
                 )
             access_error = live_camera_access_error(
                 connection,
@@ -105,7 +105,6 @@ def package_watch_preview_endpoint(
                 member_id,
                 home_id,
                 role,
-                is_person_at_home,
                 app_env=settings.app_env,
                 staging_override=settings.billing_staging_override,
             )

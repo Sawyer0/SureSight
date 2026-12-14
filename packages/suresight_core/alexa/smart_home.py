@@ -29,8 +29,8 @@ from suresight_core.alexa.smart_home_store import (
     sensor_for_change_report,
     smart_home_link_id_for_home,
 )
-from suresight_core.checkins.consent import virtual_sensor_consent_active
 from suresight_core.domain.errors import SureSightError
+from suresight_core.home_consents import virtual_sensor_consent_active
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
 from suresight_core.ring.crypto import TokenKeyring
 from suresight_core.telemetry import client_span

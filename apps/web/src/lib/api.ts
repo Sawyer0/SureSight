@@ -255,6 +255,14 @@ export const api = {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accepted }),
     });
   },
+  cameraConsent(homeId: string): Promise<{ accepted: boolean }> {
+    return request(`/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/consent/camera-access`, VirtualSensorConsentSchema);
+  },
+  setCameraConsent(homeId: string, accepted: boolean): Promise<{ accepted: boolean }> {
+    return request(`/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/consent/camera-access`, VirtualSensorConsentSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accepted }),
+    });
+  },
   packageCameras(homeId: string): Promise<{ cameras: PackageCamera[] }> {
     return request(
       `/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/package-watch/cameras`,

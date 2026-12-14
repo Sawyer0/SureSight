@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type DashboardCamera, type HomeStatus } from "@/lib/api";
 import { VirtualSensorConsent } from "@/components/VirtualSensorConsent";
+import { CameraConsent } from "@/components/CameraConsent";
 import { PackageWatchSetup } from "@/components/PackageWatchSetup";
 import { PackageWaitingClear } from "@/components/PackageWaitingClear";
 import { LiveCameraView } from "@/components/LiveCameraView";
@@ -272,6 +273,7 @@ export function HomeView() {
         })}
       />}
     </article>
+    <CameraConsent homeId={status.homeId} />
     <VirtualSensorConsent homeId={status.homeId} />
     <PackageWatchSetup homeId={status.homeId} />
   </section>;

@@ -42,12 +42,10 @@ class _Connection:
             return _Result((self.is_person_at_home,))
         if "SELECT member.id, member.user_id FROM app.members" in query:
             return _Result((MEMBER_ID, USER_ID if self.role == "holder" else uuid4()))
-        if "SELECT EXISTS" in query and "app.home_consents" in query:
+        if "SELECT member.role, home.subscription_status" in query:
+            return _Result((self.role, "active", True, True))
+        if "purpose = 'look_in'" in query and "app.home_consents" in query:
             return _Result((self.consented,))
-        if "SELECT member.role, member.can_look_in, member.is_person_at_home" in query:
-            return _Result(
-                (self.role, self.role == "manager", self.is_person_at_home, "active", True, True)
-            )
         if "SELECT device.id, device.name, device.is_online" in query:
             return _Result(
                 None,
@@ -171,11 +169,11 @@ def test_package_preview_rejects_non_holder_membership(
     assert connection.inserted is None
 
 
-def test_package_preview_requires_virtual_sensor_consent(
+def test_package_preview_requires_camera_consent(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
-    """OpenSpec 4.3: package setup preview is withheld without resident sensor consent."""
+    """Package setup preview requires the account holder's camera consent."""
     connection = _Connection(consented=False)
 
     @contextmanager
@@ -188,6 +186,24 @@ def test_package_preview_requires_virtual_sensor_consent(
         endpoint(HOME_ID, DEVICE_ID, _request())
     assert caught.value.status_code == 409
     assert connection.inserted is None
+
+
+def test_package_preview_does_not_require_alexa_sensor_consent(
+    monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """Package camera preview requires camera consent without requiring Alexa consent."""
+    connection = _Connection(consented=True, is_person_at_home=False)
+
+    @contextmanager
+    def connect_fake(*_args: object, **_kwargs: object) -> Generator[_Connection]:
+        yield connection
+
+    monkeypatch.setattr(package_watch_preview, "connect", connect_fake)
+    payload = package_watch_preview.package_watch_preview_endpoint(_settings(suresight_test_keys))(
+        HOME_ID, DEVICE_ID, _request()
+    )
+    assert payload["camera_name"] == "Front Door"
 
 
 def test_package_camera_list_returns_only_validated_home_camera_settings(
