@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import math
 from typing import Any, cast
 from uuid import uuid4
 
 import pytest
-from evals.langsmith_runner import EvaluationSettings, build_capped_judge
+from evals.langsmith_runner import EvaluationSettings, build_capped_judge, evaluators
 from evals.token_budget import (
     EvaluationTokenBudget,
     EvaluationTokenCapExceeded,
@@ -18,6 +19,7 @@ from evals.token_budget import (
     estimated_usd_cost,
     image_limits_for_model,
 )
+from langchain_core.callbacks.manager import AsyncCallbackManager
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
@@ -92,6 +94,29 @@ async def test_budget_blocks_before_inference_when_prompt_plus_output_would_exce
     assert (await budget.snapshot()).tokens_accounted == 0
     with pytest.raises(EvaluationTokenCapExceeded, match="stopped at its token cap"):
         await budget.assert_within_budget()
+
+
+def test_correctness_evaluator_uses_async_callback_dispatch() -> None:
+    """The correctness judge must await async budget admission callbacks."""
+    correctness_judge = evaluators(cast(BaseChatModel, object()))[2]
+
+    assert inspect.iscoroutinefunction(correctness_judge)
+
+
+@pytest.mark.asyncio
+async def test_async_callback_manager_propagates_rejected_token_reservation() -> None:
+    """Async model admission fails before inference when the token cap is full."""
+    budget = EvaluationTokenBudget(
+        token_cap=10,
+        max_output_tokens_per_request=8,
+        model_name="anthropic.claude-3-5-sonnet",
+    )
+    manager = AsyncCallbackManager(handlers=[budget])
+
+    with pytest.raises(EvaluationTokenCapExceeded, match="token cap"):
+        await manager.on_chat_model_start(
+            {}, _message_batch(HumanMessage(content="grade")), run_id=uuid4()
+        )
 
 
 @pytest.mark.asyncio

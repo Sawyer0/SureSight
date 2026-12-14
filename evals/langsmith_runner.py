@@ -17,7 +17,10 @@ from evals.token_budget import EvaluationTokenBudget, estimated_usd_cost
 from langchain_aws import ChatBedrockConverse
 from langchain_core.language_models.chat_models import BaseChatModel
 from langsmith import Client
-from openevals.llm import create_llm_as_judge
+# openevals leaves Runnable prompt/schema generics unknown; the assignment below narrows this factory.
+from openevals import (
+    create_async_llm_as_judge,  # pyright: ignore[reportUnknownVariableType]
+)
 from openevals.prompts import CORRECTNESS_PROMPT
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,7 +31,7 @@ _trajectory_llm_judge: Callable[..., Any] = cast(
 _trajectory_match_judge: Callable[..., Any] = cast(
     Callable[..., Any], create_async_trajectory_match_evaluator
 )
-_correctness_judge: Callable[..., Any] = cast(Callable[..., Any], create_llm_as_judge)
+_correctness_judge: Callable[..., Any] = cast(Callable[..., Any], create_async_llm_as_judge)
 
 
 class EvaluationSettings(BaseSettings):
