@@ -110,7 +110,7 @@ jobs:
         run: >-
           uv run pytest -q -n 2 --suresight-test-harness
           tests/test_agent_resume.py tests/test_authz.py tests/test_worker_runner.py
-          tests/test_worker_jobs.py tests/test_worker_confirmation_expiry.py
+          tests/test_worker_jobs.py tests/test_condition_alert_incidents.py
           tests/test_worker_ring_webhook_followups.py tests/test_ring_webhook_api.py
           tests/test_alexa_skill.py tests/test_sms_inbound.py tests/test_agent_chat.py
           tests/test_agent_graph.py tests/test_mcp_asgi_transport.py
