@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1c09f20998da040b5de6aacf7152380fc389d7d3d24e950e1ebe05c551d1d263",
+  "pageVersion": "sha256:b87c9d3f7817aeaffae5d52cc4c7d3ae456d383d6ba90802eca8ec718ad4f615",
   "claims": [
     {
       "id": "claim_85a60b146f4840ba9956805d3f686a0f",
@@ -52,11 +52,11 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/ring/home_activity.py",
-          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
+          "version": "repo-file-v1:sha256:d3b8316b859daf4d91965f6532e0022704924f64f295cc8e01faf77242758e29"
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
+          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
         }
       ]
     },
@@ -66,11 +66,11 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
+          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
         },
         {
           "resource": "repo://services/worker/worker_metrics.py",
-          "version": "repo-file-v1:sha256:f3cf8bc14bd4d209524b05e253a5d95ed475634477ef36a45c6e4ddb5189e263"
+          "version": "repo-file-v1:sha256:4099537dfc93f8ddb0da69092bfdc4cde254a44aebfa9fcc0787dc332da16454"
         }
       ]
     },
@@ -80,15 +80,15 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/ring/home_activity.py",
-          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
+          "version": "repo-file-v1:sha256:d3b8316b859daf4d91965f6532e0022704924f64f295cc8e01faf77242758e29"
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
+          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
         },
         {
           "resource": "repo://tests/test_worker_ring_webhook_followups.py",
-          "version": "repo-file-v1:sha256:27197901a0efa78d0b8d654ed1069e8e3de3896a2d0875af52bc0806a6753800"
+          "version": "repo-file-v1:sha256:99562fd9537d104cca46aa73b63cc8d8dee04510d260eb81866851383a1e1abe"
         }
       ]
     },
@@ -98,21 +98,39 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/ring/home_activity.py",
-          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
+          "version": "repo-file-v1:sha256:d3b8316b859daf4d91965f6532e0022704924f64f295cc8e01faf77242758e29"
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
+          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
         },
         {
           "resource": "repo://services/worker/worker_metrics.py",
-          "version": "repo-file-v1:sha256:f3cf8bc14bd4d209524b05e253a5d95ed475634477ef36a45c6e4ddb5189e263"
+          "version": "repo-file-v1:sha256:4099537dfc93f8ddb0da69092bfdc4cde254a44aebfa9fcc0787dc332da16454"
+        }
+      ]
+    },
+    {
+      "id": "claim_da6ecfdf43c94ae59d1941d55c1c4ce7",
+      "statement": "Camera inventory uses Ring's video capability fields for classification and includes only subscription-covered cameras; individual snapshot and WHEP live-view actions stay scoped to a single camera.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/ring/device_discovery.py",
+          "version": "repo-file-v1:sha256:1a806f7888a5f3095160ac02a17936f7fca11c8ef2180ccead0a3605491d65bb"
+        },
+        {
+          "resource": "repo://services/api/routes/live_camera_start.py",
+          "version": "repo-file-v1:sha256:ad9e4c699dc8397fd8613b74b7365a5d765dd7c3c368d1711d6a4366f229f198"
+        },
+        {
+          "resource": "repo://services/api/routes/ring_oauth.py",
+          "version": "repo-file-v1:sha256:78de1d9a87041461048036cf596e115776b6e828797ec41e56f193eb02d98641"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T16:36:57.048Z"
+    "at": "2026-12-14T00:34:45.898Z"
   }
 }

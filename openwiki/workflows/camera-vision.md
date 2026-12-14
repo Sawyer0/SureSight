@@ -5,33 +5,35 @@ description: Traces camera authorization through recent-media capture, quality c
 tags: [camera, vision, privacy, live-view]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T16:36:57.048Z
+    at: 2026-12-14T00:34:45.898Z
 sources:
+  - id: openwiki-source-0e22f423f45eed93212d3bae
+    resource: repo://apps/web/src/components/HomeView.tsx
+  - id: openwiki-source-8b7f35bebaefde4ab3987124
+    resource: repo://packages/suresight_core/alembic/versions/039_package_followup_caps.sql
   - id: openwiki-source-2ad9236fc39ea242156f9d34
     resource: repo://packages/suresight_core/vision/bedrock_vision.py
   - id: openwiki-source-373e7f60ebfc211c8402411c
     resource: repo://packages/suresight_core/vision/capture.py
   - id: openwiki-source-54d6bd3115f67564dffa7585
     resource: repo://packages/suresight_core/vision/media_store.py
+  - id: openwiki-source-6916331a476d1ad325f7a310
+    resource: repo://packages/suresight_core/vision/ring_watermark_mask.py
+  - id: openwiki-source-75e2b9f53b5073cc37bd992a
+    resource: repo://services/api/routes/camera_dashboard.py
   - id: openwiki-source-89c4f03f92480cc03d9bd847
     resource: repo://services/mcp/camera_check_tool.py
+  - id: openwiki-source-5b97424a0debdd6e339d5d95
+    resource: repo://services/worker/camera_dark.py
   - id: openwiki-source-3d3fead0d53cbae5c1d3f2c1
     resource: repo://services/worker/camera_executor.py
   - id: openwiki-source-7f37c9ac763d468e6292b5f2
     resource: repo://services/worker/event_visual_checks.py
   - id: openwiki-source-c217dd4aca4c6b85156280b9
     resource: repo://services/worker/package_watch_jobs.py
-  - id: openwiki-source-c72fe7666b876fb3c467bbc6
-    resource: repo://tests/test_mcp_camera_tool_units.py
-  - id: openwiki-source-1da183e643c4daa13baa2ea3
-    resource: repo://tests/test_package_watch_jobs.py
   - id: openwiki-source-4e22c07c013a0c9fef7bd799
     resource: repo://tests/test_vision_delivery.py
-  - id: openwiki-source-7453b8c21404356280ba8cf9
-    resource: repo://tests/test_vision_pipeline.py
-  - id: openwiki-source-c8a9988b6d75896d9b9a89d2
-    resource: repo://tests/test_worker_camera_executor.py
-generated: { by: "codex", at: "2026-12-12T15:04:47.104Z" }
+generated: { by: "codex", at: "2026-12-14T00:34:45.898Z" }
 ---
 
 # Camera and Vision Workflows
@@ -43,19 +45,18 @@ a user.
 
 ## Question and scheduled camera work
 
-The MCP camera tool resolves the caller's access and home context before
+The MCP camera tool resolves the holder's access and home context before
 building a capture request. Ordinary looks try authorized recent Ring images,
-event-history frames, and requested recorded video. Only when these sources
-have no usable media does the executor attempt a live stream, and the
-configured RTSPS or WHEP transport must be explicitly marked verified. Until
-Ring kit verification is recorded, this path returns a clear unavailable
-result. Event-triggered looks request only the frame at the provider event
-timestamp and do not fall back to a later frame or live capture. This timestamp
-association is an integration assumption pending hardware verification.
+event-history frames, and requested recorded video. If these sources have no
+usable media, the executor attempts a live stream only when the configured
+transport is marked verified. Event-triggered looks request the frame at the
+provider event timestamp and do not fall back to a later frame or live capture.
 
-Captured frames pass through in-memory OpenCV quality checks for image
-usability, camera view, and crop changes. If a question requires visual
-analysis, Bedrock is called only when its feature setting is enabled. Its
+Captured frames are processed in memory. Ring's stamped corner overlays are
+masked before camera analysis; delivered snapshots retain Ring's original
+stamp. OpenCV quality checks assess image usability, camera view, darkness, and
+crop changes. If a question requires visual analysis, Bedrock is called only
+when its feature setting is enabled. Its
 system prompt limits the answer to visible, non-identifying scene details and
 rejects identity, routine, intruder, security, or emergency claims. Scheduled
 watches, nightly sweeps, package checks, and storm checks use durable worker
@@ -74,20 +75,17 @@ model, and unclear or low-quality results do not clear a waiting package. Two
 consecutive definite `NO_PACKAGE` classifications are required to close
 Package Waiting.
 
-Per-camera human and vehicle visual checks are opt-in change settings that
-require approval from a different authorized person. At dispatch, the worker
-rechecks the feature setting, active look-in consent, media eligibility, and
-permitted recipients. A check uses a fixed question and accepts only
+Per-camera human and vehicle visual checks remain behind flags. At dispatch,
+the worker rechecks the feature setting, active look-in consent, media
+eligibility, and permitted recipients. A check uses a fixed question and accepts only
 `PRESENT`, `NOT_PRESENT`, or `UNCLEAR`; notifications identify the camera and
 event time. The scene prompt and answer guard exclude identity, occupancy,
 routine, intruder, security, and emergency claims.
 
-Camera-health signals share deterministic quality observations from camera
-work, including scheduled nightly sweeps for cameras with checks enabled. OpenCV
-quality outcomes update camera-health and Alexa sensor state without requiring
-nightly checks to be enabled. Repeated `CAMERA_CANT_SEE` or `CAMERA_MOVED`
-nightly outcomes can create a camera-dark check-in when check-in consent is
-active; explicit darkness can also update the camera-needs-light sensor.
+Camera-health signals share deterministic, deduplicated quality observations
+from camera work. Confirmed offline, blocked or changed view, and explicit
+darkness update camera health and condition alerts; a camera needing light is
+shown in dashboard status. Unconfirmed results do not create a confirmed fault.
 
 ## Live view and media delivery
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cc23c5d9749c07b8e919dca350bf19ff2e3342865bc23c16e602c1a1bee55e4d",
+  "pageVersion": "sha256:89ba324c44ef88fddcba6ace2fabd1ac569de999869a27c0bd8522a8babcd73b",
   "claims": [
     {
       "id": "claim_5102ec9ba1e54c23bcbfa58cc740eabc",
@@ -18,7 +18,7 @@
     },
     {
       "id": "claim_870009df769445efb57330e75279f831",
-      "statement": "The staging MCP inspector compares strict tools/list results against the checked-in contract for twelve human access-level, look-in, and person-at-home profiles plus the system-agent profile.",
+      "statement": "The staging MCP inspector validates tools/list against the generated contract for four holder permission profiles and the system-agent profile.",
       "evidence": [
         {
           "resource": "repo://scripts/check_staging_inspector.py",
@@ -26,67 +26,49 @@
         },
         {
           "resource": "repo://services/mcp/tool_catalog.py",
-          "version": "repo-file-v1:sha256:ad90757763fcbee2d4d1dd96782b5b71fc464d0a8301af22ca2d37b446b2c361"
-        },
-        {
-          "resource": "repo://tests/test_staging_inspector.py",
-          "version": "repo-file-v1:sha256:cada39bdffa9d321f825a11744c277776ee5d4514e1ca24b319f7318b952cde2"
+          "version": "repo-file-v1:sha256:9d88618327b98d943592687bc35c97f36374361bd932f9508334194213518c51"
         }
       ]
     },
     {
       "id": "claim_e42c6d792bd8476ebe9fcb510d8b76d2",
-      "statement": "The Tier 1 gate script runs selected Python, web, contract, and database checks and enforces an initial fixed duration ceiling followed by a rolling p95 budget.",
+      "statement": "The Tier 1 gate runs selected Python, web, MCP contract, and database checks; it applies an initial duration ceiling and then a rolling p95 budget using recent run artifacts.",
       "evidence": [
         {
           "resource": "repo://.github/workflows/tier1-pr.yml",
-          "version": "repo-file-v1:sha256:523399d30c8348cda52cfd2e0887457da27a5cbb193f0bb1269fa3e8fba429f0"
+          "version": "repo-file-v1:sha256:6516d63835c79cd8056628e52a53088dd02e59b980ac12eacc1f0b884fbe34e6"
         },
         {
           "resource": "repo://scripts/run_tier1_gate.py",
-          "version": "repo-file-v1:sha256:a61dea019c1acb121ecc9decb96cba77bb8fb8bb1e74465e2cac79e89c81e61d"
-        },
-        {
-          "resource": "repo://tests/test_tier1_gate.py",
-          "version": "repo-file-v1:sha256:673da4b9fd0bf17dc5049f5bb80750ba866d0b5cbd7aecafcf18fc2919c7c5c7"
-        }
-      ]
-    },
-    {
-      "id": "claim_fccd5066bef44abdbc332a548989c8c2",
-      "statement": "The operations runbook documents procedures for worker readiness, delayed jobs, Ring token failures, provider outages, database recovery, and stuck agent confirmation threads.",
-      "evidence": [
-        {
-          "resource": "repo://docs/runbook.md",
-          "version": "repo-file-v1:sha256:0df6e8168382df4a6b06320a56fed3da2cb438b88d935323e3a489cd1f3fd7e8"
+          "version": "repo-file-v1:sha256:03eb45d7a49436e9132f5d2ced4f31d0aa783962e71a730deb744f3abd126fdd"
         }
       ]
     },
     {
       "id": "claim_87c0594f9e174e5b88f647a91f37306d",
-      "statement": "Focused regression suites cover Ring event routing and metrics, package crop policy, camera health and visual checks, Alexa transition history, and MCP home activity.",
+      "statement": "Focused tests cover Ring event routing and metrics, package crop policy, camera health and visual checks, Alexa current-state answers, and MCP home activity.",
       "evidence": [
         {
-          "resource": "repo://tests/test_alexa_smart_home_transitions.py",
-          "version": "repo-file-v1:sha256:1f4e08dfb7354d8bede9ccb6e064401a9a790a574bdd4d5958d938180310a3e3"
+          "resource": "repo://tests/test_alexa_current_state.py",
+          "version": "repo-file-v1:sha256:6a800d70543d7f1c609422a7fb2834170f4a9e6c609b4c5ba32fe3eb38b66b74"
         },
         {
           "resource": "repo://tests/test_camera_health.py",
-          "version": "repo-file-v1:sha256:fbd5fa0580c59a29363fe568a0815235dcb42d495f7a44498b3de57af0eca4d9"
+          "version": "repo-file-v1:sha256:8ac287f6af5b1f4b72fd244355b367d0c2462c484665da54a63853ba94493bce"
         },
         {
-          "resource": "repo://tests/test_package_detection.py",
-          "version": "repo-file-v1:sha256:4210171a1fb8c354f91daf7d65a45e8cb1009e2f7c967754dcbb704d35cf1e0a"
+          "resource": "repo://tests/test_mcp_home_read.py",
+          "version": "repo-file-v1:sha256:6c266790b555d50dc04c8ad459c7873d38006e9465e073528a0bc9f5ff9df6af"
         },
         {
           "resource": "repo://tests/test_ring_event_visual_routing.py",
-          "version": "repo-file-v1:sha256:642a5364bcbb336def5b2fd4d1b09487134a21304a96e028c805353a1209cf52"
+          "version": "repo-file-v1:sha256:5633880a5126076f5973ec34783f82bd7b3f191113f2df359c7cf56710a2c3ac"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T16:36:57.048Z"
+    "at": "2026-12-14T00:34:45.898Z"
   }
 }

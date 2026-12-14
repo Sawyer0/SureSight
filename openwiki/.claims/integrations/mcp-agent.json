@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:59355580ce4ee5d903384a40878f42787b442080bc91eb4f0986e3ba0fdddd4a",
+  "pageVersion": "sha256:907997e9e1a99f130d547d8457086a831b75c57fd6e772aabdcebc9dcbf7eab1",
   "claims": [
     {
       "id": "claim_a6165df3c950475c950e02f128161846",
@@ -14,19 +14,19 @@
     },
     {
       "id": "claim_c6208d47bd59432abfce14d037201986",
-      "statement": "The MCP catalog exposes a stable seven-tool set and filters tools using access level, look-in permission, and the independent person-at-home flag; its generated contract is checked against role and resident profiles.",
+      "statement": "The MCP catalog advertises three read tools—home_read, media_get, and camera_check—to holder and system-agent profiles; tool execution then enforces current identity and camera permissions.",
       "evidence": [
         {
-          "resource": "repo://evals/mcp_tool_matrix.py",
-          "version": "repo-file-v1:sha256:16c27c48c1caf8648c1fff25c3759a1a80481f5eda4463bf82e863ab0d2b1574"
+          "resource": "repo://services/mcp/authentication.py",
+          "version": "repo-file-v1:sha256:d6474cb7b4a52c1c78277c0d703dbf9b5a00b9e75f044371dc10f8ac96b63695"
+        },
+        {
+          "resource": "repo://services/mcp/camera_tool_access.py",
+          "version": "repo-file-v1:sha256:485231e5e036342eb8b4e297acb4a6b105c68ea0193dc1f098384c9f5cdbbbe8"
         },
         {
           "resource": "repo://services/mcp/tool_catalog.py",
-          "version": "repo-file-v1:sha256:ad90757763fcbee2d4d1dd96782b5b71fc464d0a8301af22ca2d37b446b2c361"
-        },
-        {
-          "resource": "repo://tests/test_mcp_tool_contract.py",
-          "version": "repo-file-v1:sha256:8fbd3854ec47623e2e8ca95d7ba47674cf568286d8d65ac236e6e16d227c2684"
+          "version": "repo-file-v1:sha256:9d88618327b98d943592687bc35c97f36374361bd932f9508334194213518c51"
         }
       ]
     },
@@ -52,15 +52,11 @@
     },
     {
       "id": "claim_c3f892bc664f4916be7d565a6ec66f27",
-      "statement": "The home activity view combines provider reports, sensor transitions, and camera job records while omitting provider identifiers and media.",
+      "statement": "The home activity view combines provider reports, virtual-sensor transitions, and camera job records while omitting provider identifiers and media.",
       "evidence": [
         {
           "resource": "repo://services/mcp/home_read_views.py",
-          "version": "repo-file-v1:sha256:f0770ea877211a1a15b8ee637b8008cb47e8057f04d82709d4806f2b4f20f43a"
-        },
-        {
-          "resource": "repo://tests/test_mcp_home_read.py",
-          "version": "repo-file-v1:sha256:5012739ce632e960e3fdc8981a71755f8d6203db2ee0e20eba0a39a6d76f1a82"
+          "version": "repo-file-v1:sha256:39d4dd7c31aec3fa7fe63fd9b44abad1c868606995215354167a1e557c08c91f"
         }
       ]
     },
@@ -75,20 +71,6 @@
         {
           "resource": "repo://tests/test_agent_graph.py",
           "version": "repo-file-v1:sha256:85a57597a84ca86fc8449df3194d9534a770dcc5fcd1efbc2723ba1e25244dc2"
-        }
-      ]
-    },
-    {
-      "id": "claim_4d9e6e7c6e424d2abe5b27aa5bcce2ec",
-      "statement": "The stable seven-tool MCP catalog now includes an approval-gated setting for per-camera human and vehicle event checks.",
-      "evidence": [
-        {
-          "resource": "repo://packages/suresight_core/changes/contracts.py",
-          "version": "repo-file-v1:sha256:22a4e021b34ea3da35a3b70c67ff606cf9dfeeb9b07cf519f4b537ac6a22e1ba"
-        },
-        {
-          "resource": "repo://services/mcp/tool_catalog.py",
-          "version": "repo-file-v1:sha256:ad90757763fcbee2d4d1dd96782b5b71fc464d0a8301af22ca2d37b446b2c361"
         }
       ]
     },
@@ -113,6 +95,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T16:36:57.048Z"
+    "at": "2026-12-14T00:34:45.898Z"
   }
 }

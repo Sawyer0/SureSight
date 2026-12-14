@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c34ada3911493a369770495e0a6ab8d84d4b42bdefdbad3d4e90fe125f1bc031",
+  "pageVersion": "sha256:4bf61410f8f33385beedfc887d3bfd20a5a645f7c0e824a4750ff621f8bc3097",
   "claims": [
     {
       "id": "claim_2f91d0e170cf49d38d2435bf1054feb0",
@@ -24,29 +24,25 @@
     },
     {
       "id": "claim_b6c4dbffb6704508b10454cc9f4346d1",
-      "statement": "Ring package_delivery events open per-camera Package Waiting without capture or model analysis, while later eligible event checks are gated by subtype, cooldown, quality, crop change, and battery budget.",
+      "statement": "Ring package_delivery events open Package Waiting without camera capture or model analysis. Each package incident permits at most three later follow-up pairs, subject to subtype, cooldown, quality, crop-change, and battery-budget gates.",
       "evidence": [
         {
-          "resource": "repo://services/worker/package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:fc2cf62f04afe4ad8679d223ffac8071e1967c7e2d48c90ba60cab306fa1616b"
+          "resource": "repo://packages/suresight_core/alembic/versions/039_package_followup_caps.sql",
+          "version": "repo-file-v1:sha256:baa1048bc5b25e1d48d0608e10493231d740ea27b637a7f98053711afcde199d"
         },
         {
-          "resource": "repo://tests/test_package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:57542fc725da720e825ad36d0000e5cd37d315721dfef2304d79362550a4feb9"
+          "resource": "repo://services/worker/package_watch_jobs.py",
+          "version": "repo-file-v1:sha256:299b5f2a01a09ad335b363f08fe0355a679579f2733db6f5a082054afd617e78"
         }
       ]
     },
     {
       "id": "claim_1201d895b8ce4b31b84e7c35aae0359e",
-      "statement": "Per-camera human and vehicle visual checks require opt-in configuration, active look-in consent, and an event-associated frame, and return bounded non-identifying results.",
+      "statement": "Per-camera event visual checks remain feature gated, require active look-in consent, use an event-associated frame, and return a bounded visible-scene answer.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py",
-          "version": "repo-file-v1:sha256:3090336877c8722a950ebaee1de4b47e9fb4a391cde8c2e1cc686b4dd9764019"
-        },
-        {
           "resource": "repo://services/worker/event_visual_checks.py",
-          "version": "repo-file-v1:sha256:7a0923de1cfa4adf13539fca1dea3e0afc47ff66d1adaa765f436932ef048d2a"
+          "version": "repo-file-v1:sha256:44ab88be0c77ea6d2900bfc39e6b46176feab70f26791c51a2a58f23e1ba4fb9"
         }
       ]
     },
@@ -56,17 +52,17 @@
       "evidence": [
         {
           "resource": "repo://services/mcp/home_read_views.py",
-          "version": "repo-file-v1:sha256:f0770ea877211a1a15b8ee637b8008cb47e8057f04d82709d4806f2b4f20f43a"
+          "version": "repo-file-v1:sha256:39d4dd7c31aec3fa7fe63fd9b44abad1c868606995215354167a1e557c08c91f"
         },
         {
           "resource": "repo://tests/test_mcp_home_read.py",
-          "version": "repo-file-v1:sha256:5012739ce632e960e3fdc8981a71755f8d6203db2ee0e20eba0a39a6d76f1a82"
+          "version": "repo-file-v1:sha256:6c266790b555d50dc04c8ad459c7873d38006e9465e073528a0bc9f5ff9df6af"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T16:36:57.048Z"
+    "at": "2026-12-14T00:34:45.898Z"
   }
 }

@@ -5,7 +5,7 @@ description: Explains PostgreSQL-backed worker jobs, lease-fenced claiming, retr
 tags: [jobs, worker, scheduling, reliability]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T16:36:57.048Z
+    at: 2026-12-14T00:34:45.898Z
 sources:
   - id: openwiki-source-3e1854aeff5322618d913af7
     resource: repo://packages/suresight_core/alexa/smart_home_store.py
@@ -25,7 +25,7 @@ sources:
     resource: repo://tests/test_worker_ring_webhook_followups.py
   - id: openwiki-source-ad7ba2299bc89307ab93c17c
     resource: repo://tests/test_worker_supervision.py
-generated: { by: "codex", at: "2026-12-12T16:36:57.048Z" }
+generated: { by: "codex", at: "2026-12-14T00:34:45.898Z" }
 ---
 
 # Durable Jobs and Scheduling
@@ -56,9 +56,8 @@ check-in, emergency, and Ring-link notification failures.
 
 The runner dispatches known job kinds to deterministic handlers, persists
 results, and records safe error codes. A periodic reconciler materializes
-check-in and camera schedules, enqueues sweep deadlines, reconciles stuck
-camera children and deliveries, evaluates SLOs, closes exhausted emergencies,
-prunes old jobs, and updates queue metrics.
+camera schedules, enqueues sweep deadlines, reconciles stuck camera children
+and deliveries, prunes old jobs, and updates queue metrics.
 
 Worker loops report heartbeats and success to `LoopHealth`. Transient failures
 use capped exponential delays and repeated failures mark the loop degraded.
@@ -74,8 +73,9 @@ event type and subtype into camera feature routing; missing and unfamiliar
 subtypes are preserved instead of being replaced with a guessed category.
 Ring `button_press` events are recorded as distinct doorbell activity and
 acknowledged without creating a motion camera follow-up. Package-delivery motion
-opens Package Waiting without capture or model analysis; eligible later motion
-checks apply the per-camera cooldown and battery look limit before capture.
+opens Package Waiting without capture or model analysis. Later follow-up looks
+are queued in pairs and capped at three pairs per incident; eligible motion
+checks also apply the per-camera cooldown and battery look limit before capture.
 Alexa virtual-sensor transitions also use request-scoped idempotency when a
 single state update is retried.
 
@@ -83,11 +83,11 @@ single state update is retried.
 
 `tests/test_worker_runner.py` and `tests/test_worker_job_records.py` cover job
 claiming, dispatch, records, and trace context. `tests/test_worker_supervision.py`
-checks backoff, readiness, and fatal-loop handling. The runbook documents dead
-job inspection and authenticated requeue procedures; operators should not
-update job rows directly or manually repeat notification sends.
+checks backoff, readiness, and fatal-loop handling. Dead-letter inspection and
+retry operations must use supported worker operations rather than direct row
+edits.
 
-Related workflows: [Check-ins and Escalation](check-ins.md) and [Camera and
-Vision Workflows](camera-vision.md). See [Persistence and Authorization](../architecture/persistence.md)
+Related workflows: [Camera and Vision Workflows](camera-vision.md). See
+[Persistence and Authorization](../architecture/persistence.md)
 for database roles and [Testing and Operations](../operations/testing.md) for
 migration and CI gates.

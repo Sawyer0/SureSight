@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fd2ded7a279aeb65a4023bc9827d89bbb664f4554724405d0465796de331f350",
+  "pageVersion": "sha256:7695b8ffb9f1ca3fa55e9bdbdeab713528e4bbbe8feeb8b0074738222025fe2a",
   "claims": [
     {
       "id": "claim_b29081ee19ca45c18bee392e0b085230",
@@ -18,29 +18,29 @@
     },
     {
       "id": "claim_a0fff3275d224094bd9fe9cc3a84beeb",
-      "statement": "Alexa virtual sensor state changes enqueue alexa_change_report jobs, and worker check-in processing opens the check-in trigger and schedules a reset.",
+      "statement": "Virtual sensor state changes enqueue durable alexa_change_report jobs; V1 Alexa answers current camera health and Package Waiting questions through deterministic database queries.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/alexa/smart_home_store.py#L326-L390",
-          "version": "repo-lines-v1:sha256:35d5fd27aefe456f5b57a6eb4cc5a502e9c2cf47f0ba871025d40c497811c8bf:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkYzM4N2I2Yjg5M2ZjYTY5ZDc4NzZkYTRiZWNjZDIxOTgyZjFlYjBjNTE0ZTYwNTNhNDQzYmQ4ZTdkNjliNTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1ZTg2ZjM0MDUzYTAwZjZhMTJkMmNjODQ1ZTM3YjkwNzk4YzA5Yzk4NzViMzBiYzM0ODUxNGRjZTJiOTcxZjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMxZGRlN2M4MjFmZmY1Zjc1NWNjYjE4MzgxNTEyNTU1MzE1ZWUzZWUxMTg3YjQ5OWRmYzNiYWI1YmM0MjA4MGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1OTkzYjJiMmI2NDMxYzMyMjA0ODQ2N2U1ZDlhZjk1ZDFiMzEwMzE1YmY1NjRjNzdmZmNlNWQwOTBhOGZkOTYifQ"
+          "resource": "repo://packages/suresight_core/alexa/smart_home_store.py",
+          "version": "repo-file-v1:sha256:e8feec2abb9b5102f21339850d9d0ebdd3a10a564ac67cea2636a8d131c28902"
         },
         {
-          "resource": "repo://services/worker/checkin_jobs.py#L210-L250",
-          "version": "repo-lines-v1:sha256:79ed68515721e33eea9960a532501ccd13a5accbff83ee2a222a17683d181d8f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkODA3ZGE1ZGQ0ZmRhMWUxOGQ4MWY0YjhiZTE5YzcwMTc3YWI5ZDk2NzNkOGY4NTI1MDQ0MzQ4ZmJiMzQ1MTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkN2ZmYzg4OWZhMjJlZjYyZWM5Njc0NTM1NWRmOTE1MzA5ZTcyYTMxNzhkYmY1ZDUyN2JlM2ZmOWNjMjIwNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3OTE5ZDQ3OTI3NDAxMzg1NWE4ZWE2M2NkYWZiYTBmYWY5MDViNWNjYTlmN2FjMDA2ZWVlYWM2ODc3ZmJkMTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlZmRhMGY1MDI0N2YyNDA3MjA2YzgzZDMyNjQ4NmQzODgzMDhlZmVhYTMzYTAxN2IxM2Q4NmEzZTQ1M2Y4MWIifQ"
+          "resource": "repo://services/api/alexa_intents.py",
+          "version": "repo-file-v1:sha256:3e483c16583c351fde0957cad7183f2dedf5818acac2cac69ca8c3164b555d7c"
         },
         {
-          "resource": "repo://tests/test_alexa_smart_home_triggers.py#L80-L160",
-          "version": "repo-lines-v1:sha256:bca068f1af017b984030105885f751949d205e589302ad08a61bba7422091dc0:eyJzZWxlY3RlZExpbmVDb3VudCI6ODEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViYmQ5ZTdlNDdmNDE1OWNiZTlhZjllN2ViYzlmMjQyYzUzZmRmNDdhMDg1N2Q3NjdiOTM4ZDFjYWZmMjllYWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM4MDJjZDA5MzM4YmVmYmI0MDI3ZjgzOWNmOWY2N2E3Nzc2NWNhMTE1ZmQ5ZTIxODY1ZGEyMTU3OWUxYWJkZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1MGQyYzQ0ZjZkYTQzMjViOWQ1MTIyOTVhN2NkM2YwNzc5YmM2YzkyNGFjNWQ0ZTMyNzY2YzNjOTc1N2Q2M2UifQ"
+          "resource": "repo://services/api/alexa_persistence.py",
+          "version": "repo-file-v1:sha256:2b1f04b5e0f85533d76dd303a634e76a08ac8d2492a19655a1b2453143bbd155"
         }
       ]
     },
     {
       "id": "claim_bfb17d9b6fda4d4e94478e44664134fe",
-      "statement": "The Alexa Smart Home client sends ContactSensor ChangeReport events and applies bounded retry behavior to HTTP 429 responses.",
+      "statement": "The Alexa Smart Home client sends ContactSensor ChangeReport events and retries HTTP 429 responses using bounded spacing.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/alexa/smart_home.py#L1-L160",
-          "version": "repo-lines-v1:sha256:01ebf716f1a965524ba5fee5dfef1183814a8c032642796862585514b1642279:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4ZjE5NDU4ODc0MDg3OWEwZjBkNzJiZWRlYjFmMzNiYTI3YTk0ZmNhOTUwNTE5NGJmMTg1MzJiYjkyMmMxNDg0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJiZWNiZjQ1MGZhYjhjZjliNjZhZjhkOTYyMTgwM2ZlMGQ5MzU0MzliOTA3YzIzNjQyZDI4NTFkNGQwOGQ0MDk3IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyNDRlZTM3NjllMzQwOTRjNTgyNDExY2VhZmY2Yjk0YTc3N2VjNDJmOTAzMDU0MGFkMGQwYmZmYTZiMTgwYmUzIn0"
+          "resource": "repo://packages/suresight_core/alexa/smart_home.py",
+          "version": "repo-file-v1:sha256:f13ceaa1253d9d78e74d6f69a02b87719f56d5998ceb26cdcc8af6b27643d39b"
         }
       ]
     },
@@ -57,6 +57,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T16:36:57.048Z"
+    "at": "2026-12-14T00:34:45.898Z"
   }
 }

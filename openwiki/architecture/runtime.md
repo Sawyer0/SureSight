@@ -5,16 +5,16 @@ description: Maps SureSight's web companion and four Python services, their runt
 tags: [architecture, runtime, services, boundaries]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T16:36:57.048Z
+    at: 2026-12-14T00:34:45.898Z
 sources:
+  - id: openwiki-source-329c272a40970e5f7f1d520c
+    resource: repo://docker-compose.web-e2e.yml
   - id: openwiki-source-b79fbbd921df689b4bbdc82f
     resource: repo://docker-compose.yml
-  - id: openwiki-source-115b2dad781e2a2c5b5a980d
-    resource: repo://docs/architecture.md
   - id: openwiki-source-f924e0d8c2feb3771a15324b
     resource: repo://packages/suresight_core/alexa/camera_health.py
-  - id: openwiki-source-23775c3de52f3ab95a13cb8b
-    resource: repo://README.md
+  - id: openwiki-source-ee4790e7cfb333eace9d7789
+    resource: repo://packages/suresight_core/db/pools.py
   - id: openwiki-source-80dc280232bf8233ed0a9dbc
     resource: repo://services/agent/main.py
   - id: openwiki-source-40889fd86aa33436d200cc60

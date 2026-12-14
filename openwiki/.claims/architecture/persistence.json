@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d94e50e78e5005747a7d5d7e026c5ef2b4fe7a6089ebe838094de23e23e1d4e4",
+  "pageVersion": "sha256:c1ed1a6cdd02383e808db5768274077c0c23469e6a32cbcf133f174c5d6a1182",
   "claims": [
     {
       "id": "claim_4359debdf8e34cf889738cbc6a0c264a",
@@ -32,19 +32,11 @@
     },
     {
       "id": "claim_be4990790a2c4470885bcba3010d5afb",
-      "statement": "MCP validates a short-lived signed member token and rechecks current accepted membership, including access level, person-at-home flag, and look-in permission, against PostgreSQL.",
+      "statement": "V1 member MCP sessions require an accepted holder membership, while the system_agent role is the explicit non-member session.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/authz/membership.py",
-          "version": "repo-file-v1:sha256:a4899710e2211916d084892232fbed4fe0eb1701a7a50484f48c0d7a2294318c"
-        },
-        {
-          "resource": "repo://packages/suresight_core/authz/session_tokens.py",
-          "version": "repo-file-v1:sha256:829f3daa501c4ff9384ddc9764488670eeeb76b864b013ce54898882962509ea"
-        },
-        {
-          "resource": "repo://services/mcp/authentication.py",
-          "version": "repo-file-v1:sha256:d6474cb7b4a52c1c78277c0d703dbf9b5a00b9e75f044371dc10f8ac96b63695"
+          "resource": "repo://packages/suresight_core/authz/membership.py#L10-L20",
+          "version": "repo-lines-v1:sha256:0a3eaf5f21ed20453da5ce3e37eb7a75aab8399df7b8ab25649d476a1343c364:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhMWE4MjVjZjJkM2I5MTJmN2FlZWY1MTVjNjhjNTJmN2I4NmM1YWI0YjljZTM3MmZhZGRjZDEzYWUyYjVjNzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2MTAwODc2ZjA4Njk0MjQyZTcwMmY4NTAwZjAyZjY2ZjA2ODhjODgyNjlkODMxZGIwNmIxN2EwYTY0NmU2ZjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQwMGVmZjYyYWJjYWEzMGY0OGQ1NzI2ZWYyYzhhMTEyYmU4ZjcwNjY2OTUzZmYyNjdlOTJlNzE0NjAwODQ5NTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlkOTIzYmY0NGUwMTU5NDA3MjIwMTE2MDY3NDM0ZjBkNDY5NWQ5NGRmNzU0Y2U4ZGYwNWM0NmQyYmFiMGRkMDAifQ"
         }
       ]
     },
@@ -68,7 +60,7 @@
         },
         {
           "resource": "repo://packages/suresight_core/ring/home_activity.py",
-          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
+          "version": "repo-file-v1:sha256:d3b8316b859daf4d91965f6532e0022704924f64f295cc8e01faf77242758e29"
         }
       ]
     },
@@ -82,7 +74,7 @@
         },
         {
           "resource": "repo://packages/suresight_core/alexa/smart_home_store.py",
-          "version": "repo-file-v1:sha256:59391d195363b659c05e1bc51d2a02298839f99b594c192077caf23926c539b5"
+          "version": "repo-file-v1:sha256:e8feec2abb9b5102f21339850d9d0ebdd3a10a564ac67cea2636a8d131c28902"
         }
       ]
     },
@@ -96,7 +88,7 @@
         },
         {
           "resource": "repo://services/worker/package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:fc2cf62f04afe4ad8679d223ffac8071e1967c7e2d48c90ba60cab306fa1616b"
+          "version": "repo-file-v1:sha256:299b5f2a01a09ad335b363f08fe0355a679579f2733db6f5a082054afd617e78"
         }
       ]
     },
@@ -110,7 +102,7 @@
         },
         {
           "resource": "repo://packages/suresight_core/alexa/camera_health.py",
-          "version": "repo-file-v1:sha256:66a4d83872a17f2f2d439732bfbcc1ca5da423ec2a23765e5bde8e573f96735a"
+          "version": "repo-file-v1:sha256:3125cc814525e173895591b2d461229d972c93e14d1069499f7e9fd4d5f90a02"
         }
       ]
     },
@@ -120,39 +112,43 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/ring/home_activity.py",
-          "version": "repo-file-v1:sha256:f16bc26b0349351a3afc88d048c20c9a479a6cc5c8841f2aaac2acd8205b472f"
+          "version": "repo-file-v1:sha256:d3b8316b859daf4d91965f6532e0022704924f64f295cc8e01faf77242758e29"
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:41699f296fc659bf8e0ac5a79ebcb03382ecadf1dd698782f642b55d8f5c009e"
+          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
         },
         {
           "resource": "repo://services/worker/worker_metrics.py",
-          "version": "repo-file-v1:sha256:f3cf8bc14bd4d209524b05e253a5d95ed475634477ef36a45c6e4ddb5189e263"
+          "version": "repo-file-v1:sha256:4099537dfc93f8ddb0da69092bfdc4cde254a44aebfa9fcc0787dc332da16454"
         }
       ]
     },
     {
       "id": "claim_fb986dcab3214e7fbeb2d3783efec5ad",
-      "statement": "Package looks require a new event after a 60-second per-camera cooldown; battery cameras are capped at 12 automated looks per home-local day, and Nova Lite runs only after quality checks and a qualifying package-drop-zone crop change.",
+      "statement": "Package Waiting reserves at most three follow-up pairs per incident, uses a 60-second per-camera motion cooldown, and reads the package wait duration from a per-home setting defaulting to three hours (1–24 hours). Battery looks have a code-level cap of 12 per home-local day; battery support remains feature-gated.",
       "evidence": [
         {
-          "resource": "repo://services/worker/camera_executor.py",
-          "version": "repo-file-v1:sha256:ec74803541277aa57bbc7f8a4845465f9b1b82227a3bd50f6c831a395ad40f1d"
+          "resource": "repo://packages/suresight_core/alembic/versions/039_package_followup_caps.sql#L1-L9",
+          "version": "repo-lines-v1:sha256:baa1048bc5b25e1d48d0608e10493231d740ea27b637a7f98053711afcde199d:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNWE4ZjYwNTk0OTBkMDViYWU2M2ZkNmYzOWU5ZDdkMWU4ZDc2Yjg0Y2IzNTFiNTgyYTM4MjBlYjY5YjYzNTI2MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYmZjMTI2YjM3MDRmMzM1ODRmNGI1YjUzZTI5Njg5YTk0NmM4MzhlY2Y3NjNkNjRjMTllYWY1ZTcyMjg0NDY3NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         },
         {
-          "resource": "repo://services/worker/package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:fc2cf62f04afe4ad8679d223ffac8071e1967c7e2d48c90ba60cab306fa1616b"
+          "resource": "repo://packages/suresight_core/alembic/versions/041_condition_alert_outbox.sql#L18-L20",
+          "version": "repo-lines-v1:sha256:d626ef81e0fa04ea6a7f5f210401a0ce4e3817bff97e33ecd1089288d7b93487:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2E1YzMwNDU5YzFjZWJhMjQ0YmRhYTg0OGJkMDQxN2U5ZDk4YjhhNzlhYWY4ZmIyZWViMDY2NzgzNzg5OGQzZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzM4MDE1ZWU1MDE5MTIxYzFjOGI0NTE0NTMzN2Q3MWZkNzMwMTQ1YWYxOTUzMTg5NGViZmM5NWYxMzQ0YTgyMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNkOWM3YTlkZGEyYjFjOTUzMjU0MmY0ODI0OGNlODk2NGEwYWVkNTkxNTg1NWU3MTE0MDA0ZGI1NDMzZWNmNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDg5MzJkMWI5YTVjMmJjMjY0ZTE4NjNmZTI4NGEzYWU4OTk3NmE1YTA2OGVkMGUzMmNjMmFlNGZjMTkzOGZmNiJ9"
         },
         {
-          "resource": "repo://services/worker/watch_state.py",
-          "version": "repo-file-v1:sha256:334d324820e853a4a857a299b27dabbfac65945d084f9c61c6e2eb3a028f53fa"
+          "resource": "repo://services/worker/package_watch_jobs.py#L36-L38",
+          "version": "repo-lines-v1:sha256:6cbdc04b7873e80c17c07cf4a842ab763612ce958c978edd17f94627dc22628b:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODMwM2U2YTM5MDFkZGZiNmUwYmZlYmMxZWZmMTdmYjJhNjNmZTFmMGM0MTBmOGRjNWE0Y2ZmMTQwMGRiNTc1YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTQ4MmNkZDE4YTZiNGZkMGQwMDc2ODY1ODc4N2ViYTQzNjZiZjNkNjM5ZDU0NTFiMDdjMzk0ZjlkYWM5Njg1OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODY1ZTZiNGE1YzI1NmRjOWYxYjRiNmQ0MjRiMzE5ZjlhNDQ2ZWVmNGU2NmY1NTZiZWVhMmNlYzc1OWZkOThhMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWE4YjljYzBmYmZkZTZjZmUwZGI2MWUxMGM4YWZhOTM3ODg0OTFlNjllZWJkZGEyMmQ1ZmM5ZTM4OTE4M2UzNiJ9"
+        },
+        {
+          "resource": "repo://services/worker/watch_state.py#L1-L35",
+          "version": "repo-lines-v1:sha256:54490665a6fc4f65116e5ed6e9ba20bb015b5538b1a4116c7119efa9c28ed998:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1ZTdjYzE4M2MzM2M5ZjUxMDk5NTAyYmQ4ZGRjOTE5NzZmYTYyNGZhZGE1ZDdhNWZkZDc4OTJhMjZhZWRmMzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxYjI5ZWViYmExMDcyMzc4MTY5MTczZDZjODI2ZTAyODlhYzhiNzc2MzQ3ZjBhNDIxODNlNWQxOWEzZGRmNGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJiOWM0YjE0MGZmOGU3NjNjOGNiOTY0NGZjMDlhMGU1NDYzMWE3ZjMyZWZhOThhMDUzNGY0NmE4MjRiMjRhOTgifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T16:36:57.048Z"
+    "at": "2026-12-14T00:34:45.898Z"
   }
 }

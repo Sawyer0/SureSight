@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0f1a4f8d35958c40b5b26b4223f36479bc7b2c554b085d60d178574de396b3fd",
+  "pageVersion": "sha256:23e2da9bf796ed47edbd92927809530345c1cda4612b6548538bce42a8fe0075",
   "claims": [
     {
       "id": "claim_079ebfb09c984cb397a19d9e14844e8d",
@@ -18,11 +18,15 @@
     },
     {
       "id": "claim_5854819311db42b593941abc7fa61de9",
-      "statement": "Ring subscription coverage is resolved per location: active paid coverage becomes active, active trial coverage becomes trialing, and missing or inactive coverage becomes lapsed; paid features require active or trialing status.",
+      "statement": "Ring camera coverage is the union of active device-scoped and location-scoped subscriptions. Device coverage is cached per camera; paid features require active or trialing coverage, and missing or inactive coverage fails closed as lapsed.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/billing/subscriptions.py#L1-L145",
-          "version": "repo-lines-v1:sha256:3cffa2665c0830262151cb6edc30206b8a2b6e850a67d7167c3080e2c5f23679:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQ1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzODU0ZWM3YWEyNjNkMWY1MjVmMDMxMTAxODFlZDFhODVkNzc3OWI3MDYzNjQ3ZmY4ZDQyMmM1MjRjYWI2ODllIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiZjRmYjE3NGNmN2Y2ODBiMjZmNWY3MTgzMDI5ZDI4M2MxZWEzMjNkODg5ODMwZjg0YjdkZDdiYzFhMTExMDRiIn0"
+          "resource": "repo://packages/suresight_core/billing/coverage.py",
+          "version": "repo-file-v1:sha256:ff3ec4af94fbc8a394e51dda39ee021ce5d8375586c0e15a6cffd380ece8acf1"
+        },
+        {
+          "resource": "repo://packages/suresight_core/billing/subscriptions.py",
+          "version": "repo-file-v1:sha256:bd9bd405ebe600b5b19626d7c90eb32183fcc4f10c0ce4b3e386fa604cf51a54"
         }
       ]
     },
@@ -39,6 +43,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T16:36:57.048Z"
+    "at": "2026-12-14T00:34:45.898Z"
   }
 }

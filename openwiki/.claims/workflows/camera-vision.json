@@ -1,18 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0a84f3bbd1c8884fa823be037e5eae5f2cc7219234779fa18d005e6e0159b40d",
+  "pageVersion": "sha256:a7bad98a0b900db88012b31fa81bf7fdb08fb7680c1a3c4d5c37068d0717a349",
   "claims": [
     {
       "id": "claim_624cedd7af424e14bd4aa981f665ac45",
-      "statement": "Camera capture tries recent images, event-history frames, and recorded video before a live stream, which is rejected unless its transport is explicitly verified.",
+      "statement": "Camera capture tries authorized recent images, event-history frames, and recorded video before attempting live capture; live capture is permitted only when the configured transport is verified.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/vision/capture.py#L1-L95",
-          "version": "repo-lines-v1:sha256:9747752588117fd07b940c756a23bf360d32eef5bd92fbd1a5b47173b082dc52:eyJzZWxlY3RlZExpbmVDb3VudCI6OTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MGQwYTEyODEyZGVmODUwMGJjZWU2YmE4OTYzYWFhZDQxYmYzMDliZTQ0YWE5MTljNzExZjIxMDg0MjRhNjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmNmNlYzkxMjQwZjhmNjVlZDM3Y2QyYjc0NTMzZjZjZjgzMGZhYThjMjljZTAyMzU1OGFlZTZkOTU4NDI3MTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNlZmEwYTM4YWEwZGE1ZDdlYjVkMjQ4OTAzYTRkYjQ3ZDRlNjI4NTNmYTQ2NmMzMmU5OWRhZWE1MWEzNmI5YmIifQ"
-        },
-        {
-          "resource": "repo://tests/test_vision_pipeline.py#L1-L100",
-          "version": "repo-lines-v1:sha256:8c7657e11d74397a41c4f7cd39f216d33742bf18bb8606f5618eed5a2a7991a2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1Mzg0YmZkYjJkZjM4MGI2NTU3Y2M3YTcxZDE2ODkxNDE1YmNjYWE4NzY5OTQwNmUyMzZmNzUyYzY0MTUzODlmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1ZWE3Yzk4Y2MzYzgxY2YzMGE5ZTg5MmRhZDQ2YjIwZDAxMWVjZGZkZjVlYWQxM2U3M2ZkOTk3YWUzZDdjZmVkIn0"
+          "resource": "repo://packages/suresight_core/vision/capture.py",
+          "version": "repo-file-v1:sha256:b915433746117cb7083c8c800697c2e78198ac4caac6beb0365bef647d1390d3"
         }
       ]
     },
@@ -42,25 +38,21 @@
     },
     {
       "id": "claim_1fd7f7eb0c4342bda126c7461caa1afc",
-      "statement": "The camera executor does not persist raw frames and reports live capture as unverified when recent media is unavailable and hardware verification is absent.",
+      "statement": "The camera executor keeps raw frames in memory and reports live capture as unverified when recent media is unavailable and live transport verification is absent.",
       "evidence": [
         {
           "resource": "repo://services/worker/camera_executor.py",
-          "version": "repo-file-v1:sha256:ec74803541277aa57bbc7f8a4845465f9b1b82227a3bd50f6c831a395ad40f1d"
+          "version": "repo-file-v1:sha256:924d7bda4797ac009abb2400d1455c73327fc24467cdc6ea1ab335a307572a62"
         }
       ]
     },
     {
       "id": "claim_eee30c8a2e1743cdbaeaec057e562e37",
-      "statement": "Event-triggered camera checks request a frame at the provider event timestamp and return unclear when that associated frame is unavailable, without falling back to a later frame.",
+      "statement": "Event-triggered camera checks request media at the provider event timestamp and do not fall back to a later frame when the associated frame is unavailable.",
       "evidence": [
         {
           "resource": "repo://services/worker/camera_executor.py",
-          "version": "repo-file-v1:sha256:ec74803541277aa57bbc7f8a4845465f9b1b82227a3bd50f6c831a395ad40f1d"
-        },
-        {
-          "resource": "repo://tests/test_worker_camera_executor.py",
-          "version": "repo-file-v1:sha256:f160930a7efb917c5391088185f66e3ee358ceea479790c6a4a12c3bdcf8b13d"
+          "version": "repo-file-v1:sha256:924d7bda4797ac009abb2400d1455c73327fc24467cdc6ea1ab335a307572a62"
         }
       ]
     },
@@ -69,12 +61,8 @@
       "statement": "Configured human and vehicle checks use fixed questions and accept only PRESENT, NOT_PRESENT, or UNCLEAR responses, with unsafe claims converted to UNCLEAR.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py",
-          "version": "repo-file-v1:sha256:3090336877c8722a950ebaee1de4b47e9fb4a391cde8c2e1cc686b4dd9764019"
-        },
-        {
           "resource": "repo://services/worker/event_visual_checks.py",
-          "version": "repo-file-v1:sha256:7a0923de1cfa4adf13539fca1dea3e0afc47ff66d1adaa765f436932ef048d2a"
+          "version": "repo-file-v1:sha256:44ab88be0c77ea6d2900bfc39e6b46176feab70f26791c51a2a58f23e1ba4fb9"
         }
       ]
     },
@@ -84,21 +72,21 @@
       "evidence": [
         {
           "resource": "repo://services/worker/event_visual_checks.py",
-          "version": "repo-file-v1:sha256:7a0923de1cfa4adf13539fca1dea3e0afc47ff66d1adaa765f436932ef048d2a"
+          "version": "repo-file-v1:sha256:44ab88be0c77ea6d2900bfc39e6b46176feab70f26791c51a2a58f23e1ba4fb9"
         }
       ]
     },
     {
       "id": "claim_863a65fb279f40c0ab4e0dfa3bd62494",
-      "statement": "Ring package checks skip other_motion and vehicle events, limit motion looks to one per camera per 60 seconds, and apply the battery daily look cap before capture.",
+      "statement": "Ring package checks skip other_motion and vehicle events, limit eligible motion looks to one per camera per 60 seconds, cap follow-ups at three pairs per incident, and apply the battery daily look cap before capture.",
       "evidence": [
         {
-          "resource": "repo://services/worker/package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:fc2cf62f04afe4ad8679d223ffac8071e1967c7e2d48c90ba60cab306fa1616b"
+          "resource": "repo://packages/suresight_core/alembic/versions/039_package_followup_caps.sql",
+          "version": "repo-file-v1:sha256:baa1048bc5b25e1d48d0608e10493231d740ea27b637a7f98053711afcde199d"
         },
         {
-          "resource": "repo://tests/test_package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:57542fc725da720e825ad36d0000e5cd37d315721dfef2304d79362550a4feb9"
+          "resource": "repo://services/worker/package_watch_jobs.py",
+          "version": "repo-file-v1:sha256:299b5f2a01a09ad335b363f08fe0355a679579f2733db6f5a082054afd617e78"
         }
       ]
     },
@@ -107,22 +95,50 @@
       "statement": "Configured visual check results include the camera name and event time, while unsafe or identifying model answers are returned as UNCLEAR.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/vision/bedrock_vision.py",
-          "version": "repo-file-v1:sha256:3090336877c8722a950ebaee1de4b47e9fb4a391cde8c2e1cc686b4dd9764019"
-        },
-        {
           "resource": "repo://services/mcp/camera_check_tool.py",
-          "version": "repo-file-v1:sha256:7202997607abd5e5080a86098f70e8dcf3fbcce8557601e855068868b50f856e"
+          "version": "repo-file-v1:sha256:3542d6a0395a3a18f5ef7063c3569822909233c87c29d2859746d9fb87a32729"
         },
         {
-          "resource": "repo://tests/test_mcp_camera_tool_units.py",
-          "version": "repo-file-v1:sha256:170fd4495271561aed1e273b3d25aa950e3b2dc106903ce3100f7ac9a6ed9f5f"
+          "resource": "repo://services/worker/event_visual_checks.py",
+          "version": "repo-file-v1:sha256:44ab88be0c77ea6d2900bfc39e6b46176feab70f26791c51a2a58f23e1ba4fb9"
+        }
+      ]
+    },
+    {
+      "id": "claim_0cf69da0e2ee4888a3ff878115d9cf09",
+      "statement": "Ring watermark corners are masked on in-memory analysis frames; delivered snapshots preserve Ring's stamped original.",
+      "evidence": [
+        {
+          "resource": "repo://packages/suresight_core/vision/ring_watermark_mask.py",
+          "version": "repo-file-v1:sha256:49e34ce97466f482df398e943471a68ce2fadae948fc37cc08202d1a844ee9a4"
+        },
+        {
+          "resource": "repo://services/worker/camera_executor.py",
+          "version": "repo-file-v1:sha256:924d7bda4797ac009abb2400d1455c73327fc24467cdc6ea1ab335a307572a62"
+        }
+      ]
+    },
+    {
+      "id": "claim_e2e1c18ed25f4bc6b545d47d11c25abc",
+      "statement": "Confirmed darkness is recorded as camera_needs_light and appears in the camera dashboard status.",
+      "evidence": [
+        {
+          "resource": "repo://apps/web/src/components/HomeView.tsx",
+          "version": "repo-file-v1:sha256:8aaa86a1332101344ee4636ffc263321f37fc7e3eb8b4c916d3a6126955b646a"
+        },
+        {
+          "resource": "repo://services/api/routes/camera_dashboard.py",
+          "version": "repo-file-v1:sha256:d63fa09652404d21b82a4943c523813f84157ba0a56253b62655a036397f6fc0"
+        },
+        {
+          "resource": "repo://services/worker/camera_dark.py",
+          "version": "repo-file-v1:sha256:e5673f8acc7e32692be15e62ac5e005994e27bb977bf1b2017c432ebed084b8c"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T16:36:57.048Z"
+    "at": "2026-12-14T00:34:45.898Z"
   }
 }

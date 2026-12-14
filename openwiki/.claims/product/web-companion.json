@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:52a3694bef09b9c95bcf4cb3333fa180e0cd7ae8f8cf38e3beb084d6765c3d1f",
+  "pageVersion": "sha256:00e1a2691d0fdf49003a88ca7b9655c001d2cc21aa1c2f16a5350bcb14fcf5a6",
   "claims": [
     {
       "id": "claim_192895d227a846afb2148f943692feff",
       "statement": "The browser API client requires an explicitly configured API URL, enforces HTTPS outside localhost, includes browser credentials, and validates response bodies with Zod schemas.",
       "evidence": [
         {
-          "resource": "repo://apps/web/src/lib/api.ts#L1-L95",
-          "version": "repo-lines-v1:sha256:49fafdfc8db19e9b64de2b3a032b5ddaaa77c4159097359c9d641a9b5db75ec3:eyJzZWxlY3RlZExpbmVDb3VudCI6OTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxNDUyODY0YjBkOTZlZmU4NjkxNmZmNzQ1YTBmNzdhYzcwYjMyNjU4NWMwZWFmNWMzNGY5ZTRhNGY2ZmJmNjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4MDcwZDljOGM2YWY1MmZhMDc5ODMwY2Q0ZTViMDdiZmJhZTNkZjdjYTg0ZDQ1MTZmNDU1YzVjMDQ3MmExY2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg0YzU0ZmRhNDM4Yjg0NDg3NjMwNzkwOGM4YTFhYWNjODUwYTI1OTc4MTI0MGE0MTFhNjU3YzBlZWJmYmNkODkifQ"
+          "resource": "repo://apps/web/src/lib/api.ts#L1-L117",
+          "version": "repo-lines-v1:sha256:ea0e75c73d583b58c900023441a93289dfd18d2a8899c9c6abf2ce293dc294b9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4MTQ1Mjg2NGIwZDk2ZWZlODY5MTZmZjc0NWEwZjc3YWM3MGIzMjY1ODVjMGVhZjVjMzRmOWU0YTRmNmZiZjYxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI2ODA3MGQ5YzhjNmFmNTJmYTA3OTgzMGNkNGU1YjA3YmZiYWUzZGY3Y2E4NGQ0NTE2ZjQ1NWM1YzA0NzJhMWNiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4NGM1NGZkYTQzOGI4NDQ4NzYzMDc5MDhjOGExYWFjYzg1MGEyNTk3ODEyNDBhNDExYTY1N2MwZWViZmJjZDg5In0"
         }
       ]
     },
@@ -28,41 +28,27 @@
       "evidence": [
         {
           "resource": "repo://apps/web/src/components/LiveCameraView.tsx",
-          "version": "repo-file-v1:sha256:a1897338c59f76a3f68f37f547556b4a69f3c75c96301d25fc1c724c8ea04944"
+          "version": "repo-file-v1:sha256:6c0efee0ddb19703c91517f689c9cdc4a5557937e696c42bfa80398a7a0a663c"
         }
       ]
     },
     {
-      "id": "claim_dfc727f410cd4eba892eb5942f224d72",
-      "statement": "The confirmation component loads the pending confirmation and submits accept or decline through the API client.",
+      "id": "claim_7e9f68be2acb4230b0a956de25bd838c",
+      "statement": "The camera dashboard displays each camera's latest snapshot, capture time, and status; its Live action is scoped to one selected camera and shows the bounded session countdown.",
       "evidence": [
         {
-          "resource": "repo://apps/web/src/components/ConfirmationView.tsx",
-          "version": "repo-file-v1:sha256:8ab03108e9b809ac306b806b9c89187bf3edebfe13d68a228ff153d46f3d2b7f"
-        }
-      ]
-    },
-    {
-      "id": "claim_dcf5e2384eed49e1ae909a22442ddbab",
-      "statement": "The auth/me API returns each membership's access-level role and independent is_person_at_home flag, which the virtual-sensor consent panel uses to identify the resident.",
-      "evidence": [
-        {
-          "resource": "repo://apps/web/src/components/VirtualSensorConsent.tsx",
-          "version": "repo-file-v1:sha256:95517479911948713175123987cf7c655c8a3bc7a6783dc63cc2f1a282141132"
+          "resource": "repo://apps/web/src/components/HomeView.tsx",
+          "version": "repo-file-v1:sha256:8aaa86a1332101344ee4636ffc263321f37fc7e3eb8b4c916d3a6126955b646a"
         },
         {
-          "resource": "repo://apps/web/src/lib/api.ts",
-          "version": "repo-file-v1:sha256:e9b97a892e03e074b447b5d85fc33431828c4e3611f091a6720ae77784ff41bf"
-        },
-        {
-          "resource": "repo://services/api/routes/email_auth.py",
-          "version": "repo-file-v1:sha256:7f70c0b7bb246df79e93962d26ba4aa1a1827c0f84d78b4a5bda39002f8d96b8"
+          "resource": "repo://apps/web/src/components/LiveCameraView.tsx",
+          "version": "repo-file-v1:sha256:6c0efee0ddb19703c91517f689c9cdc4a5557937e696c42bfa80398a7a0a663c"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-12T16:36:57.048Z"
+    "at": "2026-12-14T00:34:45.898Z"
   }
 }

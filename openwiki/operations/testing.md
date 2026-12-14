@@ -5,12 +5,10 @@ description: Maps repository test and CI gates, disposable migration verificatio
 tags: [testing, ci, operations, migrations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T16:36:57.048Z
+    at: 2026-12-14T00:34:45.898Z
 sources:
   - id: openwiki-source-1bf8fe1675aaa5b52be51aeb
     resource: repo://.github/workflows/tier1-pr.yml
-  - id: openwiki-source-215a76bbbbfd53173c1c9195
-    resource: repo://docs/runbook.md
   - id: openwiki-source-accbac3cc1b256d392471f32
     resource: repo://scripts/check_staging_inspector.py
   - id: openwiki-source-7e3a70205c3e91f6f87b9e56
@@ -19,21 +17,17 @@ sources:
     resource: repo://scripts/run_tier1_gate.py
   - id: openwiki-source-5e56b22d4acdc248417512b2
     resource: repo://services/mcp/tool_catalog.py
-  - id: openwiki-source-ba35cf09294c42833e6b72a4
-    resource: repo://tests/test_alexa_smart_home_transitions.py
+  - id: openwiki-source-63091d72c4539e7b72db3e71
+    resource: repo://tests/test_alexa_current_state.py
   - id: openwiki-source-93f1a70c2b5503b003d7fc91
     resource: repo://tests/test_camera_health.py
+  - id: openwiki-source-b54af5c0884a215ef306f091
+    resource: repo://tests/test_mcp_home_read.py
   - id: openwiki-source-ec91951fe94503e4488ace91
     resource: repo://tests/test_migration_cycle.py
-  - id: openwiki-source-76aac06b8fdf4a0cc8a934ff
-    resource: repo://tests/test_package_detection.py
   - id: openwiki-source-a5ac8b27657a56e98c7963a7
     resource: repo://tests/test_ring_event_visual_routing.py
-  - id: openwiki-source-96f961ffa9272f1eff25594e
-    resource: repo://tests/test_staging_inspector.py
-  - id: openwiki-source-e18e678f31d0d030c1ccc6d0
-    resource: repo://tests/test_tier1_gate.py
-generated: { by: "codex", at: "2026-12-12T16:36:57.048Z" }
+generated: { by: "codex", at: "2026-12-14T00:34:45.898Z" }
 ---
 
 # Testing and Operations
@@ -65,12 +59,12 @@ recent run artifacts. The matching `tier1-pr.yml` uploads the duration record.
 The migration-cycle script retargets validated admin and migrator URLs to the
 dedicated `test_migrations` database, verifies its owner and connecting role,
 then runs upgrade, one-step downgrade, and upgrade-to-head. The staging MCP
-inspector checks `tools/list` against the checked-in contract for every
-access-level, look-in, and person-at-home profile using strict schema
-validation. The contract covers twelve human combinations (three access levels
-times two look-in states times two resident states) plus the system-agent
-profile. Its scheduled workflow runs on the private staging runner and requires
-configured URL and profile tokens.
+inspector checks `tools/list` against the checked-in contract using strict
+schema validation. The active contract has four holder profiles for look-in
+and person-at-home combinations plus the system-agent profile. Its scheduled
+workflow runs on the private staging runner and requires configured URL and
+profile tokens. The Tier 1 workflow runs Pyright on changed Python files for
+pull requests.
 
 ## Focused test map
 
@@ -107,10 +101,9 @@ Worker readiness includes supervised loop health; database-backed services
 also check schema readiness. Metrics and structured logs cover durable job
 delay, dead work, deliveries, camera work, and provider failures.
 
-`docs/runbook.md` contains procedures for worker health, delayed jobs, Ring
-token refresh failures, provider incidents, database recovery exercises, and
-stuck agent confirmation threads. It separates local Compose WAL checks from
-Neon recovery procedures and requires recovery drills to use a separate branch.
+Hardware-only behavior such as Ring transport timing and Echo routines still
+requires verification on the relevant devices; repository tests establish
+software contracts but do not claim those hardware results.
 
 Use the specific page for the relevant system: [Runtime Architecture](../architecture/runtime.md),
 [Persistence and Authorization](../architecture/persistence.md),
