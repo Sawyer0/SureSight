@@ -5,14 +5,12 @@ description: Explains the people SureSight is designed for, the user-facing work
 tags: [product, users, features, safety]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T03:12:23.505Z
 sources:
   - id: openwiki-source-b700cc2449edf563a35dcad9
     resource: repo://packages/suresight_core/alembic/versions/029_household_role_model.sql
   - id: openwiki-source-8b7f35bebaefde4ab3987124
     resource: repo://packages/suresight_core/alembic/versions/039_package_followup_caps.sql
-  - id: openwiki-source-009f32fbf966287aa8dcadc4
-    resource: repo://packages/suresight_core/changes/contracts.py
   - id: openwiki-source-ffafcb952e10f05c97d13199
     resource: repo://services/mcp/home_read_views.py
   - id: openwiki-source-7f37c9ac763d468e6292b5f2
@@ -21,7 +19,7 @@ sources:
     resource: repo://services/worker/package_watch_jobs.py
   - id: openwiki-source-b54af5c0884a215ef306f091
     resource: repo://tests/test_mcp_home_read.py
-generated: { by: "codex", at: "2026-12-14T00:34:45.898Z" }
+generated: { by: "codex", at: "2026-12-14T02:36:22.277Z" }
 ---
 
 # People and Features
@@ -55,7 +53,7 @@ accepted holder, and the API derives caller identity from the verified session.
 | Home activity | Authorized activity reads can show Ring reports, sensor transitions, and camera job records in time order; provider identifiers and media are omitted. | [`MCP Tools and Agent`](../integrations/mcp-agent.md), `services/mcp/home_read_views.py` |
 | Alexa current-state answers | The Alexa skill answers whether cameras are watching, which camera needs attention, and whether a package is waiting. | [`Alexa Integrations`](../integrations/alexa.md), `services/api/alexa_persistence.py` |
 | Account deletion | The verified holder can request deletion after reviewing the scope and typing `DELETE MY DATA`; the service sends a confirmation email. | `services/api/routes/account.py` |
-| Browser companion | Signed-in household members can view home information and use account, settings, confirmation, consent, notification, and live-camera screens. | [`Web Companion`](web-companion.md), `apps/web/src/app/` |
+| Browser companion | The verified account holder can view camera and package status and manage account, settings, consent, notification, and live-camera screens. | [`Web Companion`](web-companion.md), `apps/web/src/app/` |
 | Ring linking and subscription state | Ring OAuth and webhooks enter through the API; core Ring clients handle provider calls and subscription responses. External provider behavior remains subject to hardware/service verification. | [`Ring Integration`](../integrations/ring.md), `services/api/routes/ring_oauth.py`, `packages/suresight_core/billing/subscriptions.py` |
 | Package wait setting | The holder can set how long Package Waiting remains open; the default is three hours and the supported range is one to 24 hours. | `services/api/routes/condition_alert_settings.py`, `packages/suresight_core/alembic/versions/041_condition_alert_outbox.sql` |
 

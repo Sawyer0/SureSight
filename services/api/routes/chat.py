@@ -88,8 +88,7 @@ def _active_chat_member(
     row = connection.execute(
         """SELECT id, role, is_person_at_home, can_look_in FROM app.members
            WHERE home_id = %s AND user_id = %s AND invite_status = 'accepted'
-           ORDER BY CASE role WHEN 'holder' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,
-                    is_person_at_home DESC
+             AND role = 'holder'
            LIMIT 1""",
         (home_id, user_id),
     ).fetchone()
@@ -97,7 +96,7 @@ def _active_chat_member(
         raise HTTPException(status_code=403, detail="Active home membership is required")
     if not isinstance(row[0], UUID) or type(row[2]) is not bool or type(row[3]) is not bool:
         raise RuntimeError("Postgres returned an invalid chat membership")
-    if row[1] not in {"holder", "manager", "circle_member"}:
+    if row[1] != "holder":
         raise RuntimeError("Postgres returned an invalid chat role")
     role = cast(MemberAccessRole, row[1])
     return row[0], role, row[2], row[3]

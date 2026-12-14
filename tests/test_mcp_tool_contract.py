@@ -17,8 +17,8 @@ from services.mcp.tool_catalog import (
 )
 
 
-def test_tool_profiles_contain_only_v1_home_and_camera_tools() -> None:
-    """Only holder and system profiles advertise tools per single-holder-home-account."""
+def test_tool_profiles_keep_change_requests_on_the_verified_holder_profile() -> None:
+    """V1 permits holder-owned changes and excludes change tools from system sessions."""
     assert set(profiles()) == {
         ("holder", False, False),
         ("holder", False, True),
@@ -29,9 +29,11 @@ def test_tool_profiles_contain_only_v1_home_and_camera_tools() -> None:
     for role, can_look_in, is_person_at_home in profiles():
         tools = list_profile_tools(role, can_look_in, is_person_at_home)
         names = [tool.name for tool in tools]
-        assert set(names) <= {"home_read", "camera_check", "media_get"}
+        assert set(names) <= {"home_read", "camera_check", "media_get", "change"}
         if role in {"holder", "system_agent"}:
-            assert set(names) == {"home_read", "camera_check", "media_get"}
+            assert set(names) == {"home_read", "camera_check", "media_get"} | (
+                {"change"} if role == "holder" else set()
+            )
         else:
             assert names == []
 
@@ -47,7 +49,18 @@ def test_camera_input_schema_and_home_views_exclude_cut_workflows() -> None:
         "type": "string",
         "description": "Camera short ref such as cam-1, or all.",
     }
-    assert set(holder_tools) <= {"home_read", "camera_check", "media_get"}
+    assert set(holder_tools) <= {"home_read", "camera_check", "media_get", "change"}
+    change_schema = holder_tools["change"]["inputSchema"]["properties"]["changes"]
+    assert change_schema["items"]["properties"]["type"]["enum"] == [
+        "set_look_in_pause",
+        "set_away",
+        "set_camera_checks",
+        "set_camera_virtual_sensors",
+        "set_alert_preferences",
+        "set_watch",
+        "set_nightly_sweep",
+        "set_storm_check",
+    ]
     assert holder_tools["camera_check"]["inputSchema"]["properties"]["device"]["type"] == "string"
     assert "circle" not in holder_tools["home_read"]["inputSchema"]["properties"]["view"]["enum"]
     assert "check-in" not in holder_tools["home_read"]["description"]

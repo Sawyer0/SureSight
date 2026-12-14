@@ -7,8 +7,7 @@ from datetime import datetime
 from uuid import UUID
 
 from psycopg import Connection
-from services.worker.job_helpers import enqueue_delivery_retry, job_home_id, text_delivery_enabled
-from services.worker.settings import Settings
+from services.worker.job_helpers import enqueue_delivery_retry, job_home_id
 from services.worker.worker_metrics import WorkerMetrics
 
 from suresight_core.channels.delivery_router import deliver_notification
@@ -20,7 +19,6 @@ def dispatch_ring_link_lapsed(
     connection: Connection[tuple[object, ...]],
     job: WorkerJob,
     now: datetime,
-    settings: Settings,
     providers: Mapping[Channel, NotificationProvider],
     metrics: WorkerMetrics,
 ) -> dict[str, object]:
@@ -48,9 +46,6 @@ def dispatch_ring_link_lapsed(
         providers,
         metrics.delivery,
         now,
-        text_enabled=text_delivery_enabled(settings),
-        app_env=settings.app_env,
-        staging_override=settings.billing_staging_override,
     )
     if result.status == "deferred":
         enqueue_delivery_retry(

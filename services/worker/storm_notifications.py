@@ -8,7 +8,6 @@ from typing import cast
 from uuid import UUID
 
 from psycopg import Connection
-from services.worker.settings import Settings
 from services.worker.worker_metrics import WorkerMetrics
 
 from suresight_core.channels.delivery_router import deliver_notification
@@ -32,7 +31,6 @@ def notify_members(
     kind: str,
     body: str,
     providers: Mapping[Channel, NotificationProvider],
-    settings: Settings,
     metrics: WorkerMetrics,
     now: datetime,
 ) -> str:
@@ -55,9 +53,6 @@ def notify_members(
             providers,
             metrics.delivery,
             now,
-            text_enabled=settings.text_enabled,
-            app_env=settings.app_env,
-            staging_override=settings.billing_staging_override,
         )
         if result.status == "sent":
             sent += 1

@@ -6,7 +6,6 @@ from collections.abc import Callable
 
 from suresight_core.changes.change_input_values import (
     validate_boolean,
-    validate_check_in_channel,
     validate_datetime,
     validate_days,
     validate_delete_phrase,
@@ -16,7 +15,6 @@ from suresight_core.changes.change_input_values import (
     validate_name,
     validate_normalized_box,
     validate_optional_member_refs,
-    validate_phone,
     validate_question,
     validate_quiet_hours,
     validate_reference,
@@ -30,7 +28,6 @@ from suresight_core.changes.validation_errors import ChangeValidationError
 
 _VALUE_VALIDATORS: dict[str, Callable[[str, object], object]] = {
     "name": validate_name,
-    "phone": validate_phone,
     "email": validate_email,
     "member_id": validate_reference,
     "device_id": validate_reference,
@@ -40,7 +37,6 @@ _VALUE_VALIDATORS: dict[str, Callable[[str, object], object]] = {
     "question": validate_question,
     "note": validate_text,
     "time": validate_time,
-    "channel": validate_check_in_channel,
     "zip": validate_zip,
     "town": validate_name,
     "state": validate_name,
@@ -62,9 +58,7 @@ _VALUE_VALIDATORS: dict[str, Callable[[str, object], object]] = {
     "clips": validate_boolean,
     "can_look_in": validate_boolean,
     "wait_minutes": validate_integer,
-    "escalation_rank": validate_integer,
     "every_minutes": validate_integer,
-    "gets": validate_string_list,
     "channels": validate_string_list,
     "days": validate_days,
     "member_ids": validate_member_ids,

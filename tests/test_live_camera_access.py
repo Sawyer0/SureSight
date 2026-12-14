@@ -9,7 +9,6 @@ import pytest
 from psycopg import Connection
 
 from suresight_core.authz.live_camera_access import live_camera_access_error
-from suresight_core.authz.session_tokens import MemberAccessRole
 
 
 class _Result:
@@ -30,50 +29,31 @@ class _Connection:
         return _Result(self.row)
 
 
-@pytest.mark.parametrize(
-    ("access_role", "ticket_resident", "look_in", "database_resident", "expected"),
-    [
-        ("holder", False, False, False, None),
-        ("holder", True, False, True, None),
-        ("holder", False, True, True, "LIVE_VIEW_UNAUTHORIZED"),
-    ],
-)
-def test_live_camera_access_combines_access_level_and_resident_flag(
-    access_role: MemberAccessRole,
-    ticket_resident: bool,
-    look_in: bool,
-    database_resident: bool,
-    expected: str | None,
-) -> None:
-    """OpenSpec household-role-permissions: a stale flag fails closed at live-view use."""
-    connection = _Connection((access_role, look_in, database_resident, "active", True, True))
+@pytest.mark.parametrize("look_in", [True, False])
+def test_live_camera_access_uses_holder_consent_without_presence_state(look_in: bool) -> None:
+    connection = _Connection(("holder", "active", True, look_in))
     result = live_camera_access_error(
         cast(Connection[tuple[object, ...]], connection),
         uuid4(),
         uuid4(),
         uuid4(),
-        access_role,
-        ticket_resident,
+        "holder",
         app_env="test",
         staging_override=False,
     )
-    assert result == expected
-    if access_role == "holder":
-        assert "resident.is_person_at_home IS TRUE" in connection.query
-    else:
-        assert connection.query == ""
+    assert result == (None if look_in else "CONSENT_REQUIRED")
+    assert "is_person_at_home" not in connection.query
 
 
 @pytest.mark.parametrize("access_role", ["manager", "circle_member"])
 def test_live_camera_access_rejects_legacy_roles_before_query(access_role: str) -> None:
-    connection = _Connection(("holder", True, True, "active", True, True))
+    connection = _Connection(("holder", "active", True, True))
     result = live_camera_access_error(
         cast(Connection[tuple[object, ...]], connection),
         uuid4(),
         uuid4(),
         uuid4(),
         access_role,
-        True,
         app_env="test",
         staging_override=False,
     )

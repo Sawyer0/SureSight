@@ -150,8 +150,6 @@ class ResendEmailProvider:
 def render_email(notification: Notification) -> tuple[str, str, str]:
     """Render fixed SureSight email framing around a pre-approved message body."""
     title = {
-        "check_in": "A check-in needs a response",
-        "emergency": "A person in your circle needs attention",
         "watch": "Your scheduled home update",
         "camera_check": "A camera was checked at home",
         "nightly_sweep": "Your overnight home update",

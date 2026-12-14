@@ -86,9 +86,6 @@ def dispatch_condition_alert(
         },
         metrics.delivery,
         now,
-        text_enabled=False,
-        app_env=settings.app_env,
-        staging_override=settings.billing_staging_override,
     )
     if result.status == "deferred":
         enqueue_delivery_retry(

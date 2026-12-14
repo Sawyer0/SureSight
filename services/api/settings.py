@@ -91,19 +91,6 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("SURESIGHT_API_AWS_REGION", "AWS_REGION"),
     )
-    sms_inbound_enabled: bool = Field(
-        default=False,
-        validation_alias=AliasChoices(
-            "SURESIGHT_API_SMS_INBOUND_ENABLED", "SURESIGHT_SMS_INBOUND_ENABLED"
-        ),
-    )
-    sms_inbound_signing_key: SecretStr | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "SURESIGHT_API_SMS_INBOUND_SIGNING_KEY",
-            "SURESIGHT_SMS_INBOUND_SIGNING_KEY",
-        ),
-    )
     ring_kit_sensor_support_enabled: bool = Field(
         default=False, validation_alias="SURESIGHT_RING_KIT_SENSOR_SUPPORT_ENABLED"
     )

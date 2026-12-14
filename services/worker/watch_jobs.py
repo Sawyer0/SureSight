@@ -89,7 +89,6 @@ def dispatch_watch(
             "watch",
             "A scheduled camera watch has started.",
             providers,
-            settings,
             metrics,
             now,
         )
@@ -257,7 +256,6 @@ def _process_watch_answer(
         "watch",
         f"Camera watch answered yes: {answer.strip()}",
         providers,
-        settings,
         metrics,
         now,
     )

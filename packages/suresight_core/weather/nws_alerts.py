@@ -25,7 +25,7 @@ class GridPoint:
 
 @dataclass(frozen=True, slots=True)
 class SevereAlert:
-    """A severe or extreme active NWS alert safe to summarize to a circle."""
+    """A severe or extreme active NWS alert safe to summarize to the holder."""
 
     event: str
     headline: str

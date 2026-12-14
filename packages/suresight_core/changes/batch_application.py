@@ -161,7 +161,6 @@ def _require_distinct_camera_settings_approval(
         "set_manager",
         "set_person_at_home",
         "set_look_in_access",
-        "set_camera_virtual_sensors",
         "set_camera_event_checks",
     }
     needs_independent_approval = any(

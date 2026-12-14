@@ -40,7 +40,7 @@ async def dispatch_alexa_request(
     settings: Settings,
     envelope: AlexaEnvelope,
 ) -> dict[str, object]:
-    """Apply one supported Alexa request without announcing home or circle data."""
+    """Apply one supported Alexa request without announcing private home data."""
     if envelope.request_type == "LaunchRequest":
         return response(_SIMPLE_INTENT_RESPONSES["AMAZON.HelpIntent"])
     if envelope.request_type in {"SessionEndedRequest", "System.ExceptionEncounteredRequest"}:

@@ -5,7 +5,7 @@ description: Documents the Ring OAuth token lifecycle, encrypted token storage, 
 tags: [ring, oauth, webhooks, tokens]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T03:12:23.505Z
 sources:
   - id: openwiki-source-35a1239809a24546c121264b
     resource: repo://packages/suresight_core/ring/crypto.py

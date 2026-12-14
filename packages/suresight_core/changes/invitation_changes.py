@@ -6,7 +6,6 @@ import hashlib
 import secrets
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import cast
 from uuid import UUID, uuid4
 
 from psycopg import Connection
@@ -84,9 +83,9 @@ def create_invitation(
     member_row = connection.execute(
         """
         INSERT INTO app.members (
-            id, home_id, short_ref, display_name, role, is_person_at_home, invite_status, gets,
-            escalation_rank, can_look_in
-        ) VALUES (%s, %s, %s, %s, %s, %s, 'pending', %s, %s, %s)
+            id, home_id, short_ref, display_name, role, is_person_at_home, invite_status,
+            can_look_in
+        ) VALUES (%s, %s, %s, %s, %s, %s, 'pending', %s)
         RETURNING to_jsonb(members)
         """,
         (
@@ -96,8 +95,6 @@ def create_invitation(
             params["name"],
             role,
             is_person_at_home,
-            cast(list[str], params.get("gets", ["emergencies"])),
-            params.get("escalation_rank"),
             params.get("can_look_in", False),
         ),
     ).fetchone()
@@ -108,7 +105,7 @@ def create_invitation(
     raw_token = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(raw_token.encode("ascii")).hexdigest()
     key_version, encrypted_token = encrypt_invitation_token(keyring, invitation_id, raw_token)
-    contact = params.get("phone") or params.get("email")
+    contact = params["email"]
     invitation_row = connection.execute(
         """
         INSERT INTO app.member_invitations (

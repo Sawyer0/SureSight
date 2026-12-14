@@ -38,7 +38,7 @@ def confirmation_from_row(row: Sequence[object]) -> PendingConfirmation:
         approval_mode=cast(
             ApprovalMode, _literal(row[9], ("caller_only", "multi_party"), "approval_mode")
         ),
-        channel=cast(ApprovalChannel, _literal(row[10], ("app", "sms", "alexa"), "channel")),
+        channel=cast(ApprovalChannel, _literal(row[10], ("app", "alexa"), "channel")),
         required_approver_ids=_uuid_array(row[11], "required_approver_ids"),
         approved_by_ids=_uuid_array(row[12], "approved_by_ids"),
         changes=tuple(_json_object(change) for change in cast(list[object], changes)),

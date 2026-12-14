@@ -12,7 +12,7 @@ from suresight_core.domain.errors import SureSightError
 
 ApprovalMode = Literal["caller_only", "multi_party"]
 
-ApprovalChannel = Literal["app", "sms", "alexa"]
+ApprovalChannel = Literal["app", "alexa"]
 
 ConfirmationAction = Literal["accept", "decline"]
 

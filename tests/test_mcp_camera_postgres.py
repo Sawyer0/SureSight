@@ -310,13 +310,6 @@ async def test_camera_check_and_media_get_deliver_only_after_postgres_gates(
         connection.execute(
             "UPDATE app.homes SET media_photos_enabled = FALSE WHERE id = %s", (home_id,)
         )
-        connection.execute(
-            "INSERT INTO app.emergencies (id, home_id, short_ref, reason) "
-            "VALUES (%s, %s, %s, 'camera_dark_no_answer')",
-            (uuid4(), home_id, f"emergency-{uuid4()}"),
-        )
-    emergency_media = await media_get(kind="snapshot", device=camera_ref, context=context)
-    assert getattr(emergency_media, "is_error", False)
     with connect(database_url) as connection:
         counter = connection.execute(
             """SELECT count FROM app.usage_counters
@@ -386,7 +379,7 @@ async def test_media_get_rechecks_access_and_sharing_after_retrieval(
     fixture = camera_tool_fixture
     frame_source = fixture.frame_source
     frame_source.before_timestamp_result = lambda: _change_media_authorization(
-        fixture.database_url, fixture.home_id, fixture.member_id, revoke_access=revoke_access
+        fixture.database_url, fixture.home_id, revoke_access=revoke_access
     )
     media_get = cast(Callable[..., Awaitable[object]], create_media_get_tool(fixture.runtime))
 
@@ -402,14 +395,13 @@ async def test_media_get_rechecks_access_and_sharing_after_retrieval(
     assert fixture.s3.objects == []
 
 
-def _change_media_authorization(
-    database_url: str, home_id: UUID, member_id: UUID, *, revoke_access: bool
-) -> None:
+def _change_media_authorization(database_url: str, home_id: UUID, *, revoke_access: bool) -> None:
     with connect(database_url, autocommit=True) as connection:
         if revoke_access:
             connection.execute(
-                "UPDATE app.members SET is_person_at_home = FALSE WHERE id = %s AND home_id = %s",
-                (member_id, home_id),
+                """UPDATE app.home_consents SET revoked_at = now()
+                   WHERE home_id = %s AND purpose = 'look_in' AND revoked_at IS NULL""",
+                (home_id,),
             )
         else:
             connection.execute(
@@ -584,7 +576,6 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
-                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )
@@ -601,7 +592,6 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
-                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )
@@ -621,7 +611,6 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
-                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )
@@ -641,7 +630,6 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
-                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )

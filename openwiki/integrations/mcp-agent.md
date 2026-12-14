@@ -1,16 +1,14 @@
 ---
 type: integration
 title: MCP Tools and Agent
-description: Explains how verified sessions shape the private MCP tool surface and how the LangGraph host streams and resumes bounded conversations.
+description: Explains how verified sessions shape the private MCP tool surface and how the LangGraph host streams bounded conversations.
 tags: [mcp, agent, authorization, tools]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T03:25:18.265Z
 sources:
   - id: openwiki-source-7e98f065f8af558b9f6f4fa5
     resource: repo://services/agent/graph.py
-  - id: openwiki-source-c2180b4beccd1a7affe7da6b
-    resource: repo://services/agent/resume.py
   - id: openwiki-source-3e527b7da39d998004367347
     resource: repo://services/mcp/authentication.py
   - id: openwiki-source-592ab84076454b2e59a1d880
@@ -25,7 +23,7 @@ sources:
     resource: repo://tests/test_agent_graph.py
   - id: openwiki-source-f951c531fdf6a2453046b311
     resource: repo://tests/test_agent_mcp_tools.py
-generated: { by: "codex", at: "2026-12-14T00:34:45.898Z" }
+generated: { by: "codex", at: "2026-12-14T03:12:23.505Z" }
 ---
 
 # MCP Tools and Agent
@@ -65,19 +63,17 @@ no matching records were found instead of claiming that no activity occurred.
 Multi-camera answers name each camera and its check time independently. Live
 camera access remains scoped to an authorized selected camera.
 
-## Agent conversations and resume
+## Agent conversations
 
 `services/agent/graph.py` builds a LangGraph agent for a verified turn. It uses
 the configured Bedrock Converse model, bounds model and tool calls, retries
 transient failures, and trims conversation history. Image blocks are removed
 before messages remain in durable history. Model policy directs the assistant
-to use verified tools and prevents it from claiming emergency dispatch,
-identifying people, or bypassing the explicit change approval flow.
+to use verified tools and prevents it from claiming emergency dispatch or
+identifying people.
 
-The chat route streams structured events to the API client. When a tool
-requires confirmation, the graph can interrupt and checkpoint its thread. The
-The agent resumes only the supported V1 read flows; this pivot does not expose
-the former staged-change confirmation tool through MCP.
+The chat route streams structured events to the API client. MCP remains
+read-only; account and camera settings use their dedicated application routes.
 
 ## Tests and contract
 

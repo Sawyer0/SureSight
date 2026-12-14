@@ -22,7 +22,7 @@ from services.mcp.camera_tool_access import (
 from services.mcp.camera_tool_queries import CameraRecord
 from services.mcp.media_get_tool import parse_media_timestamp
 
-from suresight_core.authz.session_tokens import MemberAccessRole, SessionClaims
+from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.vision.media_store import MediaStore
 from suresight_core.vision.settings import VisionSettings
@@ -65,25 +65,28 @@ class FakeS3:
 
 
 def _claims(
-    role: MemberAccessRole = "holder",
+    role: str = "holder",
     can_look_in: bool = False,
     is_person_at_home: bool = False,
 ) -> SessionClaims:
     now = int(datetime.now(UTC).timestamp())
-    return SessionClaims(
-        iss="suresight-host",
-        aud="suresight-mcp",
-        jti=new_ulid(),
-        iat=now,
-        exp=now + 120,
-        user_id=uuid4(),
-        member_id=uuid4(),
-        home_id=uuid4(),
-        role=role,
-        is_person_at_home=is_person_at_home,
-        can_look_in=can_look_in,
-        channel="app",
-    )
+    fields: dict[str, object] = {
+        "iss": "suresight-host",
+        "aud": "suresight-mcp",
+        "jti": new_ulid(),
+        "iat": now,
+        "exp": now + 120,
+        "user_id": uuid4(),
+        "member_id": uuid4(),
+        "home_id": uuid4(),
+        "role": role,
+        "is_person_at_home": is_person_at_home,
+        "can_look_in": can_look_in,
+        "channel": "app",
+    }
+    if role == "holder":
+        return SessionClaims.model_validate(fields)
+    return SessionClaims.model_construct(_fields_set=set(fields), **fields)
 
 
 @pytest.mark.parametrize(
@@ -116,7 +119,7 @@ def test_stage4_task_1_2_camera_access_blocks_unpaid_home() -> None:
     "can_look_in,is_person_at_home", [(False, False), (True, False), (False, True)]
 )
 def test_camera_access_rejects_legacy_roles_before_query(
-    role: MemberAccessRole, can_look_in: bool, is_person_at_home: bool
+    role: str, can_look_in: bool, is_person_at_home: bool
 ) -> None:
     connection = FakeCursor(None)
     result = camera_access_error(
@@ -141,7 +144,7 @@ def test_camera_access_rejects_legacy_roles_before_query(
     ],
 )
 def test_media_get_access_matches_registered_read_roles(
-    role: MemberAccessRole,
+    role: str,
     is_person_at_home: bool,
     can_look_in: bool,
     allowed: bool,
@@ -165,7 +168,7 @@ def test_media_get_rejects_system_agent() -> None:
 
 
 @pytest.mark.parametrize("role", ["manager", "circle_member"])
-def test_media_delivery_rejects_legacy_roles_before_query(role: MemberAccessRole) -> None:
+def test_media_delivery_rejects_legacy_roles_before_query(role: str) -> None:
     claims = _claims(role, can_look_in=True)
     assert (
         media_delivery_access_error(

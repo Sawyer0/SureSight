@@ -1,4 +1,6 @@
-"""Approval boundaries for camera virtual-sensor configuration."""
+"""Caller-only approval policy for account-holder camera settings."""
+
+from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import cast
@@ -38,7 +40,7 @@ class _MembershipConnection:
             return _QueryResult(self.rows)
         if "SELECT user_id, role, can_look_in, is_person_at_home FROM app.members" in query:
             return _QueryResult([self.actor])
-        raise AssertionError("Unexpected query in camera settings approval test")
+        raise AssertionError("Unexpected query in holder confirmation test")
 
 
 def _claims(member_id: UUID, user_id: UUID, home_id: UUID) -> SessionClaims:
@@ -55,15 +57,14 @@ def _claims(member_id: UUID, user_id: UUID, home_id: UUID) -> SessionClaims:
         is_person_at_home=False,
         can_look_in=True,
         channel="app",
+        thread_id="verified-thread",
     )
 
 
-def test_camera_settings_require_a_distinct_multi_party_approver() -> None:
-    """OpenSpec task 4.2 excludes the requester from package/crop/solar approvers."""
-    now = datetime(2026, 1, 1, tzinfo=UTC)
-    home_id = uuid4()
-    actor_id = uuid4()
-    actor = _claims(actor_id, uuid4(), home_id)
+def test_holder_approves_their_own_camera_setting_after_review() -> None:
+    """Only the verified account holder is recorded as the required approver."""
+    home_id, member_id, user_id = uuid4(), uuid4(), uuid4()
+    claims = _claims(member_id, user_id, home_id)
     changes = validate_change_batch(
         "holder",
         [
@@ -73,138 +74,72 @@ def test_camera_settings_require_a_distinct_multi_party_approver() -> None:
             }
         ],
     )
-    approver_id = uuid4()
-    assert validate_creation_request(
-        actor, changes, "multi_party", "app", (approver_id,), None, now
-    )[-1] == (approver_id,)
+    result = validate_creation_request(
+        claims,
+        changes,
+        "caller_only",
+        "app",
+        (member_id,),
+        "verified-thread",
+        datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    assert result == (home_id, member_id, user_id, (member_id,))
 
-    with pytest.raises(ValueError, match="different accepted member"):
-        validate_creation_request(actor, changes, "multi_party", "app", (actor_id,), None, now)
-    with pytest.raises(ValueError, match="different accepted member"):
-        validate_creation_request(actor, changes, "caller_only", "app", (actor_id,), None, now)
 
-
-def test_event_visual_settings_require_an_independent_approver() -> None:
-    """OpenSpec task 3.1 requires another holder or manager to approve event checks."""
-    now = datetime(2026, 1, 1, tzinfo=UTC)
-    home_id = uuid4()
-    actor_id = uuid4()
-    actor = _claims(actor_id, uuid4(), home_id)
+def test_camera_settings_reject_multi_party_and_other_member_approvers() -> None:
+    """The one-role workflow cannot substitute an unavailable second approver."""
+    home_id, member_id, user_id = uuid4(), uuid4(), uuid4()
+    claims = _claims(member_id, user_id, home_id)
     changes = validate_change_batch(
         "holder",
-        [
-            {
-                "type": "set_camera_event_checks",
-                "params": {
-                    "device_id": "cam-1",
-                    "human_event_check_enabled": True,
-                    "human_event_check_notify": ["m-2"],
-                },
-            }
-        ],
+        [{"type": "set_camera_checks", "params": {"device_id": "cam-1", "enabled": True}}],
     )
-    approver_id = uuid4()
-    assert validate_creation_request(
-        actor, changes, "multi_party", "app", (approver_id,), None, now
-    )[-1] == (approver_id,)
-    with pytest.raises(ValueError, match="different accepted member"):
-        validate_creation_request(actor, changes, "multi_party", "app", (actor_id,), None, now)
-
-
-def test_resident_can_create_personal_camera_preferences() -> None:
-    """OpenSpec task 6.1 lets a flagged resident directly set personal camera preferences."""
-    changes = validate_change_batch(
-        "circle_member",
-        [
-            {
-                "type": "set_camera_virtual_sensors",
-                "params": {"device_id": "cam-1", "is_solar": True},
-            }
-        ],
-        is_person_at_home=True,
-    )
-    assert changes[0].kind == "set_camera_virtual_sensors"
-
-
-def test_camera_settings_approver_must_remain_an_accepted_holder_or_manager() -> None:
-    """OpenSpec task 4.2 rechecks distinct approver role at confirmation creation."""
-    home_id = uuid4()
-    actor_id = uuid4()
-    user_id = uuid4()
-    approver_id = uuid4()
-    claims = _claims(actor_id, user_id, home_id)
-    changes = validate_change_batch(
-        "holder",
-        [
-            {
-                "type": "set_camera_virtual_sensors",
-                "params": {"device_id": "cam-1", "is_solar": True},
-            }
-        ],
-    )
-    connection = _MembershipConnection(
-        [
-            (actor_id, user_id, "holder", False),
-            (approver_id, uuid4(), "circle_member", False),
-        ],
-        (user_id, "holder", True, False),
-    )
-    with pytest.raises(ConfirmationError, match="holder or manager"):
-        verify_current_members(
-            cast(Connection[tuple[object, ...]], connection),
+    with pytest.raises(ValueError, match="verified caller as approver"):
+        validate_creation_request(
             claims,
-            (approver_id,),
             changes,
+            "multi_party",
+            "app",
+            (uuid4(),),
+            "verified-thread",
+            datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    with pytest.raises(ValueError, match="only the verified caller"):
+        validate_creation_request(
+            claims,
+            changes,
+            "caller_only",
+            "app",
+            (uuid4(),),
+            "verified-thread",
+            datetime(2026, 1, 1, tzinfo=UTC),
         )
 
 
-def test_camera_settings_reject_same_user_approver_across_member_ids() -> None:
-    """OpenSpec task 3.4 rejects independent approvals by the requester's user."""
-    home_id, actor_id, user_id, approver_id = (uuid4() for _ in range(4))
-    claims = _claims(actor_id, user_id, home_id)
+def test_confirmation_creation_rechecks_the_holder_membership() -> None:
+    """Creation locks and rechecks the accepted holder matching the signed session."""
+    home_id, member_id, user_id = uuid4(), uuid4(), uuid4()
+    claims = _claims(member_id, user_id, home_id)
     changes = validate_change_batch(
         "holder",
-        [
-            {
-                "type": "set_camera_virtual_sensors",
-                "params": {"device_id": "cam-1", "is_solar": True},
-            }
-        ],
+        [{"type": "set_camera_checks", "params": {"device_id": "cam-1", "enabled": True}}],
     )
     connection = _MembershipConnection(
-        [
-            (actor_id, user_id, "holder", False),
-            (approver_id, user_id, "manager", False),
-        ],
+        [(member_id, user_id, "holder", False)],
         (user_id, "holder", True, False),
     )
-    with pytest.raises(ConfirmationError, match="different verified user"):
+    verify_current_members(
+        cast(Connection[tuple[object, ...]], connection),
+        claims,
+        (member_id,),
+        changes,
+    )
+
+    changed_actor = _MembershipConnection(
+        [(member_id, user_id, "holder", False)],
+        (user_id, "holder", False, False),
+    )
+    with pytest.raises(ConfirmationError, match="verified caller role has changed"):
         verify_current_members(
-            cast(Connection[tuple[object, ...]], connection),
-            claims,
-            (approver_id,),
-            changes,
+            cast(Connection[tuple[object, ...]], changed_actor), claims, (member_id,), changes
         )
-
-
-def test_person_at_home_assignment_needs_a_different_holder_manager_approval() -> None:
-    """OpenSpec requires an independent holder or manager for resident assignment."""
-    now = datetime(2026, 1, 1, tzinfo=UTC)
-    home_id, actor_id, user_id, approver_id = (uuid4() for _ in range(4))
-    actor = _claims(actor_id, user_id, home_id).model_copy(
-        update={"role": "manager", "is_person_at_home": True}
-    )
-    changes = validate_change_batch(
-        "manager",
-        [
-            {
-                "type": "set_person_at_home",
-                "params": {"member_id": "m-2", "is_person_at_home": True},
-            }
-        ],
-    )
-    assert validate_creation_request(
-        actor, changes, "multi_party", "app", (approver_id,), None, now
-    )[-1] == (approver_id,)
-    with pytest.raises(ValueError, match="different accepted member"):
-        validate_creation_request(actor, changes, "caller_only", "app", (actor_id,), None, now)

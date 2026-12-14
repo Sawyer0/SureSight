@@ -59,7 +59,7 @@ class ResumeRequest(BaseModel):
     role: MemberAccessRole
     is_person_at_home: bool
     can_look_in: bool
-    channel: Literal["app", "sms", "alexa"]
+    channel: Literal["app", "alexa"]
     request_id: str | None = None
 
 
@@ -185,8 +185,6 @@ def _agent_metrics(app: FastAPI) -> AgentMetrics:
 def session_channel(channel: object) -> SessionChannel:
     if channel == "app":
         return "app"
-    if channel == "sms":
-        return "sms"
     if channel == "alexa":
         return "system"
     raise HTTPException(status_code=409, detail="Confirmation channel is invalid")

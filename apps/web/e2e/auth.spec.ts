@@ -6,7 +6,7 @@ test("email code sign-in and sign-out work at phone and desktop sizes", async ({
   await page.route("http://127.0.0.1:8001/auth/login", async (route) => route.fulfill({ status: 202, json: { status: "If the address can sign in, a code will be sent" } }));
   await page.route("http://127.0.0.1:8001/auth/verify", async (route) => route.fulfill({ json: { user_id: memberId } }));
   await page.route("http://127.0.0.1:8001/auth/me", async (route) => route.fulfill({ json: {
-    user_id: memberId, email: "member@example.test", memberships: [], phone_e164: null, phone_verified_at: null,
+    user_id: memberId, email: "member@example.test", memberships: [],
   } }));
   await page.route("http://127.0.0.1:8001/auth/logout", async (route) => route.fulfill({ status: 204 }));
   await page.route("http://127.0.0.1:8001/home/status", async (route) => route.fulfill({ json: {

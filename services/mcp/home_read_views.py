@@ -30,19 +30,6 @@ def view_rows(
             "AND (%s::text IS NULL OR short_ref > %s) ORDER BY short_ref LIMIT %s",
             (home_id, decoded_cursor, decoded_cursor, limit + 1),
         )
-    elif view == "changes":
-        decoded_since, change_id = decode_time_cursor(decoded_cursor)
-        cursor.execute(
-            "SELECT change.id::text AS page_id, change.short_ref, change.change_type, "
-            "change.detail, change.created_at, "
-            "change.reversed_by_id IS NOT NULL AS undone, member.display_name "
-            "FROM app.change_log AS change JOIN app.members AS member "
-            "ON member.id = change.actor_member_id WHERE change.home_id = %s "
-            "AND (%s::timestamptz IS NULL OR change.created_at >= %s) "
-            "AND (%s::timestamptz IS NULL OR (change.created_at, change.id) < (%s, %s::uuid)) "
-            "ORDER BY change.created_at DESC, change.id DESC LIMIT %s",
-            (home_id, since, since, decoded_since, decoded_since, change_id, limit + 1),
-        )
     elif view == "events":
         decoded_since, event_id = decode_time_cursor(decoded_cursor)
         cursor.execute(
@@ -134,12 +121,6 @@ def render_view(
     elif view == "setup":
         lines = [
             f"{row['item']}: {'complete' if row['complete'] else 'needs setup'}" for row in rows
-        ]
-    elif view == "changes":
-        lines = [
-            f"{row['short_ref']}: {row['change_type']} by {row['display_name']} "
-            f"({'undone' if row['undone'] else 'active'}) at {row['created_at']}"
-            for row in rows
         ]
     else:
         lines = [_render_activity_row(row) for row in rows]

@@ -89,7 +89,7 @@ def supersede_thread_confirmation(
         cancelled = transition.confirmation
         if cancelled.langgraph_thread_id is None:
             raise RuntimeError("Superseded confirmation has no LangGraph thread")
-        if cancelled.actor_role not in {"holder", "manager", "circle_member"}:
+        if cancelled.actor_role != "holder":
             raise RuntimeError("Persisted caller-only confirmation has an invalid role")
         role = cancelled.actor_role
         return SupersededResume(

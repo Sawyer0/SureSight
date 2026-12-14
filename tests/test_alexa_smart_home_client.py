@@ -75,7 +75,37 @@ def test_virtual_sensor_listing_orders_home_wide_endpoints_first() -> None:
     connection = QueryCapture()
     assert list_virtual_sensors(cast(Connection[tuple[object, ...]], connection), uuid4()) == ()
     assert "ORDER BY device_id NULLS FIRST, sensor_kind, endpoint_id" in connection.query
-    assert "sensor.sensor_kind <> 'check_in_trigger'" in connection.query
+    assert "check_in_trigger" not in connection.query
+
+
+def test_lwa_profile_maps_to_holder_without_presence_gate() -> None:
+    home_id = uuid4()
+
+    class HolderConnection:
+        query = ""
+
+        def execute(self, query: str, params: object) -> object:
+            self.query = query
+            assert params == ("verified-lwa-user",)
+            return _SingleRow((home_id,))
+
+    connection = HolderConnection()
+    assert (
+        smart_home_store_module.link_home_for_lwa_user(
+            cast(Connection[tuple[object, ...]], connection), "verified-lwa-user"
+        )
+        == home_id
+    )
+    assert "role = 'holder'" in connection.query
+    assert "is_person_at_home" not in connection.query
+
+
+class _SingleRow:
+    def __init__(self, row: tuple[object, ...]) -> None:
+        self.row = row
+
+    def fetchone(self) -> tuple[object, ...]:
+        return self.row
 
 
 def test_lwa_authorization_exchange_and_profile_lookup_are_validated() -> None:

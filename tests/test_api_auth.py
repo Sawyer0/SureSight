@@ -83,10 +83,8 @@ def resident_membership(
     with connect(DatabaseSettings.load().database_url) as connection:
         connection.execute("INSERT INTO app.users (id) VALUES (%s)", (holder_user_id,))
         connection.execute(
-            """INSERT INTO app.homes (id, holder_user_id, name, timezone, checkin_days,
-                       checkin_time_local)
-               VALUES (%s, %s, 'Resident identity test', 'UTC',
-                       ARRAY[1,2,3,4,5,6,7], TIME '09:00')""",
+            """INSERT INTO app.homes (id, holder_user_id, name, timezone)
+               VALUES (%s, %s, 'Resident identity test', 'UTC')""",
             (home_id, holder_user_id),
         )
         connection.execute(

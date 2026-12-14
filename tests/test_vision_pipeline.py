@@ -85,21 +85,17 @@ def test_ring_corner_mask_changes_stamp_regions_and_preserves_center() -> None:
 
     masked_bytes = mask_ring_watermark_corners(_jpeg(image))
     masked = cv2.imdecode(np.frombuffer(masked_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert original is not None
+    assert masked is not None
 
     top = round(image.shape[0] * RING_STAMP_TOP_HEIGHT_RATIO)
     left = round(image.shape[1] * RING_STAMP_LEFT_WIDTH_RATIO)
     right = round(image.shape[1] * RING_STAMP_RIGHT_WIDTH_RATIO)
-    assert np.mean(cv2.absdiff(original[:top, :left], masked[:top, :left])) > 0
-    assert np.mean(cv2.absdiff(original[:top, -right:], masked[:top, -right:])) > 0
-    assert (
-        np.mean(
-            cv2.absdiff(
-                original[image.shape[0] // 2, image.shape[1] // 2],
-                masked[image.shape[0] // 2, image.shape[1] // 2],
-            )
-        )
-        <= 3
-    )
+    assert np.any(cv2.absdiff(original[:top, :left], masked[:top, :left]) != 0)
+    assert np.any(cv2.absdiff(original[:top, -right:], masked[:top, -right:]) != 0)
+    center = (image.shape[0] // 2, image.shape[1] // 2)
+    center_diff = cast(NDArray[np.uint8], cv2.absdiff(original[center], masked[center]))
+    assert np.all(center_diff <= 3)
 
 
 @pytest.mark.asyncio

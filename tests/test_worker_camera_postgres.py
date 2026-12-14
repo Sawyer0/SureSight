@@ -32,11 +32,6 @@ def test_nightly_bad_frames_create_consent_gated_camera_dark_and_clear_resets(
         assert connection.execute(
             "SELECT lens_strikes FROM app.devices WHERE id = %s", (device_id,)
         ).fetchone() == (1,)
-        assert connection.execute(
-            "SELECT count(*) FROM app.check_ins WHERE home_id = %s AND kind = 'camera_dark'",
-            (home_id,),
-        ).fetchone() == (0,)
-
         second_night = start + timedelta(days=1)
         finish_sweep_child(
             connection,
@@ -132,7 +127,3 @@ def test_failed_take_and_offline_nightly_results_do_not_strike(
             ([failed_id, take_id, offline_id],),
         ).fetchall()
         assert strikes == [(0,), (0,), (0,)]
-        assert connection.execute(
-            "SELECT count(*) FROM app.check_ins WHERE home_id = %s AND kind = 'camera_dark'",
-            (home_id,),
-        ).fetchone() == (0,)

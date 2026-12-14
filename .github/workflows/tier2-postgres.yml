@@ -112,7 +112,8 @@ jobs:
           tests/test_agent_resume.py tests/test_authz.py tests/test_worker_runner.py
           tests/test_worker_jobs.py tests/test_condition_alert_incidents.py
           tests/test_worker_ring_webhook_followups.py tests/test_ring_webhook_api.py
-          tests/test_alexa_skill.py tests/test_sms_inbound.py tests/test_agent_chat.py
+          tests/test_alexa_skill.py tests/test_worker_confirmation_resume.py
+          tests/test_agent_chat.py
           tests/test_agent_graph.py tests/test_mcp_asgi_transport.py
           tests/test_database_roles.py tests/test_channel_delivery.py
       - name: Start PgBouncer for API and MCP readiness
@@ -131,12 +132,12 @@ jobs:
       - name: Start API and MCP under Uvicorn and probe readiness
         env:
           SURESIGHT_API_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
-          SURESIGHT_API_APP_ALEMBIC_HEAD: 041_condition_alert_outbox
+          SURESIGHT_API_APP_ALEMBIC_HEAD: 042_remove_checkin_sms_emergency
           SURESIGHT_API_HEALTH_PORT: "18080"
           SURESIGHT_API_LANGGRAPH_DATABASE_URL: postgresql://langgraph_rw@127.0.0.1:6432/test_gw0
           SURESIGHT_MCP_DATABASE_URL: postgresql://suresight_ro@127.0.0.1:6432/test_gw0
           SURESIGHT_MCP_WRITE_DATABASE_URL: postgresql://suresight_rw@127.0.0.1:6432/test_gw0
-          SURESIGHT_MCP_APP_ALEMBIC_HEAD: 041_condition_alert_outbox
+          SURESIGHT_MCP_APP_ALEMBIC_HEAD: 042_remove_checkin_sms_emergency
           SURESIGHT_MCP_HEALTH_PORT: "18081"
           SURESIGHT_MCP_APP_ORIGIN: http://localhost
         run: |

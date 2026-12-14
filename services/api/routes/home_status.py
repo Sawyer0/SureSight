@@ -11,6 +11,8 @@ from psycopg import Connection, connect
 from services.api.authentication import trusted_user_id
 from services.api.settings import Settings
 
+from suresight_core.home_consents import look_in_consent_active
+
 
 def register_home_status_route(app: FastAPI, settings: Settings) -> None:
     """Register the compact home summary consumed by the companion UI."""
@@ -68,18 +70,10 @@ def _home_status_payload(
 def package_waiting_summary(
     conn: Connection[tuple[object, ...]], home_id: UUID, now: datetime
 ) -> dict[str, object]:
-    consent_row = conn.execute(
-        """SELECT EXISTS (
-               SELECT 1 FROM app.home_consents
-               WHERE home_id = %s AND purpose = 'virtual_sensors' AND revoked_at IS NULL
-           )""",
-        (home_id,),
-    ).fetchone()
-    if consent_row is None or type(consent_row[0]) is not bool:
-        raise RuntimeError("Postgres returned invalid virtual-sensor consent status")
+    camera_consent = look_in_consent_active(conn, home_id)
     rows = conn.execute(
         """SELECT package_crop_bbox IS NOT NULL, package_last_confirmed_at,
-                  package_watch_enabled_at, package_last_look_outcome
+                  package_watch_enabled_at, package_last_look_outcome, package_present
            FROM app.devices WHERE home_id = %s AND is_camera IS TRUE
              AND package_watch_enabled IS TRUE
            ORDER BY id""",
@@ -87,28 +81,25 @@ def package_waiting_summary(
     ).fetchall()
     if not rows:
         return {"enabled": False, "status": "disabled"}
-    if not consent_row[0]:
+    if not camera_consent:
         return {"enabled": True, "status": "consent_required"}
     status = _configured_package_status(rows, now)
     if status != "ready":
         return {"enabled": True, "status": status}
-    sensor_row = conn.execute(
-        """SELECT current_state FROM app.alexa_virtual_sensors
-           WHERE home_id = %s AND device_id IS NULL AND sensor_kind = 'package_waiting'""",
-        (home_id,),
-    ).fetchone()
-    if sensor_row is None:
-        return {"enabled": True, "status": "checking"}
-    if sensor_row[0] == "NOT_DETECTED":
+    package_states = [row[4] for row in rows]
+    if any(type(present) is not bool for present in package_states):
+        raise RuntimeError("Postgres returned an invalid Package Waiting camera state")
+    if any(package_states):
         return {"enabled": True, "status": "waiting"}
-    if sensor_row[0] == "DETECTED":
-        return {"enabled": True, "status": "clear"}
-    raise RuntimeError("Postgres returned an invalid Package Waiting sensor state")
+    if not any(row[1] is not None or row[3] is not None for row in rows):
+        return {"enabled": True, "status": "checking"}
+    return {"enabled": True, "status": "clear"}
 
 
 def _configured_package_status(rows: Sequence[tuple[object, ...]], now: datetime) -> str:
     stale = False
-    for has_crop, last_confirmed, enabled_at, last_outcome in rows:
+    for row in rows:
+        has_crop, last_confirmed, enabled_at, last_outcome = row[:4]
         if type(has_crop) is not bool:
             raise RuntimeError("Postgres returned invalid package crop configuration")
         if not has_crop:

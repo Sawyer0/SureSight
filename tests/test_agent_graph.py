@@ -3,7 +3,7 @@
 import pytest
 from langchain_aws import ChatBedrockConverse
 from langgraph.checkpoint.memory import InMemorySaver
-from services.agent.cards import CameraLookCard, CheckInCard, EmergencyCard
+from services.agent.cards import CameraLookCard
 from services.agent.graph import (
     ACTIVITY_POLICY,
     create_agent_graph,
@@ -71,18 +71,19 @@ def test_activity_policy_keeps_provider_sensor_and_visual_facts_separate() -> No
     assert "infer identity or occupancy" in ACTIVITY_POLICY
 
 
-@pytest.mark.parametrize(
-    "card",
-    [
-        EmergencyCard(kind="emergency", message="I called 911.", status="open"),
-        CheckInCard(kind="check_in", message="I diagnosed the issue.", status="unknown"),
-    ],
-)
-def test_unsafe_agent_text_is_rewritten(card: EmergencyCard | CheckInCard) -> None:
+def test_unsafe_camera_text_is_rewritten_and_media_link_removed() -> None:
+    card = CameraLookCard(
+        kind="camera_look",
+        message="I called 911 and that is Jane Doe.",
+        status="unclear",
+        media_url="https://media.example.test/short-lived",
+    )
+
     safe = enforce_card_safety(card)
 
     assert "I called 911" not in safe.message
-    assert "diagnosed" not in safe.message
+    assert safe.message.startswith("I can’t provide that claim")
+    assert safe.media_url is None
 
 
 def test_person_identification_removes_attached_media_link() -> None:
@@ -101,10 +102,10 @@ def test_person_identification_removes_attached_media_link() -> None:
 
 
 def test_camera_copy_can_give_emergency_disclaimer_without_claiming_dispatch() -> None:
-    card = EmergencyCard(
-        kind="emergency",
+    card = CameraLookCard(
+        kind="camera_look",
         message="SureSight does not call 911. Call 911 now if you need immediate help.",
-        status="open",
+        status="clear",
     )
 
     assert enforce_card_safety(card) is card

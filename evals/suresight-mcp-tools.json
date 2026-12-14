@@ -9,7 +9,7 @@
         {
           "name": "home_read",
           "title": "Home Read",
-          "description": "Read camera and home setup, status, supported events, and recent changes. No media or writes.",
+          "description": "Read camera and home setup, status, supported events, and recent activity. No media or writes.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -19,7 +19,6 @@
               "view": {
                 "type": "string",
                 "enum": [
-                  "changes",
                   "events",
                   "overview",
                   "settings",
@@ -103,6 +102,65 @@
           "annotations": {
             "readOnlyHint": true,
             "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "title": "Change",
+          "description": "Propose account-holder-owned settings or schedule changes. The verified account holder reviews and approves each request in SureSight before it is applied.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "set_look_in_pause",
+                        "set_away",
+                        "set_camera_checks",
+                        "set_camera_virtual_sensors",
+                        "set_alert_preferences",
+                        "set_watch",
+                        "set_nightly_sweep",
+                        "set_storm_check"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
             "openWorldHint": true
           },
           "_meta": {
@@ -153,7 +211,7 @@
         {
           "name": "home_read",
           "title": "Home Read",
-          "description": "Read camera and home setup, status, supported events, and recent changes. No media or writes.",
+          "description": "Read camera and home setup, status, supported events, and recent activity. No media or writes.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -163,7 +221,6 @@
               "view": {
                 "type": "string",
                 "enum": [
-                  "changes",
                   "events",
                   "overview",
                   "settings",
@@ -247,6 +304,65 @@
           "annotations": {
             "readOnlyHint": true,
             "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "title": "Change",
+          "description": "Propose account-holder-owned settings or schedule changes. The verified account holder reviews and approves each request in SureSight before it is applied.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "set_look_in_pause",
+                        "set_away",
+                        "set_camera_checks",
+                        "set_camera_virtual_sensors",
+                        "set_alert_preferences",
+                        "set_watch",
+                        "set_nightly_sweep",
+                        "set_storm_check"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
             "openWorldHint": true
           },
           "_meta": {
@@ -297,7 +413,7 @@
         {
           "name": "home_read",
           "title": "Home Read",
-          "description": "Read camera and home setup, status, supported events, and recent changes. No media or writes.",
+          "description": "Read camera and home setup, status, supported events, and recent activity. No media or writes.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -307,7 +423,6 @@
               "view": {
                 "type": "string",
                 "enum": [
-                  "changes",
                   "events",
                   "overview",
                   "settings",
@@ -391,6 +506,65 @@
           "annotations": {
             "readOnlyHint": true,
             "destructiveHint": false,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
+          "name": "change",
+          "title": "Change",
+          "description": "Propose account-holder-owned settings or schedule changes. The verified account holder reviews and approves each request in SureSight before it is applied.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "set_look_in_pause",
+                        "set_away",
+                        "set_camera_checks",
+                        "set_camera_virtual_sensors",
+                        "set_alert_preferences",
+                        "set_watch",
+                        "set_nightly_sweep",
+                        "set_storm_check"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
             "openWorldHint": true
           },
           "_meta": {
@@ -441,7 +615,7 @@
         {
           "name": "home_read",
           "title": "Home Read",
-          "description": "Read camera and home setup, status, supported events, and recent changes. No media or writes.",
+          "description": "Read camera and home setup, status, supported events, and recent activity. No media or writes.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -451,7 +625,6 @@
               "view": {
                 "type": "string",
                 "enum": [
-                  "changes",
                   "events",
                   "overview",
                   "settings",
@@ -544,6 +717,65 @@
           }
         },
         {
+          "name": "change",
+          "title": "Change",
+          "description": "Propose account-holder-owned settings or schedule changes. The verified account holder reviews and approves each request in SureSight before it is applied.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "home_id": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "set_look_in_pause",
+                        "set_away",
+                        "set_camera_checks",
+                        "set_camera_virtual_sensors",
+                        "set_alert_preferences",
+                        "set_watch",
+                        "set_nightly_sweep",
+                        "set_storm_check"
+                      ]
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "home_id",
+              "changes"
+            ],
+            "additionalProperties": false
+          },
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": true
+          },
+          "_meta": {
+            "fastmcp": {
+              "tags": []
+            }
+          }
+        },
+        {
           "name": "camera_check",
           "title": "Camera Check",
           "description": "Look through a live camera and answer only what is visible, never who a person is.",
@@ -585,7 +817,7 @@
         {
           "name": "home_read",
           "title": "Home Read",
-          "description": "Read camera and home setup, status, supported events, and recent changes. No media or writes.",
+          "description": "Read camera and home setup, status, supported events, and recent activity. No media or writes.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -595,7 +827,6 @@
               "view": {
                 "type": "string",
                 "enum": [
-                  "changes",
                   "events",
                   "overview",
                   "settings",

@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from threading import Barrier
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -178,105 +179,6 @@ def _approved_confirmation(
     )
 
 
-def test_resident_can_clear_own_flag_without_revoking_membership(
-    home_and_holder: tuple[UUID, UUID, UUID],
-) -> None:
-    """An active resident can leave while keeping their access level."""
-    home_id = home_and_holder[0]
-    resident_user_id, resident_member_id = uuid4(), uuid4()
-    now = datetime.now(UTC)
-    with connect(DatabaseSettings.load().database_url) as connection:
-        connection.execute("INSERT INTO app.users (id) VALUES (%s)", (resident_user_id,))
-        connection.execute(
-            """INSERT INTO app.members (
-                   id, home_id, user_id, short_ref, display_name, role,
-                   is_person_at_home, invite_status
-               ) VALUES (%s, %s, %s, 'resident-self', 'Resident',
-                         'manager', TRUE, 'accepted')""",
-            (resident_member_id, home_id, resident_user_id),
-        )
-        change = ValidatedChange("remove_member", {"member_id": "resident-self"})
-        confirmation = _approved_confirmation(
-            connection,
-            home_id=home_id,
-            user_id=resident_user_id,
-            member_id=resident_member_id,
-            changes=(change,),
-            now=now,
-            actor_role="manager",
-            actor_is_person_at_home=True,
-        )
-
-        apply_confirmed_changes(connection, confirmation, now)
-
-        assert connection.execute(
-            "SELECT role, is_person_at_home, invite_status FROM app.members WHERE id = %s",
-            (resident_member_id,),
-        ).fetchone() == ("manager", False, "accepted")
-        assert connection.execute(
-            "SELECT actor_role, actor_is_person_at_home FROM app.change_log "
-            "WHERE confirmation_id = %s",
-            (confirmation.id,),
-        ).fetchone() == ("manager", True)
-
-
-def test_manager_cannot_remove_holder_or_sole_resident(
-    home_and_holder: tuple[UUID, UUID, UUID],
-) -> None:
-    """Member removal protects the account holder and last flagged resident."""
-    home_id, _, holder_member_id = home_and_holder
-    manager_user_id, manager_member_id = uuid4(), uuid4()
-    resident_user_id, resident_member_id = uuid4(), uuid4()
-    now = datetime.now(UTC)
-    with connect(DatabaseSettings.load().database_url) as connection:
-        connection.execute(
-            "INSERT INTO app.users (id) VALUES (%s), (%s)",
-            (manager_user_id, resident_user_id),
-        )
-        connection.execute(
-            """INSERT INTO app.members (
-                   id, home_id, user_id, short_ref, display_name, role,
-                   invite_status, is_person_at_home
-               ) VALUES (%s, %s, %s, 'manager-actor', 'Manager', 'manager', 'accepted', FALSE),
-                        (%s, %s, %s, 'sole-resident', 'Resident',
-                         'circle_member', 'accepted', TRUE)""",
-            (
-                manager_member_id,
-                home_id,
-                manager_user_id,
-                resident_member_id,
-                home_id,
-                resident_user_id,
-            ),
-        )
-        for target, expected_error in (
-            ("holder-fixture", "account holder cannot be removed"),
-            ("sole-resident", "sole accepted person-at-home member"),
-        ):
-            change = ValidatedChange("remove_member", {"member_id": target})
-            confirmation = _approved_confirmation(
-                connection,
-                home_id=home_id,
-                user_id=manager_user_id,
-                member_id=manager_member_id,
-                changes=(change,),
-                now=now,
-                actor_role="manager",
-            )
-            with (
-                pytest.raises(ChangeApplicationError, match=expected_error),
-                connection.transaction(),
-            ):
-                apply_confirmed_changes(connection, confirmation, now)
-
-        assert connection.execute(
-            "SELECT invite_status FROM app.members WHERE id = %s", (holder_member_id,)
-        ).fetchone() == ("accepted",)
-        assert connection.execute(
-            "SELECT invite_status FROM app.members WHERE id = %s", (resident_member_id,)
-        ).fetchone() == ("accepted",)
-
-
 def test_apply_is_atomic_idempotent_and_undo_restores_before_values(
     home_and_holder: tuple[UUID, UUID, UUID],
 ) -> None:
@@ -329,6 +231,44 @@ def test_apply_is_atomic_idempotent_and_undo_restores_before_values(
             assert connection.execute(
                 "SELECT reverses_change_id FROM app.change_log WHERE id = %s", (reversal[0].id,)
             ).fetchone() == (applied[0].id,)
+        finally:
+            connection.rollback()
+
+
+def test_holder_camera_virtual_sensor_setting_needs_no_second_approver(
+    home_and_holder: tuple[UUID, UUID, UUID],
+) -> None:
+    """A caller-owned camera sensor setting uses the holder's own approval."""
+    home_id, user_id, member_id = home_and_holder
+    now = datetime.now(UTC)
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute("BEGIN")
+        try:
+            device_id = uuid4()
+            connection.execute(
+                """INSERT INTO app.devices (
+                       id, home_id, ring_device_id, short_ref, name, is_camera
+                   ) VALUES (%s, %s, 'ring-camera', 'cam-1', 'Front door', TRUE)""",
+                (device_id, home_id),
+            )
+            confirmation = _approved_confirmation(
+                connection,
+                home_id=home_id,
+                user_id=user_id,
+                member_id=member_id,
+                changes=(
+                    ValidatedChange(
+                        "set_camera_virtual_sensors",
+                        {"device_id": "cam-1", "package_watch_enabled": False},
+                    ),
+                ),
+                now=now,
+            )
+            applied = apply_confirmed_changes(connection, confirmation, now)
+            assert len(applied) == 1
+            assert connection.execute(
+                "SELECT package_watch_enabled FROM app.devices WHERE id = %s", (device_id,)
+            ).fetchone() == (False,)
         finally:
             connection.rollback()
 
@@ -633,13 +573,12 @@ def test_invitation_application_persists_only_encrypted_delivery_secret(
             {
                 "name": "Circle member",
                 "email": "circle@example.test",
-                "gets": ["emergencies"],
                 "can_look_in": False,
             },
         ),
         ValidatedChange(
             "invite_person_at_home",
-            {"name": "Resident", "phone": "+15555550123"},
+            {"name": "Resident", "email": "resident@example.test"},
         ),
     )
     with connect(DatabaseSettings.load().database_url) as connection:
@@ -673,7 +612,7 @@ def test_invitation_application_persists_only_encrypted_delivery_secret(
                     invitation
                 )
                 invitation_ids.add(invitation_id)
-                assert contact in {"circle@example.test", "+15555550123"}
+                assert contact in {"circle@example.test", "resident@example.test"}
                 assert key_version == keyring.current_version
                 assert isinstance(token_envelope, bytes)
                 token = decrypt_invitation_token(
@@ -722,18 +661,16 @@ def test_member_and_home_change_types_update_their_owned_rows(
             connection.execute(
                 """
                 INSERT INTO app.members (
-                    id, home_id, user_id, short_ref, display_name, role, invite_status, gets
-                ) VALUES (%s, %s, %s, 'm-2', 'Manager', 'circle_member', 'accepted', %s),
-                         (%s, %s, NULL, 'm-3', 'Resident', 'circle_member', 'accepted', %s)
+                    id, home_id, user_id, short_ref, display_name, role, invite_status
+                ) VALUES (%s, %s, %s, 'm-2', 'Manager', 'circle_member', 'accepted'),
+                         (%s, %s, NULL, 'm-3', 'Resident', 'circle_member', 'accepted')
                 """,
                 (
                     manager_id,
                     home_id,
                     manager_user_id,
-                    ["emergencies"],
                     resident_id,
                     home_id,
-                    ["check_ins"],
                 ),
             )
             connection.execute(
@@ -747,19 +684,7 @@ def test_member_and_home_change_types_update_their_owned_rows(
 
             changes_by_batch = (
                 (
-                    ValidatedChange(
-                        "update_member",
-                        {
-                            "member_id": "m-2",
-                            "gets": ["emergencies", "check_ins"],
-                            "escalation_rank": 4,
-                        },
-                    ),
                     ValidatedChange("set_manager", {"member_id": "m-2", "is_manager": True}),
-                    ValidatedChange(
-                        "set_escalation_order",
-                        {"member_ids": [str(holder_id), str(manager_id)]},
-                    ),
                     ValidatedChange("set_look_in_access", {"member_id": "m-2", "allowed": True}),
                 ),
                 (
@@ -773,16 +698,6 @@ def test_member_and_home_change_types_update_their_owned_rows(
                     ),
                 ),
                 (
-                    ValidatedChange(
-                        "set_daily_check_in",
-                        {
-                            "enabled": True,
-                            "days": [1, 3],
-                            "time": "08:30",
-                            "channel": "tap_text",
-                            "wait_minutes": 45,
-                        },
-                    ),
                     ValidatedChange("set_look_in_pause", {"paused": True}),
                     ValidatedChange("set_media_sharing", {"photos": True, "clips": False}),
                     ValidatedChange(
@@ -821,7 +736,7 @@ def test_member_and_home_change_types_update_their_owned_rows(
             )
             for changes in changes_by_batch:
                 member_id = manager_id if changes[0].kind == "set_alert_preferences" else holder_id
-                actor_role: MemberAccessRole = "manager" if member_id == manager_id else "holder"
+                actor_role: MemberAccessRole = "holder"
                 confirmation = _approved_confirmation(
                     connection,
                     home_id=home_id,
@@ -835,24 +750,17 @@ def test_member_and_home_change_types_update_their_owned_rows(
                 assert len(applied) == len(changes)
 
             assert connection.execute(
-                "SELECT role, can_look_in, channels, quiet_hours, escalation_rank "
-                "FROM app.members WHERE id = %s",
+                "SELECT role, can_look_in, channels, quiet_hours FROM app.members WHERE id = %s",
                 (manager_id,),
             ).fetchone() == (
                 "manager",
                 True,
                 ["push", "email"],
                 {"start": "22:00", "end": "07:00"},
-                2,
             )
             assert connection.execute(
                 "SELECT invite_status FROM app.members WHERE id = %s", (resident_id,)
             ).fetchone() == ("revoked",)
-            assert connection.execute(
-                "SELECT checkins_enabled, checkin_days, checkin_channel, checkin_time_local "
-                "FROM app.homes WHERE id = %s",
-                (home_id,),
-            ).fetchone() == (True, [1, 3], "text", time(8, 30))
             assert connection.execute(
                 "SELECT media_photos_enabled, media_clips_enabled, look_in_paused, away_note, "
                 "nightly_sweep_enabled, storm_check_enabled, zip_code "
@@ -1035,12 +943,9 @@ def test_confirmation_accept_and_no_answer_supersede_race_has_one_winner(
     assert status in {("approved",), ("superseded",)}
 
 
-def test_multi_party_confirmation_enqueues_one_durable_approver_notice(
-    home_and_holder: tuple[UUID, UUID, UUID],
-) -> None:
-    """Creating or retrying a multi-party confirmation queues one notice job."""
-    home_id, user_id, member_id = home_and_holder
-    person_user_id, person_member_id = uuid4(), uuid4()
+def test_multi_party_confirmation_is_rejected_before_persistence() -> None:
+    """A V1 holder cannot create a request requiring an unavailable second approver."""
+    home_id, user_id, member_id = uuid4(), uuid4(), uuid4()
     now = datetime.now(UTC)
     claims = SessionClaims(
         iss="suresight-host",
@@ -1056,50 +961,14 @@ def test_multi_party_confirmation_enqueues_one_durable_approver_notice(
         can_look_in=False,
         channel="app",
     )
-    changes = (ValidatedChange("set_media_sharing", {"photos": True, "clips": False}),)
-    try:
-        with connect(DatabaseSettings.load().database_url) as connection:
-            connection.execute("INSERT INTO app.users (id) VALUES (%s)", (person_user_id,))
-            connection.execute(
-                """
-                INSERT INTO app.members (
-                    id, home_id, user_id, short_ref, display_name, role,
-                    is_person_at_home, invite_status
-                ) VALUES (%s, %s, %s, %s, 'Person at home', 'circle_member', TRUE, 'accepted')
-                """,
-                (person_member_id, home_id, person_user_id, f"person-{new_ulid()}"),
-            )
-            confirmation, created = create_pending_confirmation(
-                connection,
-                claims=claims,
-                changes=changes,
-                approval_mode="multi_party",
-                channel="app",
-                required_approver_ids=(person_member_id,),
-                now=now,
-            )
-            duplicate, duplicate_created = create_pending_confirmation(
-                connection,
-                claims=claims,
-                changes=changes,
-                approval_mode="multi_party",
-                channel="app",
-                required_approver_ids=(person_member_id,),
-                now=now,
-            )
-
-            assert created is True
-            assert duplicate_created is False
-            assert duplicate.id == confirmation.id
-            jobs = connection.execute(
-                """
-                SELECT kind, payload ->> 'member_id'
-                FROM app.worker_jobs
-                WHERE idempotency_key LIKE %s
-                """,
-                (f"change-confirmation:{confirmation.id}:%",),
-            ).fetchall()
-            assert jobs == [("change_confirmation", str(person_member_id))]
-    finally:
-        with connect(DatabaseSettings.load().database_url) as connection:
-            connection.execute("DELETE FROM app.users WHERE id = %s", (person_user_id,))
+    changes = (ValidatedChange("set_away", {"until": None}),)
+    with pytest.raises(ValueError, match="verified caller as approver"):
+        create_pending_confirmation(
+            cast(Connection[tuple[object, ...]], None),
+            claims=claims,
+            changes=changes,
+            approval_mode="multi_party",
+            channel="app",
+            required_approver_ids=(member_id,),
+            now=now,
+        )

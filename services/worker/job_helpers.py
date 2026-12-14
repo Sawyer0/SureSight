@@ -7,15 +7,9 @@ from datetime import datetime
 from uuid import UUID
 
 from psycopg import Connection
-from services.worker.settings import Settings
 
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.jobs.worker_jobs import enqueue_worker_job
-
-
-def text_delivery_enabled(settings: Settings) -> bool:
-    """Return whether text delivery is enabled for the worker process."""
-    return settings.text_enabled
 
 
 def job_home_id(job: WorkerJob) -> UUID:

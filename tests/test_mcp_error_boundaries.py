@@ -6,7 +6,6 @@ from fastmcp.tools.base import ToolResult
 from mcp.types import CallToolRequestParams, TextContent
 from services.mcp.error_boundaries import ToolErrorBoundary
 
-from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import require_ulid
 
@@ -157,7 +156,7 @@ async def test_tool_boundary_preserves_subscription_application_error() -> None:
         context: MiddlewareContext[CallToolRequestParams],
     ) -> ToolResult:
         del context
-        raise ChangeApplicationError(
+        raise SureSightError(
             "SUBSCRIPTION_INACTIVE", "Paid camera features require an active subscription"
         )
 

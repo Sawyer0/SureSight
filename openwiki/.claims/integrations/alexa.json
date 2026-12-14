@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7695b8ffb9f1ca3fa55e9bdbdeab713528e4bbbe8feeb8b0074738222025fe2a",
+  "pageVersion": "sha256:226638619581f8ff4c89364bf83d88f342867d455f0e9d65921909cf6dd32770",
   "claims": [
     {
       "id": "claim_b29081ee19ca45c18bee392e0b085230",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://services/api/routes/alexa_smart_home.py#L1-L80",
-          "version": "repo-lines-v1:sha256:44744556025af88377878b22a85001181cd0bcc02d45844216e6dfa3beac6cff:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2ZWU4MzAwYzJjZjZhMTlmZGM0ZDY0ZTMwZTQ3YTYyNTllNGIxMTMwOGU2NzFiNDE4MzU5ZmViM2Q3ZDBmYzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk5ZmM1MGJlYjkyZWRmMTQ5MTQ1ZTQwOGM1M2ZkNWYzMDE1N2NlMjUzNjdhNzYzZWRhY2MyMmRmYzUyZGIzOGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0YmY2ZGJkOWFkN2NkYWM1NDU0ZThiNmM2MzM4MjRhNjY5YmY2Nzk0M2EwYTFlNTgwMDA4ODY5NTI5NmEwZTkifQ"
+          "version": "repo-lines-v1:sha256:0a9bc1c9b4ced99418349541c6e9d84f0c25e3d443b6e2d7d51de16531de961b:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2ZWU4MzAwYzJjZjZhMTlmZGM0ZDY0ZTMwZTQ3YTYyNTllNGIxMTMwOGU2NzFiNDE4MzU5ZmViM2Q3ZDBmYzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk5ZmM1MGJlYjkyZWRmMTQ5MTQ1ZTQwOGM1M2ZkNWYzMDE1N2NlMjUzNjdhNzYzZWRhY2MyMmRmYzUyZGIzOGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0YmY2ZGJkOWFkN2NkYWM1NDU0ZThiNmM2MzM4MjRhNjY5YmY2Nzk0M2EwYTFlNTgwMDA4ODY5NTI5NmEwZTkifQ"
         },
         {
           "resource": "repo://services/api/routes/alexa_smart_home.py#L190-L260",
@@ -22,11 +22,11 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/alexa/smart_home_store.py",
-          "version": "repo-file-v1:sha256:e8feec2abb9b5102f21339850d9d0ebdd3a10a564ac67cea2636a8d131c28902"
+          "version": "repo-file-v1:sha256:833e86f59ebbe3e337e3ce7f751b4800a965a07774fd9920879f70d95d872776"
         },
         {
           "resource": "repo://services/api/alexa_intents.py",
-          "version": "repo-file-v1:sha256:3e483c16583c351fde0957cad7183f2dedf5818acac2cac69ca8c3164b555d7c"
+          "version": "repo-file-v1:sha256:e30f0ead22cd564faddf31aa0c3a4fd53456e47cdf59704da257f9d7ef12bdf2"
         },
         {
           "resource": "repo://services/api/alexa_persistence.py",
@@ -40,23 +40,13 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/alexa/smart_home.py",
-          "version": "repo-file-v1:sha256:f13ceaa1253d9d78e74d6f69a02b87719f56d5998ceb26cdcc8af6b27643d39b"
-        }
-      ]
-    },
-    {
-      "id": "claim_70db332e96724b60aaea5a350114aba5",
-      "statement": "The Alexa Reminders client synchronizes a daily reminder by updating a matching existing SureSight reminder or creating one when absent.",
-      "evidence": [
-        {
-          "resource": "repo://packages/suresight_core/alexa/reminders.py#L1-L75",
-          "version": "repo-lines-v1:sha256:179d856cc9e288e7ba3f648e8a01777e728090856b426037f00872e0dfcf76fe:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3YmRmOWJlY2RhNmFjM2VhMGIzOTc3Yjc3ZmIyZDgyNDg4MTIwMGM0MmM1ZTdmNDlmMTRkMjhkYWU2YmRhMTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjYTFmMTFkZjIxNmU0MjIzOWVhYjFhNjc2OWZjMjViYzFlNDk5ODRkNmNlOTQzZTc0NDU3NmQ4NDcwYTVlZjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmZTkyZTIzYTA5NjlhZmVkYmI0YjA0NTBmZmYwNGRiNDlkZGYwMTNkMDVmYmUzM2Y3YWFkNjBkYmYwNWMxZjkifQ"
+          "version": "repo-file-v1:sha256:ca907a6f0f8a3fc21c01fbb36f4d67dee09df726b8dfe9466610764d415f7441"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T00:34:45.898Z"
+    "at": "2026-12-14T03:12:23.505Z"
   }
 }

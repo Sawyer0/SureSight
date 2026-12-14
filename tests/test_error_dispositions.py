@@ -1,10 +1,7 @@
 """Unit tests for the error-boundaries OpenSpec disposition registry."""
 
-from services.api.confirmations import AgentResumeError
-
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.alexa.progressive import AlexaProgressiveResponseError
-from suresight_core.alexa.reminders import AlexaApiError
 from suresight_core.domain.errors import SureSightError, disposition_for_code
 from suresight_core.ring.crypto import TokenEncryptionError
 from suresight_core.ring.oauth_client import InvalidGrantError, RingTokenRefreshError
@@ -66,13 +63,11 @@ def test_integration_errors_are_coded_suresight_errors() -> None:
     """Error taxonomy requirement: external integration errors share one base type."""
     errors = (
         RingLinkBrokenError("broken"),
-        AlexaApiError("alexa"),
         AlexaProgressiveResponseError("progressive"),
         InvalidGrantError("grant"),
         RingTokenRefreshError("refresh"),
         RingLinkNotFoundError("missing"),
         TokenEncryptionError("encryption"),
-        AgentResumeError("resume"),
     )
 
     assert all(isinstance(error, SureSightError) for error in errors)

@@ -32,16 +32,15 @@ def create_home(connection: Connection[object], *, home_name: str = "Test home")
         (identity.holder_user_id, identity.resident_user_id),
     )
     connection.execute(
-        """INSERT INTO app.homes (id, holder_user_id, name, timezone, checkin_days,
-                   checkin_time_local)
-           VALUES (%s, %s, %s, 'UTC', ARRAY[1,2,3,4,5,6,7], TIME '09:00')""",
+        """INSERT INTO app.homes (id, holder_user_id, name, timezone)
+           VALUES (%s, %s, %s, 'UTC')""",
         (identity.home_id, identity.holder_user_id, home_name),
     )
     connection.execute(
         """INSERT INTO app.members (id, home_id, user_id, short_ref, display_name,
-                   role, is_person_at_home, invite_status, escalation_rank)
-           VALUES (%s, %s, %s, %s, 'Holder', 'holder', FALSE, 'accepted', 1),
-                  (%s, %s, %s, %s, 'Resident', 'circle_member', TRUE, 'accepted', NULL)""",
+                   role, is_person_at_home, invite_status)
+           VALUES (%s, %s, %s, %s, 'Holder', 'holder', FALSE, 'accepted'),
+                  (%s, %s, %s, %s, 'Resident', 'circle_member', TRUE, 'accepted')""",
         (
             identity.holder_member_id,
             identity.home_id,

@@ -8,8 +8,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 from services.agent.resume import ResumeRequest
 
-from suresight_core.authz.session_tokens import MemberAccessRole
-
 
 class ChatTurnRequest(BaseModel):
     """Trusted internal chat envelope assembled by the authenticated API."""
@@ -19,10 +17,10 @@ class ChatTurnRequest(BaseModel):
     user_id: UUID
     member_id: UUID
     home_id: UUID
-    role: MemberAccessRole
+    role: Literal["holder"]
     is_person_at_home: bool
     can_look_in: bool
-    channel: Literal["app", "sms", "alexa"] = "app"
+    channel: Literal["app", "alexa"] = "app"
     request_id: str = Field(pattern=r"^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
     thread_id: str = Field(min_length=1, max_length=254)
     message: str = Field(min_length=1, max_length=8000)

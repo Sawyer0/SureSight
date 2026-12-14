@@ -35,7 +35,6 @@ def consume_ticket(
             claims.member_id,
             claims.home_id,
             claims.role,
-            claims.is_person_at_home,
             app_env=settings.app_env,
             staging_override=settings.billing_staging_override,
         )

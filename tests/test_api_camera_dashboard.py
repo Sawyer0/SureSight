@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
+from typing import cast
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -22,6 +24,7 @@ from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.authz.live_view_tokens import verify_live_view_ticket
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.settings import RingSettings
+from suresight_core.vision.capture_contracts import FrameSource
 from suresight_core.vision.lens_check import LensOutcome
 
 
@@ -67,8 +70,8 @@ class FakeConnection:
             return Result((False,))
         if "SELECT device.name, device.is_online" in query:
             return Result(self.live_camera)
-        if "SELECT member.role, member.can_look_in" in query:
-            return Result(("holder", False, False, "active", True, True))
+        if "SELECT member.role, home.subscription_status" in query:
+            return Result(("holder", "active", True, True))
         return Result()
 
 
@@ -92,7 +95,8 @@ def _request(user_id: UUID) -> Request:
 
 
 def _settings(**values: object) -> Settings:
-    return Settings(
+    return Settings.model_construct(
+        _fields_set={"database_url", "app_alembic_head", *values},
         database_url="postgresql://localhost/test",
         app_alembic_head="head",
         **values,
@@ -147,12 +151,12 @@ def test_dashboard_returns_fresh_signed_delivered_snapshot_and_current_status(
         ],
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     signer = FakeSigner()
     handler = camera_dashboard_endpoint(
         _settings(media_s3_bucket="camera-media", aws_region="us-east-1"),
-        lambda region: signer,
+        Mock(return_value=signer),
     )
 
     result = handler(home_id, _request(user_id))
@@ -164,7 +168,7 @@ def test_dashboard_returns_fresh_signed_delivered_snapshot_and_current_status(
         "online": True,
         "powerSource": "battery",
         "snapshotUrl": "https://camera-media.s3.us-east-1.amazonaws.com/snapshot?short-lived",
-        "snapshotCapturedAt": connection.rows[0][6].isoformat(),
+        "snapshotCapturedAt": cast(datetime, connection.rows[0][6]).isoformat(),
         "viewChanged": False,
     }
     assert result["cameras"][1]["snapshotUrl"] is None
@@ -195,7 +199,7 @@ def test_dashboard_rejects_non_holder(monkeypatch: pytest.MonkeyPatch) -> None:
 
     connection.execute = denied_execute  # type: ignore[method-assign]
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     handler = camera_dashboard_endpoint(_settings())
 
@@ -216,7 +220,7 @@ def test_dashboard_marks_camera_with_latest_moved_observation_for_action(
         [(device_id, "Front door", True, "battery", None, None, None, "CAMERA_MOVED", 1, False)],
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     result = camera_dashboard_endpoint(_settings())(home_id, _request(user_id))
 
@@ -235,7 +239,7 @@ def test_dashboard_confirms_moved_view_after_two_bad_observations(
         [(device_id, "Front door", True, "battery", None, None, None, "CAMERA_MOVED", 2, False)],
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
 
     result = camera_dashboard_endpoint(_settings())(home_id, _request(user_id))
@@ -255,7 +259,7 @@ def test_dashboard_shows_confirmed_darkness_as_needs_light(
         [(device_id, "Front door", True, "battery", None, None, None, "clear", 0, True)],
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
 
     result = camera_dashboard_endpoint(_settings())(home_id, _request(user_id))
@@ -277,12 +281,12 @@ def test_live_ticket_is_holder_bound_and_requires_current_coverage(
         None,
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     key = "K" * 32
     signer = FakeSigner()
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.boto3.client", lambda *args, **kwargs: signer
+        "services.api.routes.camera_dashboard.boto3.client", Mock(return_value=signer)
     )
     handler = camera_live_ticket_endpoint(
         _settings(
@@ -323,7 +327,7 @@ def test_live_ticket_reports_offline_camera_as_http_503(monkeypatch: pytest.Monk
 
     connection.execute = offline_execute  # type: ignore[method-assign]
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     handler = camera_live_ticket_endpoint(_settings(live_view_signing_key=SecretStr("K" * 32)))
 
@@ -336,6 +340,9 @@ def test_live_ticket_reports_offline_camera_as_http_503(monkeypatch: pytest.Monk
 class SnapshotSource:
     def __init__(self, result: tuple[bytes | None, int | None] | SureSightError) -> None:
         self.result = result
+
+    async def latest_in_range(self, device_id: str, start: datetime, end: datetime) -> bytes | None:
+        return None
 
     async def latest_in_range_with_timestamp(
         self, device_id: str, start: datetime, end: datetime
@@ -404,8 +411,8 @@ def _snapshot_connection(
                     needs_light,
                 )
             )
-        if "SELECT member.role, member.can_look_in" in query:
-            return Result(("holder", False, False, "active", True, True))
+        if "SELECT member.role, home.subscription_status" in query:
+            return Result(("holder", "active", True, True))
         if "UPDATE app.devices AS device" in query:
             return Result((uuid4(),))
         return Result()
@@ -423,13 +430,14 @@ def test_snapshot_refresh_delivers_unmodified_ring_bytes_and_actual_capture_time
     home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
     connection = _snapshot_connection(home_id, member_id, needs_light=needs_light)
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.get_ring_token", lambda *args: "holder-ring-token"
+        "services.api.routes.camera_dashboard.get_ring_token",
+        Mock(return_value="holder-ring-token"),
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.boto3.client", lambda *args, **kwargs: object()
+        "services.api.routes.camera_dashboard.boto3.client", Mock(return_value=object())
     )
     ring_bytes = b"original Ring-stamped JPEG bytes"
     timestamp_ms = 1_797_192_000_000
@@ -437,7 +445,7 @@ def test_snapshot_refresh_delivers_unmodified_ring_bytes_and_actual_capture_time
     store = SnapshotStore()
     created: list[tuple[RingSettings, UUID, str]] = []
 
-    def source_factory(settings: RingSettings, link_id: UUID, token: str) -> SnapshotSource:
+    def source_factory(settings: RingSettings, link_id: UUID, token: str) -> FrameSource:
         created.append((settings, link_id, token))
         return source
 
@@ -469,25 +477,27 @@ def test_snapshot_refresh_denial_does_not_call_ring_or_s3(monkeypatch: pytest.Mo
     home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
     connection = _snapshot_connection(home_id, member_id, camera=False)
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
-    ring_calls: list[str] = []
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.get_ring_token",
-        lambda *args: ring_calls.append("called") or "token",
+        Mock(side_effect=AssertionError("Ring token requested for an uncovered camera")),
     )
     handler = camera_snapshot_endpoint(
         _settings(media_s3_bucket="camera-media", aws_region="us-east-1"),
         RingSettings.model_construct(),
-        frame_source_factory=lambda *args: pytest.fail("Ring source called for uncovered camera"),
-        media_store_factory=lambda client: pytest.fail("S3 store called for uncovered camera"),
+        frame_source_factory=Mock(
+            side_effect=AssertionError("Ring source called for uncovered camera")
+        ),
+        media_store_factory=Mock(
+            side_effect=AssertionError("S3 store called for uncovered camera")
+        ),
     )
 
     with pytest.raises(HTTPException) as error:
         handler(home_id, device_id, _request(user_id))
 
     assert error.value.status_code == 404
-    assert ring_calls == []
 
 
 @ring_behavior_suite(RingVerificationTag.ASSUMED)
@@ -504,17 +514,19 @@ def test_snapshot_refresh_rejects_non_holder_before_ring_or_s3(
 
     connection.execute = denied_execute  # type: ignore[method-assign]
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.get_ring_token",
-        lambda *args: pytest.fail("Ring token requested without holder authorization"),
+        Mock(side_effect=AssertionError("Ring token requested without holder authorization")),
     )
     handler = camera_snapshot_endpoint(
         _settings(media_s3_bucket="camera-media", aws_region="us-east-1"),
         RingSettings.model_construct(),
-        frame_source_factory=lambda *args: pytest.fail("Ring source used without holder auth"),
-        media_store_factory=lambda client: pytest.fail("S3 store used without holder auth"),
+        frame_source_factory=Mock(
+            side_effect=AssertionError("Ring source used without holder auth")
+        ),
+        media_store_factory=Mock(side_effect=AssertionError("S3 store used without holder auth")),
     )
 
     with pytest.raises(HTTPException) as error:
@@ -535,16 +547,16 @@ def test_snapshot_refresh_differentiates_offline_from_unavailable_media(
     home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
     connection = _snapshot_connection(home_id, member_id)
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.get_ring_token", lambda *args: "token"
+        "services.api.routes.camera_dashboard.get_ring_token", Mock(return_value="token")
     )
     handler = camera_snapshot_endpoint(
         _settings(media_s3_bucket="camera-media", aws_region="us-east-1"),
         RingSettings.model_construct(),
-        frame_source_factory=lambda *args: SnapshotSource(SureSightError(code, "upstream")),
-        media_store_factory=lambda client: pytest.fail("No frame should be persisted"),
+        frame_source_factory=Mock(return_value=SnapshotSource(SureSightError(code, "upstream"))),
+        media_store_factory=Mock(side_effect=AssertionError("No frame should be persisted")),
     )
 
     with pytest.raises(HTTPException) as error:
@@ -572,8 +584,8 @@ def _new_view_connection(
             return Result(
                 (True, "battery", "ring-device-1", "none", uuid4(), outcome, lens_strikes)
             )
-        if "SELECT member.role, member.can_look_in" in query:
-            return Result(("holder", False, False, "active", True, True))
+        if "SELECT member.role, home.subscription_status" in query:
+            return Result(("holder", "active", True, True))
         if "UPDATE app.devices AS device" in query:
             if not isinstance(params, tuple):
                 raise AssertionError("baseline update arguments must be a tuple")
@@ -603,34 +615,40 @@ def test_accept_view_requires_explicit_holder_action_and_delivers_unstored_frame
     home_id, member_id, user_id, device_id = (uuid4() for _ in range(4))
     connection = _new_view_connection(home_id, member_id)
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.get_ring_token", lambda *args: "ring-token"
+        "services.api.routes.camera_dashboard.get_ring_token", Mock(return_value="ring-token")
     )
     raw_frame = b"original Ring frame"
     masked_frame = b"masked in-memory analysis copy"
     masked: list[bytes] = []
+
+    def mask_frame(frame: bytes) -> bytes:
+        masked.append(frame)
+        return masked_frame
+
+    def analyze_frame(frame: bytes) -> SimpleNamespace:
+        masked.append(frame)
+        return SimpleNamespace(
+            outcome=LensOutcome.CLEAR,
+            baseline_signature=bytes([9]) * (64 * 64),
+        )
+
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.mask_ring_watermark_corners",
-        lambda frame: masked.append(frame) or masked_frame,
+        mask_frame,
     )
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.check_frame",
-        lambda frame: (
-            masked.append(frame)
-            or SimpleNamespace(
-                outcome=LensOutcome.CLEAR,
-                baseline_signature=bytes([9]) * (64 * 64),
-            )
-        ),
+        analyze_frame,
     )
     frame_time = datetime.now(UTC)
     source = SnapshotSource((raw_frame, int(frame_time.timestamp() * 1000)))
     handler = camera_accept_view_endpoint(
         _settings(app_env="test"),
         RingSettings.model_construct(),
-        frame_source_factory=lambda *_: source,
+        frame_source_factory=Mock(return_value=source),
     )
 
     response = handler(home_id, device_id, _request(user_id))
@@ -669,16 +687,18 @@ def test_accept_view_denies_non_holder_before_ring_capture(
 
     connection.execute = denied  # type: ignore[method-assign]
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.get_ring_token",
-        lambda *args: pytest.fail("Ring credentials must not load for a non-holder"),
+        Mock(side_effect=AssertionError("Ring credentials must not load for a non-holder")),
     )
     handler = camera_accept_view_endpoint(
         _settings(),
         RingSettings.model_construct(),
-        frame_source_factory=lambda *_: pytest.fail("Ring capture must not run for a non-holder"),
+        frame_source_factory=Mock(
+            side_effect=AssertionError("Ring capture must not run for a non-holder")
+        ),
     )
 
     with pytest.raises(HTTPException) as error:
@@ -695,17 +715,17 @@ def test_accept_view_is_only_available_for_a_reported_moved_view(
     """The explicit acceptance action is rejected when no moved view is current."""
     connection = _new_view_connection(uuid4(), uuid4(), outcome="clear")
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.get_ring_token",
-        lambda *args: pytest.fail("Ring credentials must not load without a moved view"),
+        Mock(side_effect=AssertionError("Ring credentials must not load without a moved view")),
     )
     handler = camera_accept_view_endpoint(
         _settings(),
         RingSettings.model_construct(),
-        frame_source_factory=lambda *_: pytest.fail(
-            "Ring capture must not run without a moved view"
+        frame_source_factory=Mock(
+            side_effect=AssertionError("Ring capture must not run without a moved view")
         ),
     )
 
@@ -723,16 +743,16 @@ def test_accept_view_waits_for_confirming_bad_observation(
     """OpenSpec pivot-ring-alexa-camera-health: holder confirms a changed view after check two."""
     connection = _new_view_connection(uuid4(), uuid4(), lens_strikes=1)
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.get_ring_token",
-        lambda *args: pytest.fail("Ring credentials must not load before confirmation"),
+        Mock(side_effect=AssertionError("Ring credentials must not load before confirmation")),
     )
     handler = camera_accept_view_endpoint(
         _settings(),
         RingSettings.model_construct(),
-        frame_source_factory=lambda *_: pytest.fail("Capture must wait for confirmation"),
+        frame_source_factory=Mock(side_effect=AssertionError("Capture must wait for confirmation")),
     )
 
     with pytest.raises(HTTPException) as error:
@@ -751,28 +771,34 @@ def test_accept_view_rejects_unclear_frame_without_updating_baseline(
 
     connection = _new_view_connection(uuid4(), uuid4())
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.get_ring_token", lambda *args: "ring-token"
+        "services.api.routes.camera_dashboard.get_ring_token", Mock(return_value="ring-token")
     )
+
+    def preserve_frame(frame: bytes) -> bytes:
+        return frame
+
+    def unclear_frame(_frame: bytes) -> SimpleNamespace:
+        return SimpleNamespace(
+            outcome=LensOutcome.CAMERA_CANT_SEE,
+            baseline_signature=bytes([9]) * (64 * 64),
+        )
+
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.mask_ring_watermark_corners",
-        lambda frame: frame,
+        "services.api.routes.camera_dashboard.mask_ring_watermark_corners", preserve_frame
     )
     monkeypatch.setattr(
         "services.api.routes.camera_dashboard.check_frame",
-        lambda frame: SimpleNamespace(
-            outcome=LensOutcome.CAMERA_CANT_SEE,
-            baseline_signature=bytes([9]) * (64 * 64),
-        ),
+        unclear_frame,
     )
     frame_time = datetime.now(UTC)
     source = SnapshotSource((b"dark frame", int(frame_time.timestamp() * 1000)))
     handler = camera_accept_view_endpoint(
         _settings(app_env="test"),
         RingSettings.model_construct(),
-        frame_source_factory=lambda *_: source,
+        frame_source_factory=Mock(return_value=source),
     )
 
     with pytest.raises(HTTPException) as error:
@@ -789,17 +815,17 @@ def test_accept_view_rejects_stale_frame_without_updating_baseline(
     """A frame outside the current five-minute window cannot replace the baseline."""
     connection = _new_view_connection(uuid4(), uuid4())
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.connect", lambda *args, **kwargs: connection
+        "services.api.routes.camera_dashboard.connect", Mock(return_value=connection)
     )
     monkeypatch.setattr(
-        "services.api.routes.camera_dashboard.get_ring_token", lambda *args: "ring-token"
+        "services.api.routes.camera_dashboard.get_ring_token", Mock(return_value="ring-token")
     )
     old_timestamp = int((datetime.now(UTC) - timedelta(minutes=6)).timestamp() * 1000)
     source = SnapshotSource((b"stale frame", old_timestamp))
     handler = camera_accept_view_endpoint(
         _settings(app_env="test"),
         RingSettings.model_construct(),
-        frame_source_factory=lambda *_: source,
+        frame_source_factory=Mock(return_value=source),
     )
 
     with pytest.raises(HTTPException) as error:

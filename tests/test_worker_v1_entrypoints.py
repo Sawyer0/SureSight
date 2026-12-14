@@ -27,7 +27,6 @@ _RETIRED_JOB_KINDS = frozenset(
         "check_in_due",
         "check_in_missed",
         "emergency_wave",
-        "confirmation_resume",
         "slo_evaluation",
     }
 )
@@ -47,9 +46,13 @@ def test_runner_does_not_claim_retired_checkin_emergency_or_slo_jobs() -> None:
     scheduled_kinds = runner._SCHEDULED_JOB_KINDS  # pyright: ignore[reportPrivateUsage]
     assert _RETIRED_JOB_KINDS.isdisjoint(job_kinds)
     assert _RETIRED_JOB_KINDS.isdisjoint(scheduled_kinds)
-    assert {"ring_link_lapsed", "camera_look", "package_watch", "alexa_change_report"} <= set(
-        job_kinds
-    )
+    assert {
+        "ring_link_lapsed",
+        "camera_look",
+        "package_watch",
+        "alexa_change_report",
+        "confirmation_resume",
+    } <= set(job_kinds)
 
 
 @pytest.mark.parametrize("kind", sorted(_RETIRED_JOB_KINDS))

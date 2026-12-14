@@ -4,18 +4,15 @@ from __future__ import annotations
 
 import secrets
 import threading
-from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from psycopg import Connection, connect
-from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from services.api.main import create_app
 from services.api.settings import Settings
 
-from suresight_core.changes.contracts import ValidatedChange, canonical_batch_hash
 from suresight_core.channels.delivery_types import ProviderReceipt
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
 
@@ -56,16 +53,11 @@ class ScenarioRecords:
         self._lock = threading.Lock()
         self._ids: tuple[UUID, UUID] | None = None
 
-    def seed(self, email: str) -> tuple[UUID, UUID]:
+    def seed(self, email: str) -> UUID:
         with self._lock:
             if self._ids is not None:
                 raise HTTPException(status_code=409, detail="An E2E scenario already exists")
-            user_id, home_id, member_id, confirmation_id = (uuid4() for _ in range(4))
-            now = datetime.now(UTC)
-            change = ValidatedChange(
-                "set_away",
-                {"until": (now + timedelta(hours=1)).isoformat(), "note": "Browser integration"},
-            )
+            user_id, home_id, member_id = (uuid4() for _ in range(3))
             with (
                 connect(
                     self._settings.database_url,
@@ -89,31 +81,8 @@ class ScenarioRecords:
                        ) VALUES (%s, %s, %s, %s, 'Browser E2E Holder', 'holder', 'accepted')""",
                     (member_id, home_id, user_id, f"m-{member_id}"),
                 )
-                connection.execute(
-                    """INSERT INTO app.pending_confirmations (
-                           id, home_id, actor_member_id, actor_user_id, actor_role,
-                           actor_can_look_in, actor_is_person_at_home, elicitation_id,
-                           approval_mode, channel, required_approver_ids, approved_by_ids,
-                           changes, batch_hash,
-                           status, expires_at
-                       ) VALUES (
-                           %s, %s, %s, %s, 'holder', FALSE, FALSE, %s, 'multi_party', 'app',
-                           %s, ARRAY[]::uuid[], %s, %s, 'pending', %s
-                       )""",
-                    (
-                        confirmation_id,
-                        home_id,
-                        member_id,
-                        user_id,
-                        f"web-e2e-confirm-{confirmation_id}",
-                        [member_id],
-                        Jsonb([change.as_json()]),
-                        canonical_batch_hash((change,)),
-                        now + timedelta(minutes=20),
-                    ),
-                )
             self._ids = (user_id, home_id)
-            return home_id, confirmation_id
+            return home_id
 
     def remove(self) -> None:
         with self._lock:
@@ -145,11 +114,10 @@ def build_app() -> FastAPI:
 
     @app.post("/__e2e/scenario")
     def seed_scenario(body: ScenarioRequest) -> dict[str, str]:
-        home_id, confirmation_id = scenario.seed(body.email)
+        home_id = scenario.seed(body.email)
         return {
             "email": body.email,
             "home_id": str(home_id),
-            "confirmation_id": str(confirmation_id),
         }
 
     @app.get("/__e2e/mailbox")

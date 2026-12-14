@@ -12,8 +12,8 @@ from psycopg import Connection
 from suresight_core.db.rate_limit_metrics import record_postgres_rate_limit_decision
 from suresight_core.domain.errors import SureSightError
 
-UsageKind = Literal["extra_check_in", "invite_link", "camera_check", "battery_watch"]
-_USAGE_LIMITS: dict[str, int] = {"extra_check_in": 3, "invite_link": 2}
+UsageKind = Literal["invite_link", "camera_check", "battery_watch"]
+_USAGE_LIMITS: dict[str, int] = {"invite_link": 2}
 
 
 def increment_usage_counter(
@@ -49,7 +49,7 @@ def consume_daily_usage(
     connection: Connection[tuple[object, ...]],
     home_id: UUID,
     member_id: UUID,
-    kind: Literal["extra_check_in", "invite_link"],
+    kind: Literal["invite_link"],
     now: datetime,
     timezone_name: str,
 ) -> int:

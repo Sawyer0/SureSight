@@ -4,11 +4,6 @@ from __future__ import annotations
 
 RESTORABLE_FIELDS: dict[str, set[str]] = {
     "homes": {
-        "checkin_days",
-        "checkins_enabled",
-        "checkin_time_local",
-        "checkin_channel",
-        "checkin_wait_minutes",
         "media_sharing_enabled",
         "media_photos_enabled",
         "media_clips_enabled",
@@ -28,8 +23,6 @@ RESTORABLE_FIELDS: dict[str, set[str]] = {
         "weather_location_county_geoid",
     },
     "members": {
-        "gets",
-        "escalation_rank",
         "role",
         "invite_status",
         "is_person_at_home",

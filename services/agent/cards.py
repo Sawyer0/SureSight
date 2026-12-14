@@ -1,28 +1,8 @@
 """Typed response cards emitted to the companion chat UI."""
 
-from typing import Annotated, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-
-
-class CheckInCard(BaseModel):
-    """A check-in status presented to a household member."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    kind: Literal["check_in"]
-    message: str = Field(min_length=1, max_length=2000)
-    status: Literal["okay", "due", "missed", "help", "unknown"]
-
-
-class EmergencyCard(BaseModel):
-    """An existing emergency record presented without claiming dispatch."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    kind: Literal["emergency"]
-    message: str = Field(min_length=1, max_length=2000)
-    status: Literal["open", "claimed", "closed"]
 
 
 class CameraLookCard(BaseModel):
@@ -36,10 +16,7 @@ class CameraLookCard(BaseModel):
     media_url: str | None = None
 
 
-AgentCard = Annotated[
-    CheckInCard | EmergencyCard | CameraLookCard,
-    Field(discriminator="kind"),
-]
+AgentCard = CameraLookCard
 
 
 class AgentCardOutput(BaseModel):
@@ -47,17 +24,9 @@ class AgentCardOutput(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    kind: Literal["check_in", "emergency", "camera_look"]
+    kind: Literal["camera_look"]
     message: str = Field(min_length=1, max_length=2000)
     status: Literal[
-        "okay",
-        "due",
-        "missed",
-        "help",
-        "unknown",
-        "open",
-        "claimed",
-        "closed",
         "clear",
         "unclear",
         "camera_moved",

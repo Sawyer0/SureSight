@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c1ed1a6cdd02383e808db5768274077c0c23469e6a32cbcf133f174c5d6a1182",
+  "pageVersion": "sha256:5c2f3c2ce1e06b8898d4e86f97d8dfa17e8e94675218890ccf9d0519813b223a",
   "claims": [
     {
       "id": "claim_4359debdf8e34cf889738cbc6a0c264a",
@@ -74,7 +74,7 @@
         },
         {
           "resource": "repo://packages/suresight_core/alexa/smart_home_store.py",
-          "version": "repo-file-v1:sha256:e8feec2abb9b5102f21339850d9d0ebdd3a10a564ac67cea2636a8d131c28902"
+          "version": "repo-file-v1:sha256:833e86f59ebbe3e337e3ce7f751b4800a965a07774fd9920879f70d95d872776"
         }
       ]
     },
@@ -88,7 +88,7 @@
         },
         {
           "resource": "repo://services/worker/package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:299b5f2a01a09ad335b363f08fe0355a679579f2733db6f5a082054afd617e78"
+          "version": "repo-file-v1:sha256:b703d5d2f0a415fa98d3f8aba28a51e89116e5ff595b2cad3dd31483032162b6"
         }
       ]
     },
@@ -116,7 +116,7 @@
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
+          "version": "repo-file-v1:sha256:72bcba5e9348f92e2a7c5c08048afc430a079ea87c260385010aed4010e07c29"
         },
         {
           "resource": "repo://services/worker/worker_metrics.py",
@@ -149,6 +149,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T00:34:45.898Z"
+    "at": "2026-12-14T03:12:23.505Z"
   }
 }

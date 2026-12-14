@@ -6,10 +6,12 @@ from collections.abc import Iterable
 from typing import Literal
 
 from suresight_core.authz.session_tokens import SessionRole
+from suresight_core.changes.contracts import allowed_change_types
 
 ToolName = Literal[
     "home_read",
     "media_get",
+    "change",
     "camera_check",
 ]
 
@@ -47,6 +49,27 @@ def input_schema_for(
             },
             ("kind", "device"),
         )
+    if name == "change":
+        return _object_schema(
+            {
+                "home_id": _string_schema(),
+                "changes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "type": _enum_schema(allowed_change_types(role)),
+                            "params": {"type": "object"},
+                        },
+                        "required": ["type", "params"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            ("home_id", "changes"),
+        )
     if name == "camera_check":
         return _object_schema(
             {
@@ -64,7 +87,7 @@ def input_schema_for(
 def home_views_for_role(role: SessionRole, is_person_at_home: bool = False) -> tuple[str, ...]:
     """Return the view options visible to the holder or internal system agent."""
     if role in {"holder", "system_agent"}:
-        return ("changes", "events", "overview", "settings", "setup")
+        return ("events", "overview", "settings", "setup")
     return ()
 
 

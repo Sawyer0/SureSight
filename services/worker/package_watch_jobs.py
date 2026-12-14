@@ -24,7 +24,7 @@ from suresight_core.channels.condition_alerts import (
     open_condition_alert,
     resolve_condition_alert,
 )
-from suresight_core.checkins.consent import virtual_sensor_consent_active
+from suresight_core.home_consents import look_in_consent_active, virtual_sensor_consent_active
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.vision.encryption_modes import metadata_only_media_status
 from suresight_core.vision.package_detection import (
@@ -94,12 +94,12 @@ def dispatch_package_watch(
     _require_utc(now)
     if job.home_id is None:
         raise ValueError("Package watch job has no home")
-    device_id = _payload_device_id(job)
     trigger = _trigger(job)
+    if not look_in_consent_active(connection, job.home_id):
+        return {"status": "skipped_camera_consent_revoked"}
+    device_id = _payload_device_id(job)
     if is_package_delivery_event(job):
         return dispatch_package_delivery(connection, job, now)
-    if not virtual_sensor_consent_active(connection, job.home_id):
-        return {"status": "skipped_consent_revoked"}
     if trigger == "ring_event":
         event_skip = _ring_package_event_skip_status(job)
         if event_skip is not None:
@@ -155,10 +155,10 @@ def dispatch_package_delivery(
     _require_utc(now)
     if job.home_id is None:
         raise ValueError("Package delivery job has no home")
+    if not look_in_consent_active(connection, job.home_id):
+        return {"status": "skipped_camera_consent_revoked"}
     if not is_package_delivery_event(job):
         raise ValueError("Package delivery dispatcher requires a Ring package_delivery subtype")
-    if not virtual_sensor_consent_active(connection, job.home_id):
-        return {"status": "skipped_consent_revoked"}
     return _open_package_waiting(connection, _payload_device_id(job), job.home_id, job, now)
 
 

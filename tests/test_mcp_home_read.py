@@ -64,16 +64,6 @@ def home_read_fixture() -> Iterator[HomeReadFixture]:
             "VALUES (%s, %s, %s, %s, %s)",
             (device_id, home_id, f"ring-{device_id}", camera_ref, "Front door"),
         )
-        connection.execute(
-            "INSERT INTO app.check_ins (id, home_id, short_ref, kind, scheduled_for, status) "
-            "VALUES (%s, %s, %s, 'daily', %s, 'confirmed')",
-            (uuid4(), home_id, f"ci-{uuid4().hex[:8]}", datetime.now(UTC)),
-        )
-        connection.execute(
-            "INSERT INTO app.emergencies (id, home_id, short_ref, reason, status) "
-            "VALUES (%s, %s, %s, 'check_in_help', 'resolved')",
-            (uuid4(), home_id, f"em-{uuid4().hex[:8]}"),
-        )
     claims = SessionClaims(
         iss="suresight-host",
         aud="suresight-mcp",
@@ -103,7 +93,6 @@ def home_read_fixture() -> Iterator[HomeReadFixture]:
         ("overview", "brief", "Front door"),
         ("settings", "brief", "away until"),
         ("setup", "brief", "ring_link: needs setup"),
-        ("changes", "brief", "no changes entries found"),
         ("events", "brief", "no events entries found"),
     ],
 )
@@ -265,11 +254,9 @@ def test_home_read_renders_camera_jobs_without_claiming_visual_findings() -> Non
 @pytest.mark.parametrize(
     ("role", "is_person_at_home", "expected_views"),
     [
-        ("holder", False, ["changes", "events", "overview", "settings", "setup"]),
-        ("holder", True, ["changes", "events", "overview", "settings", "setup"]),
-        ("manager", False, []),
-        ("circle_member", True, []),
-        ("system_agent", False, ["changes", "events", "overview", "settings", "setup"]),
+        ("holder", False, ["events", "overview", "settings", "setup"]),
+        ("holder", True, ["events", "overview", "settings", "setup"]),
+        ("system_agent", False, ["events", "overview", "settings", "setup"]),
     ],
 )
 def test_home_read_acl_matches_published_tool_schema(

@@ -87,7 +87,6 @@ def dispatch_sweep_aggregate(
         "nightly_sweep",
         message,
         providers,
-        settings,
         metrics,
         now,
     )

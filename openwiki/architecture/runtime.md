@@ -5,7 +5,7 @@ description: Maps SureSight's web companion and four Python services, their runt
 tags: [architecture, runtime, services, boundaries]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T03:25:18.265Z
 sources:
   - id: openwiki-source-329c272a40970e5f7f1d520c
     resource: repo://docker-compose.web-e2e.yml
@@ -33,7 +33,7 @@ sources:
     resource: repo://services/worker/runner.py
   - id: openwiki-source-c72fe7666b876fb3c467bbc6
     resource: repo://tests/test_mcp_camera_tool_units.py
-generated: { by: "codex", at: "2026-12-12T16:36:57.048Z" }
+generated: { by: "codex", at: "2026-12-14T03:12:23.505Z" }
 ---
 
 # Runtime Architecture
@@ -46,20 +46,19 @@ services or the web application.
 
 ## Processes and responsibilities
 
-- **Web companion (`apps/web`)** renders account, home, settings, consent,
-  confirmation, and camera views. It calls the public API.
-- **API (`services/api`)** handles user and Ring ingress, web sessions,
-  confirmations, Alexa routes, and REST/SSE communication with the agent.
+- **Web companion (`apps/web`)** renders account, home, settings, consent, and
+  camera views. It calls the public API.
+- **API (`services/api`)** handles user and Ring ingress, web sessions, Alexa
+  routes, and REST/SSE communication with the agent.
 - **MCP (`services/mcp`)** exposes the private role-filtered tool server. It
   verifies signed caller context and connects tools to the database using
   scoped roles.
-- **Agent (`services/agent`)** hosts LangGraph chat and resume routes and stores
-  graph checkpoints in Postgres. It calls the MCP service for deterministic
-  application actions and reads.
-- **Worker (`services/worker`)** claims durable jobs, reconciles schedules,
-  expires pending confirmations, and runs delivery and camera-related work.
+- **Agent (`services/agent`)** hosts LangGraph chat and stores graph checkpoints
+  in Postgres. It calls the MCP service for deterministic application reads.
+- **Worker (`services/worker`)** claims durable jobs, reconciles schedules, and
+  runs delivery and camera-related work.
 - **Core (`packages/suresight_core`)** owns reusable authorization, database,
-  Ring, camera/vision, delivery, check-in, change-application, and job behavior.
+  Ring, camera/vision, delivery, and job behavior.
 
 The primary path for conversational actions is web or another client to the
 API, then the agent, then the signed MCP boundary, then core behavior and

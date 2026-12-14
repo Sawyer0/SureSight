@@ -6,10 +6,10 @@ from typing import Literal
 
 from opentelemetry import metrics
 
-RateLimitOperation = Literal["extra_check_in", "invite_link", "camera_check", "battery_watch"]
+RateLimitOperation = Literal["invite_link", "camera_check", "battery_watch"]
 RateLimitDecision = Literal["allowed", "rejected"]
 
-_OPERATIONS = frozenset({"extra_check_in", "invite_link", "camera_check", "battery_watch"})
+_OPERATIONS = frozenset({"invite_link", "camera_check", "battery_watch"})
 _DECISIONS = frozenset({"allowed", "rejected"})
 _COUNTER = metrics.get_meter("suresight").create_counter(
     "suresight_postgres_rate_limit_decisions_total"

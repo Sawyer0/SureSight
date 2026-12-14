@@ -37,23 +37,24 @@ async def test_new_message_cancels_pending_interrupt_with_old_confirmation_token
     settings = configured_settings(key)
     request_id = new_ulid()
     confirmation_id = uuid4()
-    request = build_request(
-        request_id,
-        ResumeRequest(
-            confirmation_id=confirmation_id,
-            action="cancel",
-            status="superseded",
-            thread_id="thread-1",
-            elicitation_id="el-1",
-            user_id=uuid4(),
-            member_id=uuid4(),
-            home_id=uuid4(),
-            role="holder",
-            is_person_at_home=False,
-            can_look_in=False,
-            channel="app",
-            request_id=request_id,
-        ),
+    request = build_request(request_id).model_copy(
+        update={
+            "superseded_confirmation": ResumeRequest(
+                confirmation_id=confirmation_id,
+                action="cancel",
+                status="superseded",
+                thread_id="thread-1",
+                elicitation_id="el-1",
+                user_id=uuid4(),
+                member_id=uuid4(),
+                home_id=uuid4(),
+                role="holder",
+                is_person_at_home=False,
+                can_look_in=False,
+                channel="app",
+                request_id=request_id,
+            )
+        }
     )
     transports: list[FakeTransport] = []
     graphs = [ResumeGraph(), FakeGraph()]
@@ -76,7 +77,7 @@ async def test_new_message_cancels_pending_interrupt_with_old_confirmation_token
 
     async def format_card(_model: object, _answer: str) -> AgentCardOutput:
         return AgentCardOutput(
-            kind="check_in", message="The latest check-in is okay.", status="okay"
+            kind="camera_look", message="The front camera is clear.", status="clear"
         )
 
     monkeypatch.setattr(chat_module, "_format_card", format_card)

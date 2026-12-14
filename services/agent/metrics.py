@@ -63,9 +63,4 @@ class AgentMetrics:
 
 def _bounded_tool_name(tool: str) -> str:
     """Collapse unexpected tool names to one bounded metric series."""
-    return (
-        tool
-        if tool
-        in {"change", "check_in_act", "emergency_act", "home_read", "camera_check", "media_get"}
-        else "unknown"
-    )
+    return tool if tool in {"change", "home_read", "camera_check", "media_get"} else "unknown"

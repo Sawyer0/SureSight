@@ -40,6 +40,7 @@ from suresight_core.vision.package_detection import PackageDetector
 
 logger = logging.getLogger(__name__)
 _JOB_KINDS = (
+    "confirmation_resume",
     "ring_link_lapsed",
     "nightly_sweep",
     "sweep_aggregate",

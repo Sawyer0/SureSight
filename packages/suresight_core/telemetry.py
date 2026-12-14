@@ -76,8 +76,6 @@ _METRIC_VALUE_ALLOWLIST: dict[str, frozenset[str]] = {
     "tool_name": frozenset(
         {
             "change",
-            "check_in_act",
-            "emergency_act",
             "home_read",
             "message_send",
             "camera_check",
@@ -85,7 +83,7 @@ _METRIC_VALUE_ALLOWLIST: dict[str, frozenset[str]] = {
             "unknown",
         }
     ),
-    "role": frozenset({"holder", "manager", "circle_member", "system_agent"}),
+    "role": frozenset({"holder", "system_agent"}),
     "delivery_channel": frozenset({"text", "push", "email", "alexa"}),
     "delivery_status": frozenset({"sent", "failed", "sending", "deferred"}),
     "loop_name": frozenset(

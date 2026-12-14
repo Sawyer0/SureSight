@@ -15,57 +15,21 @@ from suresight_core.changes.change_parameters import (
 )
 from suresight_core.changes.validation_errors import ChangeValidationError
 
-_ALL_CHANGE_TYPES: tuple[str, ...] = (
-    "invite_person_at_home",
-    "invite_member",
-    "update_member",
-    "remove_member",
-    "set_manager",
-    "set_person_at_home",
-    "set_escalation_order",
-    "set_daily_check_in",
-    "set_look_in_access",
+_HOLDER_CHANGE_TYPES: tuple[str, ...] = (
     "set_look_in_pause",
-    "set_media_sharing",
     "set_away",
     "set_camera_checks",
     "set_camera_virtual_sensors",
-    "set_camera_event_checks",
     "set_alert_preferences",
-    "undo",
-    "export_data",
-    "delete_all_data",
     "set_watch",
     "set_nightly_sweep",
     "set_storm_check",
 )
 
 CHANGE_TYPES_BY_ROLE: dict[SessionRole, tuple[str, ...]] = {
-    "holder": _ALL_CHANGE_TYPES,
-    "manager": tuple(
-        kind
-        for kind in _ALL_CHANGE_TYPES
-        if kind
-        not in {
-            "set_manager",
-            "set_look_in_access",
-            "set_look_in_pause",
-            "delete_all_data",
-        }
-    ),
-    "circle_member": (),
+    "holder": _HOLDER_CHANGE_TYPES,
     "system_agent": (),
 }
-
-_PERSON_AT_HOME_CHANGE_TYPES: tuple[str, ...] = (
-    "remove_member",
-    "set_look_in_pause",
-    "set_away",
-    "set_alert_preferences",
-    "undo",
-    "export_data",
-    "set_camera_virtual_sensors",
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,13 +45,9 @@ class ValidatedChange:
 
 
 def allowed_change_types(role: SessionRole, is_person_at_home: bool = False) -> tuple[str, ...]:
-    """Return access-level changes plus any permissions granted by the resident flag."""
-    base_types = CHANGE_TYPES_BY_ROLE[role]
-    if role == "system_agent" or not is_person_at_home:
-        return base_types
-    return tuple(
-        kind for kind in _ALL_CHANGE_TYPES if kind in {*base_types, *_PERSON_AT_HOME_CHANGE_TYPES}
-    )
+    """Return the caller-owned V1 setting changes available to a verified holder."""
+    del is_person_at_home
+    return CHANGE_TYPES_BY_ROLE[role]
 
 
 def validate_change_batch(
@@ -131,16 +91,14 @@ def validate_change_batch(
 def validate_alexa_voice_change(
     role: SessionRole,
     change: Mapping[str, object],
-    *,
-    is_person_at_home: bool = False,
 ) -> ValidatedChange:
-    """Validate only the low-risk voice changes available to an accepted resident."""
-    if role == "system_agent" or not is_person_at_home:
-        raise ChangeValidationError("Alexa voice changes require an accepted resident")
+    """Validate only the low-risk voice changes available to the verified holder."""
+    if role != "holder":
+        raise ChangeValidationError("Alexa voice changes require the verified account holder")
     if set(change) != {"type", "params"}:
         raise ChangeValidationError("A voice change must contain only type and params")
     kind, params = change.get("type"), change.get("params")
-    allowed_voice_types = {"set_look_in_pause", "set_away", "set_daily_check_in"}
+    allowed_voice_types = {"set_look_in_pause", "set_away"}
     if not isinstance(kind, str) or kind not in allowed_voice_types:
         raise ChangeValidationError("The requested voice change is not allowed")
     if not isinstance(params, Mapping):

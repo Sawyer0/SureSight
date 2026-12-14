@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type DashboardCamera, type HomeStatus } from "@/lib/api";
 import { VirtualSensorConsent } from "@/components/VirtualSensorConsent";
+import { CameraConsent } from "@/components/CameraConsent";
 import { PackageWatchSetup } from "@/components/PackageWatchSetup";
 import { PackageWaitingClear } from "@/components/PackageWaitingClear";
 import { LiveCameraView } from "@/components/LiveCameraView";
+import { ChangeAssistant } from "@/components/ChangeAssistant";
 import { strings } from "@/strings";
 
 /* eslint-disable @next/next/no-img-element -- Ring snapshots use short-lived signed URLs. */
@@ -272,7 +274,9 @@ export function HomeView() {
         })}
       />}
     </article>
+    <CameraConsent homeId={status.homeId} />
     <VirtualSensorConsent homeId={status.homeId} />
     <PackageWatchSetup homeId={status.homeId} />
+    <ChangeAssistant homeId={status.homeId} />
   </section>;
 }

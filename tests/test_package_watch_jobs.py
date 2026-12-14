@@ -573,6 +573,7 @@ def test_ring_event_cooldown_has_exact_boundary_and_does_not_defer_work(
         return None
 
     monkeypatch.setattr(jobs, "virtual_sensor_consent_active", _always_consented)
+    monkeypatch.setattr(jobs, "look_in_consent_active", _always_consented)
     monkeypatch.setattr(jobs, "_load_package_camera", load_camera)
     monkeypatch.setattr(jobs, "_observe_package_quality", observe_quality)
 
@@ -698,6 +699,7 @@ def test_irrelevant_subtypes_skip_package_capture(
         payload={**template.payload, "event_id": str(uuid4())},
     )
     monkeypatch.setattr(jobs, "virtual_sensor_consent_active", _always_consented)
+    monkeypatch.setattr(jobs, "look_in_consent_active", _always_consented)
 
     result = dispatch_package_watch(
         cast(Connection[tuple[object, ...]], connection),
@@ -751,7 +753,11 @@ def test_package_delivery_opens_waiting_without_capture(
         sensor_updates.append(args)
         return None
 
-    monkeypatch.setattr(jobs, "virtual_sensor_consent_active", consent_active)
+    def consent_disabled(*_args: object) -> bool:
+        return False
+
+    monkeypatch.setattr(jobs, "virtual_sensor_consent_active", consent_disabled)
+    monkeypatch.setattr(jobs, "look_in_consent_active", consent_active)
     monkeypatch.setattr(jobs, "_load_package_camera", load_camera)
     monkeypatch.setattr(jobs, "_update_home_sensor", update_home_sensor)
 
@@ -767,7 +773,7 @@ def test_package_delivery_opens_waiting_without_capture(
     assert "package_incident_id = %s" in open_query
     assert isinstance(open_params, tuple) and isinstance(open_params[2], UUID)
     assert open_params[3] == 0
-    assert len(sensor_updates) == 1
+    assert len(sensor_updates) == 0
     assert len(opened_alerts) == 1
     assert opened_alerts[0]["due_at"] == datetime(2026, 12, 1, tzinfo=UTC) + timedelta(hours=5)
 

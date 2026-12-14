@@ -22,15 +22,13 @@ from suresight_core.changes.device_changes import (
     update_camera_virtual_sensors,
     update_device,
 )
-from suresight_core.changes.home_changes import set_daily_check_in, set_storm_check, update_home
+from suresight_core.changes.home_changes import set_storm_check, update_home
 from suresight_core.changes.home_jobs import create_export, create_watch, queue_ring_unlink
 from suresight_core.changes.invitation_changes import create_invitation
 from suresight_core.changes.member_changes import (
     remove_member,
-    set_escalation_order,
     set_manager,
     set_person_at_home,
-    update_member,
     update_member_fields,
 )
 from suresight_core.changes.target_rows import resolve_device, resolve_member
@@ -102,8 +100,6 @@ def apply_member_change(
             ),
             True,
         )
-    if kind == "update_member":
-        return update_member(connection, confirmation.home_id, params, now), True
     if kind == "remove_member":
         target_id = resolve_action_member(connection, confirmation, params, self_only=False)
         return remove_member(
@@ -117,10 +113,6 @@ def apply_member_change(
         ), True
     if kind in {"set_manager", "set_person_at_home"}:
         return _apply_membership_role_change(connection, confirmation, kind, params, now)
-    if kind == "set_escalation_order":
-        return set_escalation_order(connection, confirmation.home_id, params, now), True
-    if kind == "set_daily_check_in":
-        return set_daily_check_in(connection, confirmation.home_id, params, now), True
     if kind == "set_look_in_access":
         return update_member_fields(
             connection,

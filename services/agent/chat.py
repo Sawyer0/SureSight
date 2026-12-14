@@ -84,7 +84,6 @@ async def stream_turn(
     yield sse("session", {"thread_id": request.thread_id, "request_id": request.request_id})
     if request.superseded_confirmation is not None:
         await resume_superseded(request, settings, checkpointer)
-
     now = int(datetime.now(UTC).timestamp())
     claims = _claims_for_turn(request, settings, now)
     authorization = "Bearer " + mint_session_token(

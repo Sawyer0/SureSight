@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.changes.change_values import uuid_from_text
 from suresight_core.changes.target_rows import resolve_member, select_target_row, update_target_row
-from suresight_core.checkins.consent import (
+from suresight_core.home_consents import (
     look_in_consent_active,
     virtual_sensor_consent_active,
 )

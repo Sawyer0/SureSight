@@ -28,6 +28,7 @@ class _Connection:
         self.consented = consented
         self.is_person_at_home = is_person_at_home
         self.inserted: tuple[object, ...] | None = None
+        self.queries: list[str] = []
 
     def __enter__(self) -> _Connection:
         return self
@@ -36,18 +37,17 @@ class _Connection:
         return None
 
     def execute(self, query: str, params: tuple[object, ...] = ()) -> _Result:
+        self.queries.append(query)
         if "SELECT member.id FROM app.homes" in query:
             return _Result((MEMBER_ID,) if self.role == "holder" else None)
         if "SELECT is_person_at_home FROM app.members" in query:
             return _Result((self.is_person_at_home,))
         if "SELECT member.id, member.user_id FROM app.members" in query:
             return _Result((MEMBER_ID, USER_ID if self.role == "holder" else uuid4()))
-        if "SELECT EXISTS" in query and "app.home_consents" in query:
+        if "SELECT member.role, home.subscription_status" in query:
+            return _Result((self.role, "active", True, True))
+        if "purpose = 'look_in'" in query and "app.home_consents" in query:
             return _Result((self.consented,))
-        if "SELECT member.role, member.can_look_in, member.is_person_at_home" in query:
-            return _Result(
-                (self.role, self.role == "manager", self.is_person_at_home, "active", True, True)
-            )
         if "SELECT device.id, device.name, device.is_online" in query:
             return _Result(
                 None,
@@ -124,7 +124,7 @@ def test_package_preview_issues_session_bound_single_use_ticket(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """Caller identity comes from the verified session (`single-holder-home-account`)."""
-    connection = _Connection(is_person_at_home=True)
+    connection = _Connection(is_person_at_home=False)
 
     @contextmanager
     def connect_fake(*_args: object, **_kwargs: object) -> Generator[_Connection]:
@@ -145,11 +145,14 @@ def test_package_preview_issues_session_bound_single_use_ticket(
     assert claims.home_id == HOME_ID
     assert claims.camera_id == DEVICE_ID
     assert claims.role == "holder"
-    assert claims.is_person_at_home is True
+    assert claims.is_person_at_home is False
+    assert not any(
+        "SELECT is_person_at_home FROM app.members" in query for query in connection.queries
+    )
     assert connection.inserted is not None
     assert connection.inserted[0] == claims.jti
     assert connection.inserted[1:6] == (USER_ID, MEMBER_ID, HOME_ID, DEVICE_ID, "holder")
-    assert connection.inserted[6] is True
+    assert connection.inserted[6] is False
 
 
 def test_package_preview_rejects_non_holder_membership(
@@ -171,11 +174,11 @@ def test_package_preview_rejects_non_holder_membership(
     assert connection.inserted is None
 
 
-def test_package_preview_requires_virtual_sensor_consent(
+def test_package_preview_requires_camera_consent(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
-    """OpenSpec 4.3: package setup preview is withheld without resident sensor consent."""
+    """Package setup preview requires the account holder's camera consent."""
     connection = _Connection(consented=False)
 
     @contextmanager
@@ -188,6 +191,24 @@ def test_package_preview_requires_virtual_sensor_consent(
         endpoint(HOME_ID, DEVICE_ID, _request())
     assert caught.value.status_code == 409
     assert connection.inserted is None
+
+
+def test_package_preview_does_not_require_alexa_sensor_consent(
+    monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """Package camera preview requires camera consent without requiring Alexa consent."""
+    connection = _Connection(consented=True, is_person_at_home=False)
+
+    @contextmanager
+    def connect_fake(*_args: object, **_kwargs: object) -> Generator[_Connection]:
+        yield connection
+
+    monkeypatch.setattr(package_watch_preview, "connect", connect_fake)
+    payload = package_watch_preview.package_watch_preview_endpoint(_settings(suresight_test_keys))(
+        HOME_ID, DEVICE_ID, _request()
+    )
+    assert payload["camera_name"] == "Front Door"
 
 
 def test_package_camera_list_returns_only_validated_home_camera_settings(

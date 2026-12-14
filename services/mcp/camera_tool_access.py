@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import cast
-from uuid import UUID
 
 from fastmcp import Context
 from fastmcp.tools.base import ToolResult
@@ -17,11 +14,7 @@ from services.mcp.database import ToolDatabasePools
 
 from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.billing.subscriptions import entitlement_allows_paid_features
-from suresight_core.channels.delivery_metrics import DeliveryMetrics
-from suresight_core.channels.delivery_router import deliver_notification
-from suresight_core.channels.delivery_types import Channel, Notification, NotificationProvider
 from suresight_core.db.rate_limit_metrics import record_postgres_rate_limit_decision
-from suresight_core.jobs.ids import require_ulid
 
 
 @dataclass(frozen=True)
@@ -65,7 +58,7 @@ def camera_access_error(
                       SELECT 1 FROM app.home_consents AS consent
                       JOIN app.members AS resident ON resident.id = consent.member_id
                       WHERE consent.home_id = home.id AND consent.purpose = 'look_in'
-                        AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
+                        AND consent.revoked_at IS NULL AND resident.role = 'holder'
                         AND resident.invite_status = 'accepted'
                   )
            FROM app.homes AS home WHERE home.id = %s""",
@@ -106,14 +99,14 @@ def media_delivery_access_error(
         return "NOT_ALLOWED: media access requires a verified home member"
     with pool.connection() as connection:
         row = connection.execute(
-            """SELECT member.role, member.is_person_at_home, home.look_in_paused,
+            """SELECT member.role, home.look_in_paused,
                       home.media_photos_enabled, home.media_clips_enabled,
                       EXISTS (
                           SELECT 1 FROM app.home_consents AS consent
                           JOIN app.members AS resident ON resident.id = consent.member_id
                           WHERE consent.home_id = home.id AND consent.purpose = 'look_in'
                             AND consent.revoked_at IS NULL
-                            AND resident.is_person_at_home IS TRUE
+                            AND resident.role = 'holder'
                             AND resident.invite_status = 'accepted'
                       )
                FROM app.members AS member
@@ -124,10 +117,9 @@ def media_delivery_access_error(
         ).fetchone()
     if row is None:
         return "NOT_ALLOWED: current home membership is unavailable"
-    role, is_person_at_home, look_in_paused, photos_enabled, clips_enabled, consented = row
+    role, look_in_paused, photos_enabled, clips_enabled, consented = row
     if (
         not isinstance(role, str)
-        or type(is_person_at_home) is not bool
         or type(look_in_paused) is not bool
         or type(photos_enabled) is not bool
         or type(clips_enabled) is not bool
@@ -136,7 +128,7 @@ def media_delivery_access_error(
         raise RuntimeError("Postgres returned invalid current media authorization state")
     if role != "holder":
         return "NOT_ALLOWED: current membership is not the account holder"
-    if not is_person_at_home or look_in_paused or not consented:
+    if look_in_paused or not consented:
         return "NOT_ALLOWED: current look-in consent is unavailable"
     sharing_enabled = photos_enabled if kind == "snapshot" else clips_enabled
     if not sharing_enabled:
@@ -167,49 +159,3 @@ def consume_camera_check(
         raise RuntimeError("Postgres returned a non-integer camera-check usage count")
     record_postgres_rate_limit_decision("camera_check", "allowed" if row[0] <= 3 else "rejected")
     return row[0] <= 3
-
-
-def notify_person_at_home(
-    connection: Connection[tuple[object, ...]],
-    claims: SessionClaims,
-    request_id: str,
-    providers: Mapping[Channel, NotificationProvider],
-    metrics: DeliveryMetrics,
-    now: datetime,
-    *,
-    app_env: str = "production",
-    staging_override: bool = False,
-) -> str:
-    """Deliver a generic camera-use notice without naming the requesting member."""
-    if claims.is_person_at_home:
-        return "not_required"
-    require_ulid(request_id)
-    recipients = connection.execute(
-        """SELECT resident.id FROM app.members AS resident
-           JOIN app.home_consents AS consent ON consent.member_id = resident.id
-           WHERE resident.home_id = %s AND resident.is_person_at_home IS TRUE
-             AND resident.invite_status = 'accepted' AND consent.purpose = 'look_in'
-             AND consent.revoked_at IS NULL ORDER BY resident.id""",
-        (claims.home_id,),
-    ).fetchall()
-    if not recipients:
-        return "consent_missing"
-    if len(recipients) != 1 or not isinstance(recipients[0][0], UUID):
-        raise RuntimeError("Postgres returned an invalid look-in consent recipient")
-    result = deliver_notification(
-        connection,
-        Notification(
-            home_id=cast(UUID, claims.home_id),
-            member_id=recipients[0][0],
-            kind="camera_check",
-            request_id=request_id,
-            body="Someone in your home circle used camera look-in.",
-        ),
-        providers,
-        metrics,
-        now,
-        text_enabled="text" in providers,
-        app_env=app_env,
-        staging_override=staging_override,
-    )
-    return result.status

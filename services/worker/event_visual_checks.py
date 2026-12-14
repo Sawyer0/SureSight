@@ -17,7 +17,7 @@ from services.worker.worker_metrics import WorkerMetrics
 
 from suresight_core.billing.coverage import load_device_coverage
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
-from suresight_core.checkins.consent import look_in_consent_active
+from suresight_core.home_consents import look_in_consent_active
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.vision.encryption_modes import metadata_only_media_status
 
@@ -121,7 +121,6 @@ def dispatch_camera_event_check(
             "camera_check",
             body,
             providers,
-            settings,
             metrics,
             now,
         )
