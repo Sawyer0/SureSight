@@ -753,7 +753,10 @@ def test_package_delivery_opens_waiting_without_capture(
         sensor_updates.append(args)
         return None
 
-    monkeypatch.setattr(jobs, "virtual_sensor_consent_active", lambda *_args: False)
+    def consent_disabled(*_args: object) -> bool:
+        return False
+
+    monkeypatch.setattr(jobs, "virtual_sensor_consent_active", consent_disabled)
     monkeypatch.setattr(jobs, "look_in_consent_active", consent_active)
     monkeypatch.setattr(jobs, "_load_package_camera", load_camera)
     monkeypatch.setattr(jobs, "_update_home_sensor", update_home_sensor)

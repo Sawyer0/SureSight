@@ -238,26 +238,30 @@ async def test_ring_503_is_returned_as_camera_offline(
     def ring(_: httpx.Request) -> httpx.Response:
         return httpx.Response(503)
 
-    monkeypatch.setattr(live_camera_start, "run_in_threadpool", run_inline)
-    monkeypatch.setattr(
-        live_camera_start,
-        "consume_ticket",
-        lambda *_: LiveCameraTicket(link_id, "stored-camera-id", "battery", "none"),
-    )
-    monkeypatch.setattr(
-        live_camera_start,
-        "discover_selected_camera",
-        lambda *_: DiscoveredCamera(
+    def consume(_: object, __: object, ___: object) -> LiveCameraTicket:
+        return LiveCameraTicket(link_id, "stored-camera-id", "battery", "none")
+
+    def discover(*_args: object) -> DiscoveredCamera:
+        return DiscoveredCamera(
             ring_device_id="ring-camera",
             location_id="location",
             name="Camera",
             power_source="battery",
             is_online=True,
             is_take=False,
-        ),
-    )
-    monkeypatch.setattr(live_camera_start, "access_token", lambda *_: "ring-secret-test")
-    monkeypatch.setattr(live_camera_start, "fail_ticket", lambda *_: None)
+        )
+
+    def token(*_args: object) -> str:
+        return "ring-secret-test"
+
+    def fail(*_args: object) -> None:
+        return None
+
+    monkeypatch.setattr(live_camera_start, "run_in_threadpool", run_inline)
+    monkeypatch.setattr(live_camera_start, "consume_ticket", consume)
+    monkeypatch.setattr(live_camera_start, "discover_selected_camera", discover)
+    monkeypatch.setattr(live_camera_start, "access_token", token)
+    monkeypatch.setattr(live_camera_start, "fail_ticket", fail)
     app = _api(user_id, ring, suresight_test_keys.text("api-live-camera"))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://suresight"
@@ -383,7 +387,11 @@ async def test_ring_whep_503_is_reported_as_camera_offline(
     monkeypatch.setattr(live_camera_start, "run_in_threadpool", run_inline)
     monkeypatch.setattr(live_camera_start, "consume_ticket", consume_ticket)
     monkeypatch.setattr(live_camera_start, "discover_selected_camera", discover_camera)
-    monkeypatch.setattr(live_camera_start, "access_token", lambda *_: "ring-secret-test")
+
+    def token(*_args: object) -> str:
+        return "ring-secret-test"
+
+    monkeypatch.setattr(live_camera_start, "access_token", token)
     monkeypatch.setattr(live_camera_start, "fail_ticket", fail_ticket)
     app = _api(user_id, ring, suresight_test_keys.text("api-live-camera"))
     async with httpx.AsyncClient(

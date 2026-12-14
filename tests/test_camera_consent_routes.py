@@ -46,8 +46,15 @@ def test_camera_consent_status_reads_holder_look_in_consent(
 ) -> None:
     user_id, member_id, home_id = uuid4(), uuid4(), uuid4()
     connection = _Connection(accepted=True)
-    monkeypatch.setattr(route, "connect", lambda *_args, **_kwargs: connection)
-    monkeypatch.setattr(route, "account_holder_member_id", lambda *_args: member_id)
+
+    def connect(*_args: object, **_kwargs: object) -> _Connection:
+        return connection
+
+    def holder_member(*_args: object) -> UUID:
+        return member_id
+
+    monkeypatch.setattr(route, "connect", connect)
+    monkeypatch.setattr(route, "account_holder_member_id", holder_member)
 
     result = route.get_camera_consent_endpoint(
         Settings(database_url="postgresql://test", app_alembic_head="test")
@@ -63,8 +70,15 @@ def test_camera_consent_records_account_holder_choice_independent_of_presence(
     user_id, member_id, home_id = uuid4(), uuid4(), uuid4()
     connection = _Connection()
     captured: dict[str, object] = {}
-    monkeypatch.setattr(route, "connect", lambda *_args, **_kwargs: connection)
-    monkeypatch.setattr(route, "account_holder_member_id", lambda *_args: member_id)
+
+    def connect(*_args: object, **_kwargs: object) -> _Connection:
+        return connection
+
+    def holder_member(*_args: object) -> UUID:
+        return member_id
+
+    monkeypatch.setattr(route, "connect", connect)
+    monkeypatch.setattr(route, "account_holder_member_id", holder_member)
 
     def record(_connection: object, **kwargs: object) -> None:
         captured.update(kwargs)

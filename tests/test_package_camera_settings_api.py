@@ -70,7 +70,10 @@ def test_account_holder_updates_camera_settings_from_verified_session(
     connection = _Connection(member_id)
     captured: dict[str, Any] = {}
 
-    monkeypatch.setattr(route_module, "connect", lambda *_args, **_kwargs: connection)
+    def connect(*_args: object, **_kwargs: object) -> _Connection:
+        return connection
+
+    monkeypatch.setattr(route_module, "connect", connect)
 
     def apply(_connection: object, **kwargs: object) -> None:
         captured.update(kwargs)
@@ -97,8 +100,15 @@ def test_package_watch_can_be_enabled_with_camera_consent_without_alexa_consent(
     home_id, device_id, user_id, member_id = uuid4(), uuid4(), uuid4(), uuid4()
     connection = _Connection(member_id)
     captured: dict[str, Any] = {}
-    monkeypatch.setattr(route_module, "connect", lambda *_args, **_kwargs: connection)
-    monkeypatch.setattr(route_module, "look_in_consent_active", lambda *_args: True)
+
+    def connect(*_args: object, **_kwargs: object) -> _Connection:
+        return connection
+
+    def look_in_consent(*_args: object) -> bool:
+        return True
+
+    monkeypatch.setattr(route_module, "connect", connect)
+    monkeypatch.setattr(route_module, "look_in_consent_active", look_in_consent)
 
     def apply(_connection: object, **kwargs: object) -> None:
         captured.update(kwargs)
@@ -123,7 +133,11 @@ def test_settings_reject_home_not_owned_by_verified_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     connection = _Connection(None)
-    monkeypatch.setattr(route_module, "connect", lambda *_args, **_kwargs: connection)
+
+    def connect(*_args: object, **_kwargs: object) -> _Connection:
+        return connection
+
+    monkeypatch.setattr(route_module, "connect", connect)
     with pytest.raises(HTTPException) as error:
         package_camera_settings_endpoint(_settings())(
             uuid4(),

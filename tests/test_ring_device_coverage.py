@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
+
+from psycopg import Connection
 
 from suresight_core.billing.coverage import load_device_coverage
 from suresight_core.billing.subscriptions import RingSubscriptionsResponse
@@ -111,12 +113,16 @@ def test_openspec_ring_coverage_expires_after_24_hours_and_missing_is_denied() -
     """Camera actions require current Ring coverage; stale or missing data denies."""
     refreshed = datetime(2026, 12, 1, tzinfo=UTC)
     device_id = uuid4()
-    current_connection = _CoverageConnection(("active", refreshed, refreshed))
+    current_connection = cast(
+        Connection[tuple[object, ...]],
+        _CoverageConnection(("active", refreshed, refreshed)),
+    )
     current = load_device_coverage(current_connection, device_id, refreshed + timedelta(hours=24))
     expired = load_device_coverage(
         current_connection, device_id, refreshed + timedelta(hours=24, seconds=1)
     )
-    missing = load_device_coverage(_CoverageConnection(None), device_id, refreshed)
+    missing_connection = cast(Connection[tuple[object, ...]], _CoverageConnection(None))
+    missing = load_device_coverage(missing_connection, device_id, refreshed)
 
     assert current.covered and current.current
     assert not expired.covered and not expired.current
