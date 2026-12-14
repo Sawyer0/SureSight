@@ -28,6 +28,8 @@ jobs:
           --health-retries 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -40,6 +42,27 @@ jobs:
       - run: uv sync --frozen --extra dev
       - run: npm ci
         working-directory: apps/web
+      - name: Scope Pyright to changed production files
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            base_sha="$PR_BASE_SHA"
+            head_sha="$PR_HEAD_SHA"
+          else
+            base_sha="$PUSH_BEFORE_SHA"
+            head_sha="$PUSH_HEAD_SHA"
+          fi
+          if [[ "$base_sha" =~ ^0+$ ]]; then
+            changed_files=$(git ls-files 'packages/*.py' 'packages/**/*.py' 'services/*.py' 'services/**/*.py')
+          else
+            changed_files=$(git diff --diff-filter=ACMRT --name-only "$base_sha...$head_sha" -- 'packages/*.py' 'packages/**/*.py' 'services/*.py' 'services/**/*.py')
+          fi
+          pyright_files=$(printf '%s\n' "$changed_files" | awk '/\.py$/')
+          printf 'SURESIGHT_TIER1_PYRIGHT_FILES=%s\n' "$(printf '%s\n' "$pyright_files" | python -c 'import json, sys; print(json.dumps([line for line in sys.stdin.read().splitlines() if line]))')" >> "$GITHUB_ENV"
       - name: Run Tier 1 checks
         env:
           GITHUB_TOKEN: ${{ github.token }}

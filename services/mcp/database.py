@@ -7,7 +7,7 @@ from psycopg_pool import ConnectionPool
 from suresight_core.db.pools import create_read_pool, create_write_pool
 
 _READ_TOOLS = frozenset({"home_read", "media_get", "camera_check"})
-_WRITE_TOOLS = frozenset()
+_WRITE_TOOLS: frozenset[str] = frozenset()
 
 
 class ToolDatabasePools:

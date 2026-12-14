@@ -27,12 +27,12 @@ def ring_webhook_event_source_time(event: RingWebhookEvent) -> datetime:
     data = event.payload.get("data")
     if not isinstance(data, Mapping):
         raise ValueError("Ring event data must be an object")
-    attributes = data.get("attributes")
+    attributes = cast(Mapping[str, object], data).get("attributes")
     if attributes is None:
         return event.received_at
     if not isinstance(attributes, Mapping):
         raise ValueError("Ring event attributes must be an object")
-    raw_timestamp = attributes.get("timestamp")
+    raw_timestamp = cast(Mapping[str, object], attributes).get("timestamp")
     if raw_timestamp is None:
         return event.received_at
     if not isinstance(raw_timestamp, str):

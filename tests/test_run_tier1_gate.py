@@ -31,7 +31,7 @@ def test_pyright_accepts_only_valid_repository_python_files(
     ]
 
 
-@pytest.mark.parametrize("value", ["not-json", "[]", '["README.md"]', '["../outside.py"]'])
+@pytest.mark.parametrize("value", ["not-json", '["README.md"]', '["../outside.py"]'])
 def test_pyright_rejects_invalid_scoped_targets(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
@@ -39,3 +39,11 @@ def test_pyright_rejects_invalid_scoped_targets(
 
     with pytest.raises(RuntimeError, match="SURESIGHT_TIER1_PYRIGHT_FILES"):
         _pyright_command()
+
+
+def test_pyright_accepts_empty_scope_as_no_changed_production_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SURESIGHT_TIER1_PYRIGHT_FILES", "[]")
+
+    assert _pyright_command() == []

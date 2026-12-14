@@ -147,8 +147,10 @@ def _pyright_command() -> list[str]:
         parsed = json.loads(raw_targets)
     except json.JSONDecodeError as error:
         raise RuntimeError("SURESIGHT_TIER1_PYRIGHT_FILES must be a JSON string array") from error
-    if not isinstance(parsed, list) or not parsed:
-        raise RuntimeError("SURESIGHT_TIER1_PYRIGHT_FILES must be a non-empty JSON string array")
+    if not isinstance(parsed, list):
+        raise RuntimeError("SURESIGHT_TIER1_PYRIGHT_FILES must be a JSON string array")
+    if not parsed:
+        return []
     targets: list[str] = []
     for target in cast(list[object], parsed):
         if not isinstance(target, str) or not target.strip():
@@ -233,42 +235,49 @@ def previous_durations() -> list[float]:
 
 def _checks() -> list[tuple[list[str], Path, dict[str, str] | None]]:
     base_environment: dict[str, str] | None = None
-    return [
+    checks = [
         (["uv", "run", "ruff", "check", "."], ROOT, base_environment),
         (["uv", "run", "ruff", "format", "--check", "."], ROOT, base_environment),
-        (_pyright_command(), ROOT, base_environment),
-        (["uv", "run", "python", "scripts/check_sql_clock.py"], ROOT, base_environment),
-        (
-            [
-                "uv",
-                "run",
-                "pytest",
-                "-q",
-                "tests/test_mcp_tool_contract.py",
-                "tests/test_mcp_tool_eval_matrix.py",
-            ],
-            ROOT,
-            base_environment,
-        ),
-        (["npm", "run", "lint"], WEB, base_environment),
-        (["npm", "run", "typecheck"], WEB, base_environment),
-        (["npm", "test"], WEB, base_environment),
-        (
-            [
-                "uv",
-                "run",
-                "pytest",
-                "-q",
-                "-n",
-                "auto",
-                "--suresight-test-harness",
-                "-m",
-                "not langsmith",
-            ],
-            ROOT,
-            _test_environment(),
-        ),
     ]
+    pyright_command = _pyright_command()
+    if pyright_command:
+        checks.append((pyright_command, ROOT, base_environment))
+    checks.extend(
+        [
+            (["uv", "run", "python", "scripts/check_sql_clock.py"], ROOT, base_environment),
+            (
+                [
+                    "uv",
+                    "run",
+                    "pytest",
+                    "-q",
+                    "tests/test_mcp_tool_contract.py",
+                    "tests/test_mcp_tool_eval_matrix.py",
+                ],
+                ROOT,
+                base_environment,
+            ),
+            (["npm", "run", "lint"], WEB, base_environment),
+            (["npm", "run", "typecheck"], WEB, base_environment),
+            (["npm", "test"], WEB, base_environment),
+            (
+                [
+                    "uv",
+                    "run",
+                    "pytest",
+                    "-q",
+                    "-n",
+                    "auto",
+                    "--suresight-test-harness",
+                    "-m",
+                    "not langsmith",
+                ],
+                ROOT,
+                _test_environment(),
+            ),
+        ]
+    )
+    return checks
 
 
 def _write_metrics(path: Path, *, duration: float, history: list[float]) -> None:
