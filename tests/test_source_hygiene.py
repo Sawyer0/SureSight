@@ -31,11 +31,12 @@ FRAMEWORK_CALLBACK_FILE = Path("services/agent/middleware.py")
 
 def python_sources() -> list[Path]:
     """Return Python source files in packages and services."""
+    generated_directories = {".venv", "venv", "__pycache__"}
     return sorted(
         path
         for source_root in PYTHON_ROOTS
         for path in source_root.rglob("*.py")
-        if "__pycache__" not in path.parts
+        if not generated_directories.intersection(path.parts)
     )
 
 
