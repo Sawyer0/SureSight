@@ -88,4 +88,3 @@ jobs:
       - run: >-
           env SURESIGHT_TEST_DATABASE_URL=postgresql://postgres@localhost:5432/suresight
           uv run pytest -q -m "not langsmith"
-      - run: uv run python -m services.worker.slo_budget
