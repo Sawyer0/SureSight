@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { strings } from "@/strings";
@@ -12,6 +12,17 @@ type ManagedCameraOption = CameraOption & {
 };
 
 export default function LinkPage() {
+  return <Suspense fallback={<main className="page-shell py-10 sm:py-16">
+    <section aria-labelledby="link-title" className="card mx-auto max-w-2xl p-6 sm:p-10">
+      <h1 className="text-3xl font-bold" id="link-title">{strings.linkTitle}</h1>
+      <p className="mt-4 text-base leading-7 text-slate-600">{strings.ringSelectionLoading}</p>
+    </section>
+  </main>}>
+    <LinkPageContent />
+  </Suspense>;
+}
+
+function LinkPageContent() {
   const params = useSearchParams();
   const timeValue = params.get("time");
   const nonce = params.get("nonce");
