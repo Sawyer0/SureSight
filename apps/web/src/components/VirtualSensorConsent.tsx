@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { strings } from "@/strings";
 
 export function VirtualSensorConsent({ homeId }: { homeId: string }) {
-  const [resident, setResident] = useState<boolean | null>(null);
+  const [holder, setHolder] = useState<boolean | null>(null);
   const [accepted, setAccepted] = useState<boolean | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -18,10 +18,10 @@ export function VirtualSensorConsent({ homeId }: { homeId: string }) {
           && candidate.role === "holder",
       );
       if (!active || membership === undefined) {
-        if (active) setResident(false);
+        if (active) setHolder(false);
         return;
       }
-      setResident(true);
+      setHolder(true);
       const consent = await api.virtualSensorConsent(homeId);
       if (active) setAccepted(consent.accepted);
     }).catch(() => { if (active) setFailed(true); });
@@ -29,7 +29,7 @@ export function VirtualSensorConsent({ homeId }: { homeId: string }) {
   }, [homeId]);
 
   async function updateConsent(nextAccepted: boolean) {
-    if (!resident) return;
+    if (!holder) return;
     setSaving(true);
     setFailed(false);
     try {
@@ -42,11 +42,11 @@ export function VirtualSensorConsent({ homeId }: { homeId: string }) {
     }
   }
 
-  if (resident === false) return null;
+  if (holder === false) return null;
   return <article className="card p-6" aria-labelledby="virtual-sensor-consent-title">
     <h2 id="virtual-sensor-consent-title" className="text-xl font-bold">{strings.virtualSensorConsentTitle}</h2>
     <p className="mt-3 text-sm text-slate-700">{strings.virtualSensorConsentDescription}</p>
-    {resident === null && failed
+    {holder === null && failed
       ? <p className="mt-4 text-sm text-slate-600" role="alert">{strings.virtualSensorConsentError}</p>
       : <>
         <p className="mt-4 rounded-lg bg-accentSoft px-4 py-3 font-semibold" role="status" aria-live="polite">
@@ -57,6 +57,6 @@ export function VirtualSensorConsent({ homeId }: { homeId: string }) {
           {saving ? strings.loading : accepted ? strings.virtualSensorConsentRevoke : strings.virtualSensorConsentGrant}
         </button>
       </>}
-    {failed && resident && <p className="mt-3 text-sm text-danger" role="alert">{strings.virtualSensorConsentError}</p>}
+    {failed && holder && <p className="mt-3 text-sm text-danger" role="alert">{strings.virtualSensorConsentError}</p>}
   </article>;
 }

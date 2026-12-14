@@ -536,10 +536,10 @@ def _enqueue_event_visual_checks(
           AND home.look_in_paused IS FALSE
           AND EXISTS (
               SELECT 1 FROM app.home_consents AS consent
-              JOIN app.members AS resident ON resident.id = consent.member_id
+              JOIN app.members AS holder ON holder.id = consent.member_id
               WHERE consent.home_id = home.id AND consent.purpose = 'look_in'
-                AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
-                AND resident.invite_status = 'accepted'
+                AND consent.revoked_at IS NULL AND holder.role = 'holder'
+                AND holder.invite_status = 'accepted'
           )
         ORDER BY device.id""").format(sql.Identifier(enabled_column))
     rows = connection.execute(query, (now, now, home_id, source)).fetchall()

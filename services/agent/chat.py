@@ -21,16 +21,13 @@ from pydantic import TypeAdapter
 from services.agent.cards import AgentCard, AgentCardOutput
 from services.agent.chat_events import (
     assistant_text_part,
-    confirmation_url_part,
     is_progress_event,
     sse,
 )
 from services.agent.chat_protocol import ChatTurnRequest
-from services.agent.chat_resume import resume_superseded
 from services.agent.graph import create_agent_graph, create_chat_model
 from services.agent.mcp_tools import verified_mcp_tools
 from services.agent.metrics import AgentMetrics
-from services.agent.resume import session_channel
 from services.agent.safety import enforce_card_safety
 from services.agent.settings import Settings
 from services.agent.tracing import agent_trace_context
@@ -80,11 +77,8 @@ async def stream_turn(
     checkpointer: BaseCheckpointSaver[str],
     metrics: AgentMetrics,
 ) -> AsyncGenerator[bytes, None]:
-    """Run optional interruption cancellation followed by one verified graph turn."""
+    """Run one verified, read-only graph turn."""
     yield sse("session", {"thread_id": request.thread_id, "request_id": request.request_id})
-    if request.superseded_confirmation is not None:
-        await resume_superseded(request, settings, checkpointer)
-
     now = int(datetime.now(UTC).timestamp())
     claims = _claims_for_turn(request, settings, now)
     authorization = "Bearer " + mint_session_token(
@@ -102,7 +96,6 @@ async def stream_turn(
             graph = create_agent_graph(settings, tools, checkpointer, model=model, metrics=metrics)
             answer_parts: list[str] = []
             answer_message_id: str | None = None
-            confirmation_required = False
             langsmith_run_id = uuid4()
             with traced_span("agent.turn", instrumentation_name="suresight.agent") as turn_span:
                 turn_span.set_attribute("request_id", request.request_id)
@@ -131,10 +124,6 @@ async def stream_turn(
                         )
                     ) as event_stream:
                         async for event in event_stream:
-                            confirmation = confirmation_url_part(event)
-                            if confirmation is not None:
-                                confirmation_required = True
-                                yield sse("confirmation", confirmation)
                             message_id, text_part = assistant_text_part(event)
                             if message_id is not None and message_id != answer_message_id:
                                 answer_parts.clear()
@@ -144,9 +133,6 @@ async def stream_turn(
                             if is_progress_event(event):
                                 yield sse("progress", {"status": "working"})
                     answer = "".join(answer_parts).strip()
-                    if confirmation_required:
-                        yield sse("done", {"request_id": request.request_id})
-                        return
                     if not answer:
                         raise RuntimeError("Agent graph completed without assistant text")
                     structured_card = await _format_card(model, answer)
@@ -176,7 +162,7 @@ def _claims_for_turn(request: ChatTurnRequest, settings: Settings, now: int) -> 
         role=request.role,
         is_person_at_home=request.is_person_at_home,
         can_look_in=request.can_look_in,
-        channel=session_channel(request.channel),
+        channel="system" if request.channel == "alexa" else "app",
         thread_id=request.thread_id,
         request_id=request.request_id,
     )

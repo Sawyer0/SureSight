@@ -14,7 +14,7 @@ from services.api.authentication import trusted_user_id
 from services.api.settings import Settings
 
 from suresight_core.alexa.smart_home_store import update_virtual_sensor
-from suresight_core.changes.device_changes import apply_account_holder_camera_preferences
+from suresight_core.camera_preferences import apply_account_holder_camera_preferences
 from suresight_core.channels.condition_alerts import resolve_condition_alert
 from suresight_core.home_consents import look_in_consent_active
 from suresight_core.jobs.ids import new_ulid

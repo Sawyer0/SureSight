@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:13d249001f2547dbb4392008b0fced76a20736a12ed92210c309a7a94a750ec5",
+  "pageVersion": "sha256:6434f4b5332992c0210662c513f1d15d31f30a76e6383136d34bb71999c3925b",
   "claims": [
     {
       "id": "claim_85a60b146f4840ba9956805d3f686a0f",
@@ -56,7 +56,7 @@
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
+          "version": "repo-file-v1:sha256:72bcba5e9348f92e2a7c5c08048afc430a079ea87c260385010aed4010e07c29"
         }
       ]
     },
@@ -66,7 +66,7 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
+          "version": "repo-file-v1:sha256:72bcba5e9348f92e2a7c5c08048afc430a079ea87c260385010aed4010e07c29"
         },
         {
           "resource": "repo://services/worker/worker_metrics.py",
@@ -84,11 +84,11 @@
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
+          "version": "repo-file-v1:sha256:72bcba5e9348f92e2a7c5c08048afc430a079ea87c260385010aed4010e07c29"
         },
         {
           "resource": "repo://tests/test_worker_ring_webhook_followups.py",
-          "version": "repo-file-v1:sha256:99562fd9537d104cca46aa73b63cc8d8dee04510d260eb81866851383a1e1abe"
+          "version": "repo-file-v1:sha256:5953e608ef8929b9a71780917f816ccac9611e3b6d7d9a1e5400e747d585af1f"
         }
       ]
     },
@@ -102,7 +102,7 @@
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
+          "version": "repo-file-v1:sha256:72bcba5e9348f92e2a7c5c08048afc430a079ea87c260385010aed4010e07c29"
         },
         {
           "resource": "repo://services/worker/worker_metrics.py",
@@ -131,6 +131,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T02:36:22.277Z"
+    "at": "2026-12-14T03:12:23.505Z"
   }
 }

@@ -9,7 +9,6 @@ from services.api.settings import Settings
 
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
-from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.domain.errors import SureSightError
 from suresight_core.http.error_boundaries import register_fastapi_error_boundaries
 from suresight_core.jobs.ids import new_ulid
@@ -26,7 +25,7 @@ def _test_app() -> FastAPI:
 
     @app.get("/subscription-inactive")
     async def subscription_inactive() -> None:
-        raise ChangeApplicationError(
+        raise SureSightError(
             "SUBSCRIPTION_INACTIVE", "Paid camera features require an active subscription"
         )
 

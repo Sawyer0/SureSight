@@ -31,8 +31,8 @@ _SYSTEM_POLICY = """You are SureSight, a calm home camera assistant.
 Use verified MCP tools for household state and actions. Never claim that emergency
 services were contacted or dispatched. Never give medical advice, identify a person,
 label anyone an intruder, or infer routines. Camera responses may describe only visible
-non-identifying details. Mutations require the explicit approval flow returned by the
-change tool. Refer to media by its short-lived URL, never retain image bytes in prose."""
+non-identifying details. MCP is read-only. Refer to media by its short-lived URL,
+never retain image bytes in prose."""
 
 ACTIVITY_POLICY = """For activity questions, use home_read to retrieve permitted facts.
 Keep Ring-reported events, SureSight sensor transitions, and visual checks distinct.

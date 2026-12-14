@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:592f2a40501dee41cb943f22526e69999e4a63f9f72622e48f711ea48e46d398",
+  "pageVersion": "sha256:6c2ce37db4fe0f7a294cbbff0fd0b9d307beea9ac7eafab40688c8ff06cf083b",
   "claims": [
     {
       "id": "claim_624cedd7af424e14bd4aa981f665ac45",
@@ -96,7 +96,7 @@
       "evidence": [
         {
           "resource": "repo://services/mcp/camera_check_tool.py",
-          "version": "repo-file-v1:sha256:fc91eaa8d9d788f2d3b4de88617d38a15e7e879898d8620156fb1aaca21cb0be"
+          "version": "repo-file-v1:sha256:87500b407f0492f2026078e3d6437239a371a466bb1a1d878e24542dbe7ed9c5"
         },
         {
           "resource": "repo://services/worker/event_visual_checks.py",
@@ -139,6 +139,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T02:36:22.277Z"
+    "at": "2026-12-14T03:12:23.505Z"
   }
 }

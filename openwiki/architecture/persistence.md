@@ -5,7 +5,7 @@ description: Explains how SureSight separates application state from agent check
 tags: [persistence, authorization, postgres, security]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T02:36:22.277Z
+    at: 2026-12-14T03:12:23.505Z
 sources:
   - id: openwiki-source-b79fbbd921df689b4bbdc82f
     resource: repo://docker-compose.yml
@@ -45,7 +45,7 @@ sources:
     resource: repo://services/worker/worker_metrics.py
   - id: openwiki-source-c7daeffe317777757e921c55
     resource: repo://tests/test_import_boundaries.py
-generated: { by: "codex", at: "2026-12-14T00:34:45.898Z" }
+generated: { by: "codex", at: "2026-12-14T03:12:23.505Z" }
 ---
 
 # Persistence and Authorization
@@ -109,8 +109,8 @@ and a lifetime capped at 120 seconds.
 
 The active account model has one verified holder. Member MCP sessions must
 resolve to an accepted `holder` membership; `system_agent` is the explicit
-non-member case. Historical role labels may remain in token/schema contracts,
-but they do not authorize another member role through this check.
+non-member case. Historical role labels in the database do not authorize
+another member role through this check.
 
 For holder sessions, authorization rechecks the current membership in
 PostgreSQL: it must still be accepted, the user and home must match, and the

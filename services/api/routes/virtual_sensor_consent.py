@@ -1,4 +1,4 @@
-"""Resident-controlled virtual-sensor consent routes."""
+"""Account-holder virtual-sensor consent routes."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ CONSENT_TEXT_VERSION = "virtual-sensors-v1"
 
 
 class VirtualSensorConsentInput(BaseModel):
-    """Only the resident's decision is accepted from the request body."""
+    """Only the account holder's decision is accepted from the request body."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     accepted: bool

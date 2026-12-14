@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7705e9b4e9a1d08a0d8bfb8e67cfe01cc6229e3eafd185a0cd07ce294f57b408",
+  "pageVersion": "sha256:b19c94e65980c68fdc42ea6663efd5efe04c45d213c47d9169d147d76775e348",
   "claims": [
     {
       "id": "claim_2f91d0e170cf49d38d2435bf1054feb0",
@@ -42,17 +42,17 @@
       "evidence": [
         {
           "resource": "repo://services/mcp/home_read_views.py",
-          "version": "repo-file-v1:sha256:39d4dd7c31aec3fa7fe63fd9b44abad1c868606995215354167a1e557c08c91f"
+          "version": "repo-file-v1:sha256:1c2e7e6c34887d7db8b76c138331edf16ee82afbf24d53c2b38f2e6a4ac96ff5"
         },
         {
           "resource": "repo://tests/test_mcp_home_read.py",
-          "version": "repo-file-v1:sha256:e022961c6bb4afd5932fcbaaf0550a6742b82d3e1100ab5e6aaba5b5667dbe81"
+          "version": "repo-file-v1:sha256:fb8d6e7ddc8285c89aa12da43c0d965ba4056af341b327165f4e5be3bfc0d198"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T02:36:22.277Z"
+    "at": "2026-12-14T03:12:23.505Z"
   }
 }

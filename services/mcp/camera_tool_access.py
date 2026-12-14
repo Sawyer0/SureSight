@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import cast
-from uuid import UUID
 
 from fastmcp import Context
 from fastmcp.tools.base import ToolResult
@@ -17,11 +14,7 @@ from services.mcp.database import ToolDatabasePools
 
 from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.billing.subscriptions import entitlement_allows_paid_features
-from suresight_core.channels.delivery_metrics import DeliveryMetrics
-from suresight_core.channels.delivery_router import deliver_notification
-from suresight_core.channels.delivery_types import Channel, Notification, NotificationProvider
 from suresight_core.db.rate_limit_metrics import record_postgres_rate_limit_decision
-from suresight_core.jobs.ids import require_ulid
 
 
 @dataclass(frozen=True)
@@ -166,43 +159,3 @@ def consume_camera_check(
         raise RuntimeError("Postgres returned a non-integer camera-check usage count")
     record_postgres_rate_limit_decision("camera_check", "allowed" if row[0] <= 3 else "rejected")
     return row[0] <= 3
-
-
-def notify_person_at_home(
-    connection: Connection[tuple[object, ...]],
-    claims: SessionClaims,
-    request_id: str,
-    providers: Mapping[Channel, NotificationProvider],
-    metrics: DeliveryMetrics,
-    now: datetime,
-) -> str:
-    """Deliver a generic camera-use notice without naming the requesting member."""
-    if claims.role == "holder":
-        return "not_required"
-    require_ulid(request_id)
-    recipients = connection.execute(
-        """SELECT resident.id FROM app.members AS resident
-           JOIN app.home_consents AS consent ON consent.member_id = resident.id
-           WHERE resident.home_id = %s AND resident.role = 'holder'
-             AND resident.invite_status = 'accepted' AND consent.purpose = 'look_in'
-             AND consent.revoked_at IS NULL ORDER BY resident.id""",
-        (claims.home_id,),
-    ).fetchall()
-    if not recipients:
-        return "consent_missing"
-    if len(recipients) != 1 or not isinstance(recipients[0][0], UUID):
-        raise RuntimeError("Postgres returned an invalid look-in consent recipient")
-    result = deliver_notification(
-        connection,
-        Notification(
-            home_id=cast(UUID, claims.home_id),
-            member_id=recipients[0][0],
-            kind="camera_check",
-            request_id=request_id,
-            body="Someone in your home circle used camera look-in.",
-        ),
-        providers,
-        metrics,
-        now,
-    )
-    return result.status

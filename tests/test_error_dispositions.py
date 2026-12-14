@@ -1,7 +1,5 @@
 """Unit tests for the error-boundaries OpenSpec disposition registry."""
 
-from services.api.confirmations import AgentResumeError
-
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.alexa.progressive import AlexaProgressiveResponseError
 from suresight_core.domain.errors import SureSightError, disposition_for_code
@@ -70,7 +68,6 @@ def test_integration_errors_are_coded_suresight_errors() -> None:
         RingTokenRefreshError("refresh"),
         RingLinkNotFoundError("missing"),
         TokenEncryptionError("encryption"),
-        AgentResumeError("resume"),
     )
 
     assert all(isinstance(error, SureSightError) for error in errors)

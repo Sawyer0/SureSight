@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:962d6ce02ff6f85e2ac43d3a4cb55e6e9e7420791bb57b344f0b695dc56c76f2",
+  "pageVersion": "sha256:117b19b0b5995fbf5219da4c1ea4fa7350ab19b71a17d3f7c6b199f03c76bbf1",
   "claims": [
     {
       "id": "claim_5102ec9ba1e54c23bcbfa58cc740eabc",
@@ -26,7 +26,7 @@
         },
         {
           "resource": "repo://services/mcp/tool_catalog.py",
-          "version": "repo-file-v1:sha256:9d88618327b98d943592687bc35c97f36374361bd932f9508334194213518c51"
+          "version": "repo-file-v1:sha256:a6a6ffb90447217e412b7853cf0c03f7cdb68f89c0761cf8eea39070881344ec"
         }
       ]
     },
@@ -58,7 +58,7 @@
         },
         {
           "resource": "repo://tests/test_mcp_home_read.py",
-          "version": "repo-file-v1:sha256:e022961c6bb4afd5932fcbaaf0550a6742b82d3e1100ab5e6aaba5b5667dbe81"
+          "version": "repo-file-v1:sha256:fb8d6e7ddc8285c89aa12da43c0d965ba4056af341b327165f4e5be3bfc0d198"
         },
         {
           "resource": "repo://tests/test_ring_event_visual_routing.py",
@@ -69,6 +69,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T02:36:22.277Z"
+    "at": "2026-12-14T03:12:23.505Z"
   }
 }

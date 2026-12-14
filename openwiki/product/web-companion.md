@@ -5,7 +5,7 @@ description: Maps the Next.js companion views to the authenticated API operation
 tags: [web, nextjs, ui, api]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T02:36:22.277Z
+    at: 2026-12-14T03:12:23.505Z
 sources:
   - id: openwiki-source-0e22f423f45eed93212d3bae
     resource: repo://apps/web/src/components/HomeView.tsx

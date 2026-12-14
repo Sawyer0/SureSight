@@ -5,7 +5,7 @@ description: Explains PostgreSQL-backed worker jobs, lease-fenced claiming, retr
 tags: [jobs, worker, scheduling, reliability]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T02:36:22.277Z
+    at: 2026-12-14T03:12:23.505Z
 sources:
   - id: openwiki-source-3e1854aeff5322618d913af7
     resource: repo://packages/suresight_core/alexa/smart_home_store.py

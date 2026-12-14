@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:28b48c5394f052cd2e59f7c159e6ded65815bf2bd2052840f07d0b1a39391a4a",
+  "pageVersion": "sha256:5c2f3c2ce1e06b8898d4e86f97d8dfa17e8e94675218890ccf9d0519813b223a",
   "claims": [
     {
       "id": "claim_4359debdf8e34cf889738cbc6a0c264a",
@@ -116,7 +116,7 @@
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
+          "version": "repo-file-v1:sha256:72bcba5e9348f92e2a7c5c08048afc430a079ea87c260385010aed4010e07c29"
         },
         {
           "resource": "repo://services/worker/worker_metrics.py",
@@ -149,6 +149,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T02:36:22.277Z"
+    "at": "2026-12-14T03:12:23.505Z"
   }
 }

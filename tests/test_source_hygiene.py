@@ -26,7 +26,6 @@ DISALLOWED_IDENTIFIERS = {
     "handler",
     "handlers",
 }
-PUBLIC_CONTRACT_IDENTIFIERS = {"set_manager", "is_manager"}
 FRAMEWORK_CALLBACK_FILE = Path("services/agent/middleware.py")
 
 
@@ -63,7 +62,7 @@ def is_framework_callback_name(
 
 
 def test_python_identifiers_are_domain_specific() -> None:
-    """Reject generic names while preserving established contract identifiers."""
+    """Reject generic identifiers outside the framework callback signature."""
     for source_file in python_sources():
         assert source_file.stem not in DISALLOWED_IDENTIFIERS, source_file
         tree = ast.parse(source_file.read_text(encoding="utf-8"))
@@ -78,7 +77,7 @@ def test_python_identifiers_are_domain_specific() -> None:
                 identifier = node.id
             elif isinstance(node, ast.arg):
                 identifier = node.arg
-            if identifier is None or identifier in PUBLIC_CONTRACT_IDENTIFIERS:
+            if identifier is None:
                 continue
             if is_framework_callback_name(node, source_file, parents):
                 continue

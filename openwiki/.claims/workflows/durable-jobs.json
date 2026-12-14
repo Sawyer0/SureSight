@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b97589ecadf48b2ce76a1760f2651b9928048a75ab59da7771aa020b4a25df8e",
+  "pageVersion": "sha256:854c7d9159f5647de8f12b244f3372268f33ed6282865423ca138cccc32e73f2",
   "claims": [
     {
       "id": "claim_5af42249b0264dc4a63e1db37413f706",
@@ -60,7 +60,7 @@
         },
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
+          "version": "repo-file-v1:sha256:72bcba5e9348f92e2a7c5c08048afc430a079ea87c260385010aed4010e07c29"
         }
       ]
     },
@@ -80,17 +80,17 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/ring/webhook_followups.py",
-          "version": "repo-file-v1:sha256:2eabf65af7d39c0f16fa564fcd9c83abf347d74278eae449e03da043c7c84c08"
+          "version": "repo-file-v1:sha256:72bcba5e9348f92e2a7c5c08048afc430a079ea87c260385010aed4010e07c29"
         },
         {
           "resource": "repo://tests/test_worker_ring_webhook_followups.py",
-          "version": "repo-file-v1:sha256:99562fd9537d104cca46aa73b63cc8d8dee04510d260eb81866851383a1e1abe"
+          "version": "repo-file-v1:sha256:5953e608ef8929b9a71780917f816ccac9611e3b6d7d9a1e5400e747d585af1f"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T02:36:22.277Z"
+    "at": "2026-12-14T03:12:23.505Z"
   }
 }

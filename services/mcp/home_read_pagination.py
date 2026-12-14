@@ -27,7 +27,7 @@ def decode_cursor(value: str | None, view: str) -> str | None:
         decoded = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)).decode("utf-8")
     except (ValueError, UnicodeDecodeError, binascii.Error) as error:
         raise ValueError("cursor is invalid") from error
-    if not decoded or (view in {"changes", "events"} and "|" not in decoded):
+    if not decoded or (view == "events" and "|" not in decoded):
         raise ValueError("cursor is invalid for this view")
     return decoded
 
@@ -47,7 +47,7 @@ def decode_time_cursor(value: str | None) -> tuple[datetime | None, str | None]:
 
 def next_cursor(view: str, row: dict[str, object]) -> str:
     """Encode the final visible row's continuation key."""
-    if view in {"changes", "events"}:
+    if view == "events":
         timestamp = row.get("created_at", row.get("occurred_at"))
         identifier = row.get("page_id")
         if not isinstance(timestamp, datetime) or not isinstance(identifier, str):

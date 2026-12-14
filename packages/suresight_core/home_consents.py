@@ -74,7 +74,7 @@ def record_account_holder_consent(
         """INSERT INTO app.direct_action_audit (
                home_id, actor_member_id, actor_user_id, actor_role,
                actor_is_person_at_home, action_type, detail
-           ) VALUES (%s, %s, %s, %s, %s, 'set_resident_consent', %s)""",
+           ) VALUES (%s, %s, %s, %s, %s, 'set_account_holder_consent', %s)""",
         (
             home_id,
             member_id,

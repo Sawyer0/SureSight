@@ -587,16 +587,13 @@ def test_motion_subtypes_reach_watch_package_and_visual_routes(
                WHERE id = %s""",
             (now, device_id),
         )
-        connection.execute(
-            "UPDATE app.members SET is_person_at_home = TRUE WHERE id = %s", (member_id,)
-        )
         for purpose in ("look_in", "virtual_sensors"):
             connection.execute(
                 """INSERT INTO app.home_consents
                    (home_id, member_id, purpose, accepted_at, channel, consent_text_version,
                     actor_role, actor_is_person_at_home)
                    VALUES (%s, %s, %s, %s, 'app', 'ring-routing-test-v1',
-                           'circle_member', TRUE)""",
+                           'holder', FALSE)""",
                 (home_id, member_id, purpose, now),
             )
         connection.execute(

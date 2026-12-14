@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:da4471a34e29bdd9ead68442ce5995ac944558d191f860101445b435b05204fe",
+  "pageVersion": "sha256:09f2210be49420ff3a2ae73335c330e502a75fb4a3dbfc64a3a33762b63a5fb5",
   "claims": [
     {
       "id": "claim_079ebfb09c984cb397a19d9e14844e8d",
@@ -36,13 +36,13 @@
       "evidence": [
         {
           "resource": "repo://packages/suresight_core/weather/nws_alerts.py",
-          "version": "repo-file-v1:sha256:0ca6cf480fd2d03c4df24ffa96960765a4404c222ff7e0b8bba812f94ba8223b"
+          "version": "repo-file-v1:sha256:758165b76f40eca8a5ae7d3b2c374e2e645b131e5fac6e840b0cc0594872e53c"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T02:36:22.277Z"
+    "at": "2026-12-14T03:12:23.505Z"
   }
 }

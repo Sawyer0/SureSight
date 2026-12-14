@@ -6,7 +6,7 @@ if (apiOrigin === undefined || apiOrigin.trim() === "") {
   throw new Error("SURESIGHT_WEB_E2E_API_ORIGIN must be configured");
 }
 
-test("browser signs in and approves through the real FastAPI service", async ({ page, request }) => {
+test("browser signs in and loads the account holder's home through FastAPI", async ({ page, request }) => {
   test.setTimeout(60_000);
   page.setDefaultTimeout(5_000);
   const email = `web-e2e-${randomUUID()}@example.test`;
@@ -15,7 +15,6 @@ test("browser signs in and approves through the real FastAPI service", async ({ 
   const scenario = await scenarioResponse.json() as {
     email: string;
     home_id: string;
-    confirmation_id: string;
   };
   expect(scenario.email).toBe(email);
 
@@ -40,29 +39,6 @@ test("browser signs in and approves through the real FastAPI service", async ({ 
     await expect(page.getByText("America/New_York")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Your camera status" })).toBeVisible();
     await expect(page.getByText("Not connected")).toBeVisible();
-    });
-
-    await test.step("approve the persisted confirmation with credentialed CORS", async () => {
-    await page.goto(`/confirm/${scenario.confirmation_id}`);
-    await expect(page.getByRole("heading", { name: "Review this change" })).toBeVisible();
-    await expect(page.getByText("Set away")).toBeVisible();
-    const corsResponse = await request.fetch(
-      `${apiOrigin}/confirm/${scenario.confirmation_id}`,
-      {
-        method: "OPTIONS",
-        headers: {
-          Origin: "http://localhost:3000",
-          "Access-Control-Request-Method": "POST",
-          "Access-Control-Request-Headers": "accept,content-type",
-        },
-      },
-    );
-    expect(corsResponse.status()).toBe(200);
-    expect(corsResponse.headers()["access-control-allow-origin"]).toBe("http://localhost:3000");
-    expect(corsResponse.headers()["access-control-allow-credentials"]).toBe("true");
-    await page.getByRole("button", { name: "Approve change" }).click();
-    await expect(page.getByText("Your response was recorded.")).toBeVisible();
-    await expect(page.getByText(/Status: approved/)).toBeVisible();
     });
 
     await test.step("invalidate the session on sign-out", async () => {

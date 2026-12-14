@@ -26,7 +26,7 @@ _HUMAN_PROFILES: tuple[tuple[SessionRole, bool, bool], ...] = (
 )
 _DESCRIPTIONS: dict[str, str] = {
     "home_read": (
-        "Read camera and home setup, status, supported events, and recent changes. "
+        "Read camera and home setup, status, supported events, and recent activity. "
         "No media or writes."
     ),
     "media_get": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",

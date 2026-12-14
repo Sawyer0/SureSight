@@ -15,7 +15,6 @@ from services.mcp.camera_tool_access import (
     camera_access_error,
     camera_tool_state,
     consume_camera_check,
-    notify_person_at_home,
 )
 from services.mcp.camera_tool_delivery import camera_metadata_result, deliver_camera_frame
 from services.mcp.camera_tool_live_view import attach_live_view_link, issue_live_view_links
@@ -120,21 +119,6 @@ async def _run_camera_check(
             return ToolResult(
                 content="RATE_LIMITED: camera_check limit is 3 per hour", is_error=True
             )
-        notification_status = notify_person_at_home(
-            connection,
-            claims,
-            request_id,
-            runtime.notification_providers,
-            runtime.delivery_metrics,
-            now,
-        )
-    if notification_status not in {"sent", "not_required"}:
-        return ToolResult(
-            content=(
-                f"NOTIFICATION_UNAVAILABLE: person-at-home notice status is {notification_status}"
-            ),
-            is_error=True,
-        )
     results = await _check_cameras(
         runtime, cameras, source, question, now, request_id, state.pools.readwrite
     )

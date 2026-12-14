@@ -9,7 +9,7 @@
         {
           "name": "home_read",
           "title": "Home Read",
-          "description": "Read camera and home setup, status, supported events, and recent changes. No media or writes.",
+          "description": "Read camera and home setup, status, supported events, and recent activity. No media or writes.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -19,7 +19,6 @@
               "view": {
                 "type": "string",
                 "enum": [
-                  "changes",
                   "events",
                   "overview",
                   "settings",
@@ -153,7 +152,7 @@
         {
           "name": "home_read",
           "title": "Home Read",
-          "description": "Read camera and home setup, status, supported events, and recent changes. No media or writes.",
+          "description": "Read camera and home setup, status, supported events, and recent activity. No media or writes.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -163,7 +162,6 @@
               "view": {
                 "type": "string",
                 "enum": [
-                  "changes",
                   "events",
                   "overview",
                   "settings",
@@ -297,7 +295,7 @@
         {
           "name": "home_read",
           "title": "Home Read",
-          "description": "Read camera and home setup, status, supported events, and recent changes. No media or writes.",
+          "description": "Read camera and home setup, status, supported events, and recent activity. No media or writes.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -307,7 +305,6 @@
               "view": {
                 "type": "string",
                 "enum": [
-                  "changes",
                   "events",
                   "overview",
                   "settings",
@@ -441,7 +438,7 @@
         {
           "name": "home_read",
           "title": "Home Read",
-          "description": "Read camera and home setup, status, supported events, and recent changes. No media or writes.",
+          "description": "Read camera and home setup, status, supported events, and recent activity. No media or writes.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -451,7 +448,6 @@
               "view": {
                 "type": "string",
                 "enum": [
-                  "changes",
                   "events",
                   "overview",
                   "settings",
@@ -585,7 +581,7 @@
         {
           "name": "home_read",
           "title": "Home Read",
-          "description": "Read camera and home setup, status, supported events, and recent changes. No media or writes.",
+          "description": "Read camera and home setup, status, supported events, and recent activity. No media or writes.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -595,7 +591,6 @@
               "view": {
                 "type": "string",
                 "enum": [
-                  "changes",
                   "events",
                   "overview",
                   "settings",
