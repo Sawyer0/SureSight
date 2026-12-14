@@ -66,7 +66,7 @@ def test_enqueue_rejects_invalid_traceparent_before_database_access() -> None:
     try:
         enqueue_worker_job(
             cast(Connection[tuple[object, ...]], connection),
-            kind="check_in_due",
+            kind="ring_link_lapsed",
             payload={},
             run_at=datetime.now(UTC),
             traceparent="00-00000000000000000000000000000000-0123456789abcdef-01",

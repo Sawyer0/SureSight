@@ -28,6 +28,7 @@ class _Connection:
         self.consented = consented
         self.is_person_at_home = is_person_at_home
         self.inserted: tuple[object, ...] | None = None
+        self.queries: list[str] = []
 
     def __enter__(self) -> _Connection:
         return self
@@ -36,6 +37,7 @@ class _Connection:
         return None
 
     def execute(self, query: str, params: tuple[object, ...] = ()) -> _Result:
+        self.queries.append(query)
         if "SELECT member.id FROM app.homes" in query:
             return _Result((MEMBER_ID,) if self.role == "holder" else None)
         if "SELECT is_person_at_home FROM app.members" in query:
@@ -122,7 +124,7 @@ def test_package_preview_issues_session_bound_single_use_ticket(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """Caller identity comes from the verified session (`single-holder-home-account`)."""
-    connection = _Connection(is_person_at_home=True)
+    connection = _Connection(is_person_at_home=False)
 
     @contextmanager
     def connect_fake(*_args: object, **_kwargs: object) -> Generator[_Connection]:
@@ -143,11 +145,14 @@ def test_package_preview_issues_session_bound_single_use_ticket(
     assert claims.home_id == HOME_ID
     assert claims.camera_id == DEVICE_ID
     assert claims.role == "holder"
-    assert claims.is_person_at_home is True
+    assert claims.is_person_at_home is False
+    assert not any(
+        "SELECT is_person_at_home FROM app.members" in query for query in connection.queries
+    )
     assert connection.inserted is not None
     assert connection.inserted[0] == claims.jti
     assert connection.inserted[1:6] == (USER_ID, MEMBER_ID, HOME_ID, DEVICE_ID, "holder")
-    assert connection.inserted[6] is True
+    assert connection.inserted[6] is False
 
 
 def test_package_preview_rejects_non_holder_membership(

@@ -34,8 +34,9 @@ _POST_PACKAGE_REVISIONS = {
     "039_package_followup_caps",
     "040_ring_camera_classification",
     "041_condition_alert_outbox",
+    "042_remove_checkin_sms_emergency",
 }
-_HEAD_REVISION = "041_condition_alert_outbox"
+_HEAD_REVISION = "042_remove_checkin_sms_emergency"
 
 
 def _alembic_config() -> Config:
@@ -106,6 +107,17 @@ def test_smart_home_migration_upgrade_downgrade_and_token_role_isolation(
     command.upgrade(config, "head")
     assert _current_revision(database_url) == _HEAD_REVISION
     with connect(database_url, autocommit=True) as connection:
+        assert connection.execute(
+            """SELECT to_regclass('app.check_ins'), to_regclass('app.emergencies'),
+                      to_regclass('app.sms_inbound_events'),
+                      to_regclass('app.phone_verification_challenges')"""
+        ).fetchone() == (None, None, None, None)
+        assert connection.execute(
+            """SELECT count(*) FROM information_schema.columns
+               WHERE table_schema = 'app' AND table_name = 'homes'
+                 AND column_name IN ('checkins_enabled', 'checkin_days',
+                                     'virtual_sensor_checkin_enabled')"""
+        ).fetchone() == (0,)
         assert connection.execute(
             """SELECT to_regclass('app.device_battery_samples'),
                       to_regclass('app.device_solar_daily_nets')"""

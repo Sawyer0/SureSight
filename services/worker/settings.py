@@ -40,7 +40,6 @@ class Settings(BaseSettings):
     ring_token_expiry_interval_seconds: float = Field(default=60.0, gt=0)
     job_poll_interval_seconds: float = Field(default=1.0, gt=0)
     schedule_reconcile_interval_seconds: float = Field(default=60.0, gt=0)
-    text_enabled: bool = Field(default=False, validation_alias="SURESIGHT_TEXT_ENABLED")
     admin_operator_token: SecretStr | None = Field(
         default=None, validation_alias="SURESIGHT_WORKER_ADMIN_OPERATOR_TOKEN"
     )

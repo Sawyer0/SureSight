@@ -18,13 +18,10 @@ from suresight_core.changes.device_changes import _camera_virtual_sensor_updates
 
 _SAMPLES: dict[str, dict[str, object]] = {
     "invite_person_at_home": {"name": "Alex", "email": "alex@example.com"},
-    "invite_member": {"name": "Sam", "phone": "+15555550123"},
-    "update_member": {"member_id": "m-2"},
+    "invite_member": {"name": "Sam", "email": "sam@example.test"},
     "remove_member": {"member_id": "m-2"},
     "set_manager": {"member_id": "m-2", "is_manager": True},
     "set_person_at_home": {"member_id": "m-2", "is_person_at_home": True},
-    "set_escalation_order": {"member_ids": [str(uuid4())]},
-    "set_daily_check_in": {"enabled": True},
     "set_look_in_access": {"member_id": "m-2", "allowed": True},
     "set_look_in_pause": {"paused": True},
     "set_media_sharing": {"photos": True, "clips": False},
@@ -59,8 +56,8 @@ _SAMPLES: dict[str, dict[str, object]] = {
 
 def test_every_v1_change_type_has_a_strict_validated_contract() -> None:
     """Each allowed access-level type validates against its parameter contract."""
-    assert len(allowed_change_types("holder")) == 22
-    assert len(allowed_change_types("manager")) == 18
+    assert len(allowed_change_types("holder")) == 19
+    assert len(allowed_change_types("manager")) == 15
     assert allowed_change_types("circle_member") == ()
     assert set(_SAMPLES) == set(allowed_change_types("holder"))
 
@@ -80,23 +77,19 @@ def test_invite_family_home_is_rejected_before_persistence() -> None:
             )
 
 
-def test_alexa_daily_check_in_is_an_explicit_resident_voice_exception() -> None:
-    """Alexa voice changes require the resident flag regardless of access level."""
+def test_alexa_voice_changes_remain_limited_to_safe_home_controls() -> None:
+    """Alexa voice changes exclude retired check-in settings and destructive actions."""
     change = validate_alexa_voice_change(
-        "circle_member",
-        {"type": "set_daily_check_in", "params": {"enabled": True}},
-        is_person_at_home=True,
+        "holder",
+        {"type": "set_away", "params": {"until": None}},
     )
-    assert change.kind == "set_daily_check_in"
-    assert change.params["days"] == [1, 2, 3, 4, 5, 6, 7]
+    assert change.kind == "set_away"
     with pytest.raises(ChangeValidationError):
         validate_alexa_voice_change(
             "holder", {"type": "set_daily_check_in", "params": {"enabled": True}}
         )
     with pytest.raises(ChangeValidationError):
-        validate_alexa_voice_change(
-            "circle_member", {"type": "delete_all_data", "params": {}}, is_person_at_home=True
-        )
+        validate_alexa_voice_change("circle_member", {"type": "delete_all_data", "params": {}})
 
 
 def test_resident_flag_adds_only_resident_permissions_to_each_access_level() -> None:
@@ -133,14 +126,11 @@ def test_batch_defaults_hash_and_rejects_ambiguous_or_duplicate_actions() -> Non
         "holder",
         [
             {
-                "type": "set_daily_check_in",
-                "params": {"enabled": True, "time": "09:00"},
+                "type": "set_away",
+                "params": {"until": None},
             }
         ],
     )
-    assert normalized[0].params["days"] == [1, 2, 3, 4, 5, 6, 7]
-    assert normalized[0].params["channel"] == "tap_push"
-    assert normalized[0].params["wait_minutes"] == 30
     assert canonical_batch_hash(normalized) == canonical_batch_hash(normalized)
 
     with pytest.raises(ChangeValidationError):
@@ -221,7 +211,7 @@ def test_schedule_and_quiet_hours_inputs_use_confirmed_contract_shapes() -> None
 def test_singular_refs_require_the_documented_entity_prefix() -> None:
     """Member, camera, and change references reject arbitrary non-empty text."""
     invalid_references = (
-        {"type": "update_member", "params": {"member_id": "member-2"}},
+        {"type": "invite_member", "params": {"name": "Alex", "email": "invalid"}},
         {
             "type": "set_camera_checks",
             "params": {"device_id": "camera-1", "enabled": True},

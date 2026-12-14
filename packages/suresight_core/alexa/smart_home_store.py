@@ -165,7 +165,7 @@ def link_home_for_lwa_user(
     """Resolve a verified LWA profile ID to an accepted resident's home."""
     row = connection.execute(
         """SELECT home_id FROM app.members
-           WHERE alexa_account_id = %s AND is_person_at_home IS TRUE
+           WHERE alexa_account_id = %s AND role = 'holder'
              AND invite_status = 'accepted'""",
         (lwa_user_id,),
     ).fetchone()
@@ -303,7 +303,6 @@ def list_virtual_sensors(
         """SELECT id, home_id, device_id, sensor_kind, endpoint_id, friendly_name,
                   current_state, last_changed_at, last_reported_at
            FROM app.alexa_virtual_sensors AS sensor WHERE sensor.home_id = %s
-             AND sensor.sensor_kind <> 'check_in_trigger'
              AND (sensor.device_id IS NULL OR EXISTS (
                  SELECT 1 FROM app.devices AS device
                  WHERE device.id = sensor.device_id AND device.is_camera IS TRUE
@@ -323,7 +322,6 @@ def get_virtual_sensor(
                   current_state, last_changed_at, last_reported_at
            FROM app.alexa_virtual_sensors AS sensor
            WHERE sensor.home_id = %s AND sensor.endpoint_id = %s
-             AND sensor.sensor_kind <> 'check_in_trigger'
              AND (sensor.device_id IS NULL OR EXISTS (
                  SELECT 1 FROM app.devices AS device
                  WHERE device.id = sensor.device_id AND device.is_camera IS TRUE

@@ -16,7 +16,6 @@ from psycopg import Connection
 from pydantic import SecretStr
 
 from support_keys import SureSightTestKeys
-from suresight_core.channels.aws_sms_provider import AwsSmsProvider
 from suresight_core.channels.delivery_types import Notification
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
 from suresight_core.channels.resend_provider import (
@@ -64,20 +63,16 @@ class FakeConnection:
     def __init__(
         self,
         email_row: tuple[object, ...] | None = None,
-        phone_row: tuple[object, ...] | None = None,
         push_rows: list[tuple[object, ...]] | None = None,
         email_cap_available: bool = True,
     ) -> None:
         self.email_row = email_row
-        self.phone_row = phone_row
         self.push_rows = push_rows or []
         self.email_cap_available = email_cap_available
 
     def execute(self, query: str, _params: tuple[object, ...]) -> FakeCursor:
         if "user_row.email" in query:
             return FakeCursor(row=self.email_row)
-        if "user_row.phone_e164" in query:
-            return FakeCursor(row=self.phone_row)
         if "push_subscriptions" in query:
             return FakeCursor(rows=self.push_rows)
         if "email_suppressions" in query:
@@ -105,12 +100,12 @@ def test_local_email_template_escapes_provider_content() -> None:
     notification = Notification(
         home_id=uuid4(),
         member_id=uuid4(),
-        kind="check_in",
+        kind="camera_check",
         request_id="01JGFJJZ00A000000000000000",
         body="<script>alert(1)</script>",
     )
     subject, text_body, html_body = render_email(notification)
-    assert subject == "A check-in needs a response"
+    assert subject == "A camera was checked at home"
     assert notification.body in text_body
     assert "&lt;script&gt;" in html_body
     assert "<script>" not in html_body
@@ -128,7 +123,7 @@ def test_resend_provider_posts_local_subject_html_and_text() -> None:
     notification = Notification(
         home_id=uuid4(),
         member_id=uuid4(),
-        kind="check_in",
+        kind="camera_check",
         request_id="01JGFJJZ00A000000000000000",
         body="Please check in.",
     )
@@ -142,7 +137,7 @@ def test_resend_provider_posts_local_subject_html_and_text() -> None:
     assert headers["Authorization"] == "Bearer test-key"
     payload = json.loads(body)
     assert payload["to"] == ["member@example.test"]
-    assert payload["subject"] == "A check-in needs a response"
+    assert payload["subject"] == "A camera was checked at home"
     assert "text" in payload and "html" in payload
 
 
@@ -204,7 +199,7 @@ def test_resend_daily_cap_blocks_a_101st_development_email() -> None:
     notification = Notification(
         home_id=uuid4(),
         member_id=uuid4(),
-        kind="check_in",
+        kind="camera_check",
         request_id="01JGFJJZ00A000000000000000",
         body="Please check in.",
     )
@@ -291,116 +286,6 @@ def test_resend_webhook_normalizes_complaints_and_deduplicates(
     )
 
 
-def test_aws_sms_sigv4_signs_expected_endpoint_without_exposing_secret() -> None:
-    transport = FakeTransport(b'{"MessageId":"sms-message"}')
-    provider = AwsSmsProvider(
-        DeliveryProviderSettings(
-            environment="local",
-            text_enabled=True,
-            aws_region="us-east-1",
-            aws_access_key_id=SecretStr("access-test"),
-            aws_secret_access_key=SecretStr("secret-test"),
-            aws_origination_identity="pool-test",
-        ),
-        transport,
-    )
-    connection = cast(
-        Connection[tuple[object, ...]],
-        FakeConnection(phone_row=("+15555550123", datetime(2026, 12, 9, tzinfo=UTC))),
-    )
-    notification = Notification(
-        home_id=uuid4(),
-        member_id=uuid4(),
-        kind="check_in",
-        request_id="01JGFJJZ00A000000000000000",
-        body="Please check in.",
-    )
-    receipt = provider.send(notification, connection)
-    assert receipt.provider_message_id == "sms-message"
-    assert transport.calls[0][0] == "https://sms-voice.us-east-1.amazonaws.com/v2/sms/outbound"
-    headers = transport.calls[0][1]
-    assert headers["host"] == "sms-voice.us-east-1.amazonaws.com"
-    assert headers["x-amz-target"] == "PinpointSMSVoiceV2.SendTextMessage"
-    signed_date = headers["x-amz-date"][:8]
-    assert (
-        f"Credential=access-test/{signed_date}/us-east-1/sms-voice/aws4_request"
-        in headers["authorization"]
-    )
-    assert "secret-test" not in headers["authorization"]
-
-
-def test_aws_sms_skips_unverified_phone() -> None:
-    transport = FakeTransport(b'{"MessageId":"must-not-send"}')
-    provider = AwsSmsProvider(
-        DeliveryProviderSettings(
-            environment="local",
-            text_enabled=True,
-            aws_region="us-east-1",
-            aws_access_key_id=SecretStr("access-test"),
-            aws_secret_access_key=SecretStr("secret-test"),
-            aws_origination_identity="pool-test",
-        ),
-        transport,
-    )
-    connection = cast(
-        Connection[tuple[object, ...]], FakeConnection(phone_row=("+15555550123", None))
-    )
-    notification = Notification(
-        home_id=uuid4(),
-        member_id=uuid4(),
-        kind="check_in",
-        request_id="01JGFJJZ00A000000000000000",
-        body="Please check in.",
-    )
-
-    receipt = provider.send(notification, connection)
-
-    assert receipt.state == "failed"
-    assert receipt.error_code == "recipient_phone_unverified"
-    assert transport.calls == []
-
-
-def test_aws_sms_sends_challenge_code_without_verified_member_lookup() -> None:
-    transport = FakeTransport(b'{"MessageId":"challenge-message"}')
-    provider = AwsSmsProvider(
-        DeliveryProviderSettings(
-            environment="local",
-            text_enabled=True,
-            aws_region="us-east-1",
-            aws_access_key_id=SecretStr("access-test"),
-            aws_secret_access_key=SecretStr("secret-test"),
-            aws_origination_identity="pool-test",
-        ),
-        transport,
-    )
-
-    receipt = provider.send_challenge_code("+15555550123", "123456")
-
-    assert receipt.provider_message_id == "challenge-message"
-    payload = json.loads(transport.calls[0][2])
-    assert payload["DestinationPhoneNumber"] == "+15555550123"
-    assert payload["MessageBody"] == (
-        "Your SureSight verification code is 123456. It expires in 10 minutes."
-    )
-
-
-def test_aws_sms_rejects_invalid_challenge_code_before_send() -> None:
-    provider = AwsSmsProvider(
-        DeliveryProviderSettings(
-            environment="local",
-            text_enabled=True,
-            aws_region="us-east-1",
-            aws_access_key_id=SecretStr("access-test"),
-            aws_secret_access_key=SecretStr("secret-test"),
-            aws_origination_identity="pool-test",
-        ),
-        FakeTransport(),
-    )
-
-    with pytest.raises(ValueError, match="six ASCII digits"):
-        provider.send_challenge_code("+15555550123", "１２３４５６")
-
-
 def test_web_push_payload_has_rfc8291_record_header() -> None:
     subscription_private = ec.generate_private_key(ec.SECP256R1())
     subscription_key = subscription_private.public_key().public_bytes(
@@ -438,7 +323,7 @@ def test_web_push_payload_has_rfc8291_record_header() -> None:
     notification = Notification(
         home_id=uuid4(),
         member_id=uuid4(),
-        kind="check_in",
+        kind="camera_check",
         request_id="01JGFJJZ00A000000000000000",
         body="Please check in.",
     )

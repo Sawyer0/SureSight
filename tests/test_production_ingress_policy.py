@@ -112,13 +112,11 @@ def test_callback_paths_still_route_to_api_and_app_authentication_remains_presen
         "/homes/*",
         "/v1/*",
         "/account",
-        "/chat",
         "/confirm/*",
         "/home/status",
         "/link",
         "/push/subscriptions",
         "/ring/token-exchange",
-        "/sms/inbound",
         "/webhooks/*",
     } <= set(patterns)
     listener_rules = [

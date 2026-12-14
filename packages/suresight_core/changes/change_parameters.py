@@ -3,25 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import cast
 
 from suresight_core.changes.change_input_validators import validate_input_value
 from suresight_core.changes.validation_errors import ChangeValidationError
 
 CHANGE_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
-    "invite_person_at_home": (frozenset({"name"}), frozenset({"phone", "email"})),
+    "invite_person_at_home": (frozenset({"name", "email"}), frozenset()),
     "invite_member": (
-        frozenset({"name"}),
-        frozenset({"phone", "email", "gets", "escalation_rank", "can_look_in"}),
+        frozenset({"name", "email"}),
+        frozenset({"can_look_in"}),
     ),
-    "update_member": (frozenset({"member_id"}), frozenset({"gets", "escalation_rank"})),
     "remove_member": (frozenset({"member_id"}), frozenset()),
     "set_manager": (frozenset({"member_id", "is_manager"}), frozenset()),
     "set_person_at_home": (frozenset({"member_id", "is_person_at_home"}), frozenset()),
-    "set_escalation_order": (frozenset({"member_ids"}), frozenset()),
-    "set_daily_check_in": (
-        frozenset({"enabled"}),
-        frozenset({"time", "days", "channel", "wait_minutes"}),
-    ),
     "set_look_in_access": (frozenset({"member_id", "allowed"}), frozenset()),
     "set_look_in_pause": (frozenset({"paused"}), frozenset()),
     "set_media_sharing": (frozenset({"photos", "clips"}), frozenset()),
@@ -89,12 +84,7 @@ def validate_change_parameters(kind: str, params: Mapping[str, object]) -> dict[
 
 def _apply_defaults(kind: str, values: dict[str, object]) -> None:
     defaults: dict[str, dict[str, object]] = {
-        "invite_member": {"gets": ["emergencies"], "can_look_in": False},
-        "set_daily_check_in": {
-            "days": [1, 2, 3, 4, 5, 6, 7],
-            "channel": "tap_push",
-            "wait_minutes": 30,
-        },
+        "invite_member": {"can_look_in": False},
         "set_alert_preferences": {"quiet_hours": None},
         "set_nightly_sweep": {"time": "22:00"},
     }
@@ -103,12 +93,13 @@ def _apply_defaults(kind: str, values: dict[str, object]) -> None:
 
 
 def _validate_cross_fields(kind: str, values: Mapping[str, object]) -> None:
-    if kind in {"invite_person_at_home", "invite_member"} and not (
-        values.get("phone") or values.get("email")
-    ):
-        raise ChangeValidationError(f"{kind} requires a phone or email address")
-    if kind == "set_daily_check_in" and values.get("enabled") and not values["days"]:
-        raise ChangeValidationError("An enabled daily check-in requires at least one day")
+    if kind == "set_alert_preferences":
+        channels = values.get("channels")
+        if not isinstance(channels, list) or not set(cast(list[str], channels)) <= {
+            "push",
+            "email",
+        }:
+            raise ChangeValidationError("Alert channels must be push or email")
     if kind == "set_watch" and (values.get("at") is None) == (values.get("every_minutes") is None):
         raise ChangeValidationError("set_watch requires either at times or every_minutes")
     if kind == "set_camera_virtual_sensors":

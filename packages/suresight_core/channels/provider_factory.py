@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from suresight_core.channels.aws_sms_provider import AwsSmsProvider
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
 from suresight_core.channels.resend_provider import ResendEmailProvider
@@ -18,8 +17,6 @@ def configured_providers(
     providers: dict[Channel, NotificationProvider] = {}
     if settings.email_provider == "resend":
         providers["email"] = ResendEmailProvider(settings)
-    if settings.text_enabled:
-        providers["text"] = AwsSmsProvider(settings)
     if all(
         value is not None
         for value in (

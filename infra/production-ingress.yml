@@ -50,7 +50,7 @@ Parameters:
     Description: Additional ALB path patterns routed to the API target group.
   ApiPathPatterns3:
     Type: CommaDelimitedList
-    Default: /alexa,/alexa/smart-home,/chat
+    Default: /alexa,/alexa/smart-home
     Description: Additional ALB path patterns routed to the API target group.
   ApiPathPatterns4:
     Type: CommaDelimitedList
@@ -62,7 +62,7 @@ Parameters:
     Description: Additional ALB path patterns routed to the API target group.
   ApiPathPatterns6:
     Type: CommaDelimitedList
-    Default: /readyz,/ring/token-exchange,/sms/inbound
+    Default: /readyz,/ring/token-exchange
     Description: Additional ALB path patterns routed to the API target group.
   RateLimitRequests:
     Type: Number

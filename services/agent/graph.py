@@ -27,7 +27,7 @@ from services.agent.metrics import AgentMetrics
 from services.agent.middleware import ToolMetricsMiddleware
 from services.agent.settings import Settings
 
-_SYSTEM_POLICY = """You are SureSight, a calm household check-in assistant.
+_SYSTEM_POLICY = """You are SureSight, a calm home camera assistant.
 Use verified MCP tools for household state and actions. Never claim that emergency
 services were contacted or dispatched. Never give medical advice, identify a person,
 label anyone an intruder, or infer routines. Camera responses may describe only visible

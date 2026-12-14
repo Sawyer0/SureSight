@@ -44,17 +44,15 @@ def opted_in_home() -> Iterator[tuple[UUID, UUID, UUID, UUID, UUID]]:
             "INSERT INTO app.users (id) VALUES (%s), (%s)", (holder_user_id, resident_user_id)
         )
         connection.execute(
-            """INSERT INTO app.homes (id, holder_user_id, name, timezone, checkin_days,
-                       checkin_time_local)
-               VALUES (%s, %s, 'Worker schedule', 'America/New_York',
-                       ARRAY[1,2,3,4,5,6,7]::smallint[], TIME '09:00')""",
+            """INSERT INTO app.homes (id, holder_user_id, name, timezone)
+               VALUES (%s, %s, 'Worker schedule', 'America/New_York')""",
             (home_id, holder_user_id),
         )
         connection.execute(
             """INSERT INTO app.members (id, home_id, user_id, short_ref, display_name,
-                       role, is_person_at_home, invite_status, escalation_rank)
-               VALUES (%s, %s, %s, %s, 'Holder', 'holder', FALSE, 'accepted', 1),
-                      (%s, %s, %s, %s, 'Resident', 'circle_member', TRUE, 'accepted', NULL)""",
+                       role, is_person_at_home, invite_status)
+               VALUES (%s, %s, %s, %s, 'Holder', 'holder', FALSE, 'accepted'),
+                      (%s, %s, %s, %s, 'Resident', 'circle_member', TRUE, 'accepted')""",
             (
                 holder_id,
                 home_id,
@@ -208,11 +206,6 @@ def test_nightly_sweep_fanout_retry_and_terminal_fanin(
                WHERE idempotency_key = %s""",
             (f"sweep-aggregate:{parent_id}",),
         ).fetchone() == (1,)
-        assert connection.execute(
-            """SELECT count(*) FROM app.worker_jobs WHERE home_id = %s
-               AND kind = 'check_in_due'""",
-            (home_id,),
-        ).fetchone() == (0,)
 
 
 def test_quiet_hours_deferred_ring_link_alert_is_rescheduled(

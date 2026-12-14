@@ -633,13 +633,12 @@ def test_invitation_application_persists_only_encrypted_delivery_secret(
             {
                 "name": "Circle member",
                 "email": "circle@example.test",
-                "gets": ["emergencies"],
                 "can_look_in": False,
             },
         ),
         ValidatedChange(
             "invite_person_at_home",
-            {"name": "Resident", "phone": "+15555550123"},
+            {"name": "Resident", "email": "resident@example.test"},
         ),
     )
     with connect(DatabaseSettings.load().database_url) as connection:
@@ -673,7 +672,7 @@ def test_invitation_application_persists_only_encrypted_delivery_secret(
                     invitation
                 )
                 invitation_ids.add(invitation_id)
-                assert contact in {"circle@example.test", "+15555550123"}
+                assert contact in {"circle@example.test", "resident@example.test"}
                 assert key_version == keyring.current_version
                 assert isinstance(token_envelope, bytes)
                 token = decrypt_invitation_token(
@@ -722,18 +721,16 @@ def test_member_and_home_change_types_update_their_owned_rows(
             connection.execute(
                 """
                 INSERT INTO app.members (
-                    id, home_id, user_id, short_ref, display_name, role, invite_status, gets
-                ) VALUES (%s, %s, %s, 'm-2', 'Manager', 'circle_member', 'accepted', %s),
-                         (%s, %s, NULL, 'm-3', 'Resident', 'circle_member', 'accepted', %s)
+                    id, home_id, user_id, short_ref, display_name, role, invite_status
+                ) VALUES (%s, %s, %s, 'm-2', 'Manager', 'circle_member', 'accepted'),
+                         (%s, %s, NULL, 'm-3', 'Resident', 'circle_member', 'accepted')
                 """,
                 (
                     manager_id,
                     home_id,
                     manager_user_id,
-                    ["emergencies"],
                     resident_id,
                     home_id,
-                    ["check_ins"],
                 ),
             )
             connection.execute(
@@ -747,19 +744,7 @@ def test_member_and_home_change_types_update_their_owned_rows(
 
             changes_by_batch = (
                 (
-                    ValidatedChange(
-                        "update_member",
-                        {
-                            "member_id": "m-2",
-                            "gets": ["emergencies", "check_ins"],
-                            "escalation_rank": 4,
-                        },
-                    ),
                     ValidatedChange("set_manager", {"member_id": "m-2", "is_manager": True}),
-                    ValidatedChange(
-                        "set_escalation_order",
-                        {"member_ids": [str(holder_id), str(manager_id)]},
-                    ),
                     ValidatedChange("set_look_in_access", {"member_id": "m-2", "allowed": True}),
                 ),
                 (
@@ -773,16 +758,6 @@ def test_member_and_home_change_types_update_their_owned_rows(
                     ),
                 ),
                 (
-                    ValidatedChange(
-                        "set_daily_check_in",
-                        {
-                            "enabled": True,
-                            "days": [1, 3],
-                            "time": "08:30",
-                            "channel": "tap_text",
-                            "wait_minutes": 45,
-                        },
-                    ),
                     ValidatedChange("set_look_in_pause", {"paused": True}),
                     ValidatedChange("set_media_sharing", {"photos": True, "clips": False}),
                     ValidatedChange(
@@ -835,24 +810,17 @@ def test_member_and_home_change_types_update_their_owned_rows(
                 assert len(applied) == len(changes)
 
             assert connection.execute(
-                "SELECT role, can_look_in, channels, quiet_hours, escalation_rank "
-                "FROM app.members WHERE id = %s",
+                "SELECT role, can_look_in, channels, quiet_hours FROM app.members WHERE id = %s",
                 (manager_id,),
             ).fetchone() == (
                 "manager",
                 True,
                 ["push", "email"],
                 {"start": "22:00", "end": "07:00"},
-                2,
             )
             assert connection.execute(
                 "SELECT invite_status FROM app.members WHERE id = %s", (resident_id,)
             ).fetchone() == ("revoked",)
-            assert connection.execute(
-                "SELECT checkins_enabled, checkin_days, checkin_channel, checkin_time_local "
-                "FROM app.homes WHERE id = %s",
-                (home_id,),
-            ).fetchone() == (True, [1, 3], "text", time(8, 30))
             assert connection.execute(
                 "SELECT media_photos_enabled, media_clips_enabled, look_in_paused, away_note, "
                 "nightly_sweep_enabled, storm_check_enabled, zip_code "

@@ -57,7 +57,7 @@ async def test_turn_streams_typed_card_and_isolates_fresh_mcp_token(
 
     async def format_card(_model: object, _answer: str) -> AgentCardOutput:
         return AgentCardOutput(
-            kind="check_in", message="The latest check-in is okay.", status="okay"
+            kind="camera_look", message="The front camera is clear.", status="clear"
         )
 
     monkeypatch.setattr(chat_module, "_format_card", format_card)
@@ -69,7 +69,7 @@ async def test_turn_streams_typed_card_and_isolates_fresh_mcp_token(
     text = b"".join(chunks).decode()
     assert "event: session" in text
     assert "event: progress" in text
-    assert 'event: card\ndata: {"kind":"check_in"' in text
+    assert 'event: card\ndata: {"kind":"camera_look"' in text
     assert "event: done" in text
     assert len(transports) == 1
     assert adapters[0].closed
@@ -125,7 +125,7 @@ async def test_activity_answer_stream_preserves_source_order_and_missing_history
 
     async def format_card(_model: object, answer: str) -> AgentCardOutput:
         formatted_answers.append(answer)
-        return AgentCardOutput(kind="check_in", message=answer, status="unknown")
+        return AgentCardOutput(kind="camera_look", message=answer, status="unclear")
 
     monkeypatch.setattr(chat_module, "StreamableHttpTransport", transport_factory)
     monkeypatch.setattr(chat_module, "MCPAdapter", adapter_factory)

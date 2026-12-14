@@ -9,11 +9,9 @@ from uuid import UUID
 
 from psycopg import Connection
 
-Channel = Literal["text", "push", "email", "alexa"]
-CHANNEL_ORDER: tuple[Channel, ...] = ("text", "push", "email", "alexa")
+Channel = Literal["push", "email", "alexa"]
+CHANNEL_ORDER: tuple[Channel, ...] = ("push", "email", "alexa")
 DeliveryKind = Literal[
-    "check_in",
-    "emergency",
     "watch",
     "camera_check",
     "nightly_sweep",
@@ -36,7 +34,6 @@ class Notification:
     kind: DeliveryKind
     request_id: str
     body: str
-    emergency_id: UUID | None = None
 
 
 @dataclass(frozen=True)

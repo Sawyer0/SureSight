@@ -38,8 +38,6 @@ test("home dashboard opens one camera snapshot and starts only that camera live 
     user_id: memberId,
     email: "holder@example.test",
     memberships: [{ home_id: homeId, member_id: memberId, role: "holder", is_person_at_home: false }],
-    phone_e164: null,
-    phone_verified_at: null,
   } }));
   await page.route("http://127.0.0.1:8001/home/status", (route) => route.fulfill({ json: {
     homeId,

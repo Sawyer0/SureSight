@@ -11,7 +11,7 @@ from suresight_core.telemetry import bounded_metric_attributes, create_counter, 
 
 _LATENCY_BUCKETS_SECONDS: tuple[float, ...] = (0.1, 0.5, 1.0, 2.5, 5.0, 10.0, float("inf"))
 _STATUSES: tuple[DeliveryState, ...] = ("sent", "failed", "sending", "deferred")
-_CHANNELS: tuple[Channel, ...] = ("text", "push", "email", "alexa")
+_CHANNELS: tuple[Channel, ...] = ("push", "email", "alexa")
 
 
 @dataclass

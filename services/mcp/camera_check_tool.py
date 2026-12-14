@@ -127,8 +127,6 @@ async def _run_camera_check(
             runtime.notification_providers,
             runtime.delivery_metrics,
             now,
-            app_env=runtime.app_env,
-            staging_override=runtime.billing_staging_override,
         )
     if notification_status not in {"sent", "not_required"}:
         return ToolResult(

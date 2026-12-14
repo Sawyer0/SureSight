@@ -116,7 +116,6 @@ def dispatch_storm_check(
         "storm_check",
         message,
         providers,
-        settings,
         metrics,
         now,
     )

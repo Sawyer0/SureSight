@@ -76,7 +76,7 @@ async def test_new_message_cancels_pending_interrupt_with_old_confirmation_token
 
     async def format_card(_model: object, _answer: str) -> AgentCardOutput:
         return AgentCardOutput(
-            kind="check_in", message="The latest check-in is okay.", status="okay"
+            kind="camera_look", message="The front camera is clear.", status="clear"
         )
 
     monkeypatch.setattr(chat_module, "_format_card", format_card)

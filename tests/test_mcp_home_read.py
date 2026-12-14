@@ -64,16 +64,6 @@ def home_read_fixture() -> Iterator[HomeReadFixture]:
             "VALUES (%s, %s, %s, %s, %s)",
             (device_id, home_id, f"ring-{device_id}", camera_ref, "Front door"),
         )
-        connection.execute(
-            "INSERT INTO app.check_ins (id, home_id, short_ref, kind, scheduled_for, status) "
-            "VALUES (%s, %s, %s, 'daily', %s, 'confirmed')",
-            (uuid4(), home_id, f"ci-{uuid4().hex[:8]}", datetime.now(UTC)),
-        )
-        connection.execute(
-            "INSERT INTO app.emergencies (id, home_id, short_ref, reason, status) "
-            "VALUES (%s, %s, %s, 'check_in_help', 'resolved')",
-            (uuid4(), home_id, f"em-{uuid4().hex[:8]}"),
-        )
     claims = SessionClaims(
         iss="suresight-host",
         aud="suresight-mcp",

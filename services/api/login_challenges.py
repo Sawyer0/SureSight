@@ -16,7 +16,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from suresight_core.channels.delivery_types import ProviderReceipt
 
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_PHONE_PATTERN = re.compile(r"^\+[1-9][0-9]{7,14}$")
 
 
 class EmailCodeSender(Protocol):
@@ -38,13 +37,6 @@ class AccountDeletionEmailSender(Protocol):
         ...
 
 
-class SmsChallengeSender(Protocol):
-    """Configured SMS operation for phone verification."""
-
-    def send_challenge_code(self, phone_e164: str, code: str) -> object:
-        """Send a six-digit challenge code to the requested E.164 phone."""
-
-
 class LoginRequest(BaseModel):
     """Normalized email submitted to request a one-time code."""
 
@@ -63,27 +55,6 @@ class LoginRequest(BaseModel):
 class LoginVerification(LoginRequest):
     """One-time code submitted to create a browser session."""
 
-    code: str = Field(pattern=r"^[0-9]{6}$")
-
-
-class PhoneChallengeRequest(BaseModel):
-    """Phone number to verify for later SMS delivery."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    phone_e164: str
-
-    @field_validator("phone_e164")
-    @classmethod
-    def validate_phone(cls, value: str) -> str:
-        if not _PHONE_PATTERN.fullmatch(value):
-            raise ValueError("Phone number must be in E.164 format")
-        return value
-
-
-class PhoneChallengeVerification(BaseModel):
-    """Six-digit code for the user's current pending phone challenge."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
     code: str = Field(pattern=r"^[0-9]{6}$")
 
 

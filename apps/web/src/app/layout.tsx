@@ -5,7 +5,7 @@ import "./globals.css";
 import { strings } from "@/strings";
 import { SessionActions } from "@/components/SessionActions";
 
-export const metadata: Metadata = { title: strings.brand, description: "Check-ins and shared peace of mind for your home." };
+export const metadata: Metadata = { title: strings.brand, description: "Camera health and home alerts." };
 type RootLayoutProps = Readonly<{ children: ReactNode }>;
 
 export default function RootLayout({ children }: RootLayoutProps) {

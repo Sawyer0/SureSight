@@ -175,9 +175,6 @@ def notify_person_at_home(
     providers: Mapping[Channel, NotificationProvider],
     metrics: DeliveryMetrics,
     now: datetime,
-    *,
-    app_env: str = "production",
-    staging_override: bool = False,
 ) -> str:
     """Deliver a generic camera-use notice without naming the requesting member."""
     if claims.role == "holder":
@@ -207,8 +204,5 @@ def notify_person_at_home(
         providers,
         metrics,
         now,
-        text_enabled="text" in providers,
-        app_env=app_env,
-        staging_override=staging_override,
     )
     return result.status

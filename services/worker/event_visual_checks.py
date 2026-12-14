@@ -121,7 +121,6 @@ def dispatch_camera_event_check(
             "camera_check",
             body,
             providers,
-            settings,
             metrics,
             now,
         )

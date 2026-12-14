@@ -22,7 +22,7 @@ class ChatTurnRequest(BaseModel):
     role: MemberAccessRole
     is_person_at_home: bool
     can_look_in: bool
-    channel: Literal["app", "sms", "alexa"] = "app"
+    channel: Literal["app", "alexa"] = "app"
     request_id: str = Field(pattern=r"^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
     thread_id: str = Field(min_length=1, max_length=254)
     message: str = Field(min_length=1, max_length=8000)

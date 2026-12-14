@@ -92,9 +92,7 @@ def package_watch_preview_endpoint(
             raise HTTPException(status_code=503, detail="Camera preview is not configured")
         _validate_app_origin(app_origin)
         with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
-            member_id, role, is_person_at_home = _authorized_settings_member(
-                connection, home_id, user_id
-            )
+            member_id, role = _authorized_settings_member(connection, home_id, user_id)
             if not look_in_consent_active(connection, home_id):
                 raise HTTPException(
                     status_code=409, detail="Account-holder camera consent is required for setup"
@@ -135,7 +133,7 @@ def package_watch_preview_endpoint(
                 home_id=home_id,
                 camera_id=device_id,
                 role=cast(LiveViewRole, role),
-                is_person_at_home=is_person_at_home,
+                is_person_at_home=False,
                 now=int(now.timestamp()),
             )
             connection.execute(
@@ -150,7 +148,7 @@ def package_watch_preview_endpoint(
                     home_id,
                     device_id,
                     role,
-                    is_person_at_home,
+                    False,
                     datetime.fromtimestamp(claims.exp, UTC),
                 ),
             )
@@ -161,16 +159,9 @@ def package_watch_preview_endpoint(
 
 def _authorized_settings_member(
     connection: Connection[tuple[object, ...]], home_id: UUID, user_id: UUID
-) -> tuple[UUID, str, bool]:
+) -> tuple[UUID, str]:
     member_id = account_holder_member_id(connection, home_id, user_id)
-    resident_row = connection.execute(
-        """SELECT is_person_at_home FROM app.members
-           WHERE id = %s AND home_id = %s AND user_id = %s AND invite_status = 'accepted'""",
-        (member_id, home_id, user_id),
-    ).fetchone()
-    if resident_row is None or type(resident_row[0]) is not bool:
-        raise HTTPException(status_code=403, detail="Active home membership is required")
-    return member_id, "holder", resident_row[0]
+    return member_id, "holder"
 
 
 def _package_bbox(value: object) -> list[float] | None:

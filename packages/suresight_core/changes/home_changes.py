@@ -15,33 +15,8 @@ from suresight_core.changes.change_values import (
     string_param,
     uuid_from_text,
 )
-from suresight_core.changes.target_rows import select_target_row, update_target_row
+from suresight_core.changes.target_rows import update_target_row
 from suresight_core.weather.location import select_location
-
-
-def set_daily_check_in(
-    connection: Connection[tuple[object, ...]],
-    home_id: UUID,
-    params: Mapping[str, object],
-    now: datetime,
-) -> list[dict[str, object]]:
-    enabled = boolean_param(params, "enabled")
-    current = select_target_row(connection, "homes", home_id, home_id)
-    if current is None:
-        raise ChangeApplicationError("NOT_FOUND", "The home does not exist")
-    updates: dict[str, object] = {"checkins_enabled": enabled}
-    if "days" in params:
-        updates["checkin_days"] = params["days"]
-    if "time" in params:
-        updates["checkin_time_local"] = params["time"]
-    if "channel" in params:
-        channel = string_param(params, "channel")
-        updates["checkin_channel"] = {"tap_text": "text", "tap_push": "push"}.get(channel, channel)
-    if "wait_minutes" in params:
-        updates["checkin_wait_minutes"] = params["wait_minutes"]
-    return update_target_row(
-        connection, "homes", home_id, home_id, updates, before=current, now=now
-    )
 
 
 def update_home(

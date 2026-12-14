@@ -37,11 +37,6 @@ def update_target_row(
         raise ChangeApplicationError("NOT_FOUND", "The change target does not exist in this home")
     allowed = {
         "homes": {
-            "checkin_days",
-            "checkins_enabled",
-            "checkin_time_local",
-            "checkin_channel",
-            "checkin_wait_minutes",
             "media_sharing_enabled",
             "media_photos_enabled",
             "media_clips_enabled",
@@ -61,8 +56,6 @@ def update_target_row(
             "weather_location_county_geoid",
         },
         "members": {
-            "gets",
-            "escalation_rank",
             "role",
             "is_person_at_home",
             "invite_status",

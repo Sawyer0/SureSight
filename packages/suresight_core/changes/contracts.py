@@ -18,12 +18,9 @@ from suresight_core.changes.validation_errors import ChangeValidationError
 _ALL_CHANGE_TYPES: tuple[str, ...] = (
     "invite_person_at_home",
     "invite_member",
-    "update_member",
     "remove_member",
     "set_manager",
     "set_person_at_home",
-    "set_escalation_order",
-    "set_daily_check_in",
     "set_look_in_access",
     "set_look_in_pause",
     "set_media_sharing",
@@ -131,16 +128,14 @@ def validate_change_batch(
 def validate_alexa_voice_change(
     role: SessionRole,
     change: Mapping[str, object],
-    *,
-    is_person_at_home: bool = False,
 ) -> ValidatedChange:
-    """Validate only the low-risk voice changes available to an accepted resident."""
-    if role == "system_agent" or not is_person_at_home:
-        raise ChangeValidationError("Alexa voice changes require an accepted resident")
+    """Validate only the low-risk voice changes available to the verified holder."""
+    if role != "holder":
+        raise ChangeValidationError("Alexa voice changes require the verified account holder")
     if set(change) != {"type", "params"}:
         raise ChangeValidationError("A voice change must contain only type and params")
     kind, params = change.get("type"), change.get("params")
-    allowed_voice_types = {"set_look_in_pause", "set_away", "set_daily_check_in"}
+    allowed_voice_types = {"set_look_in_pause", "set_away"}
     if not isinstance(kind, str) or kind not in allowed_voice_types:
         raise ChangeValidationError("The requested voice change is not allowed")
     if not isinstance(params, Mapping):

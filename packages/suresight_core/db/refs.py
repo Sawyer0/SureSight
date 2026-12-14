@@ -7,14 +7,12 @@ from uuid import UUID
 
 from psycopg import Connection
 
-RefKind = Literal["member", "device", "change", "check_in", "emergency"]
+RefKind = Literal["member", "device", "change"]
 
 _REF_PREFIXES: dict[RefKind, str] = {
     "member": "m",
     "device": "cam",
     "change": "ch",
-    "check_in": "ci",
-    "emergency": "em",
 }
 
 

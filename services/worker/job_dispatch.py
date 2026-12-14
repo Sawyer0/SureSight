@@ -85,7 +85,7 @@ def process_job(
             connection, job, now, settings.weather_user_agent, providers, settings, metrics
         )
     if job.kind == "ring_link_lapsed":
-        return dispatch_ring_link_lapsed(connection, job, now, settings, providers, metrics)
+        return dispatch_ring_link_lapsed(connection, job, now, providers, metrics)
     raise ValueError(f"Unsupported worker job kind: {job.kind}")
 
 

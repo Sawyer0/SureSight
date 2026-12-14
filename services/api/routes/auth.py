@@ -1,4 +1,4 @@
-"""Registration for passwordless authentication and phone verification."""
+"""Registration for passwordless email authentication."""
 
 from __future__ import annotations
 

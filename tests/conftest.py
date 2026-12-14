@@ -14,7 +14,7 @@ from psycopg import connect
 from database_settings import DatabaseSettings
 from ring_sandbox import RingSandboxState, RingVerificationTag, references_ring_behavior
 from support_keys import SureSightTestKeys
-from suresight_core.checkins.consent import record_person_at_home_consent
+from suresight_core.home_consents import record_account_holder_consent
 
 pytest_plugins = ("db_cloning",)
 
@@ -96,7 +96,7 @@ def camera_consented_home() -> Iterator[tuple[UUID, UUID, UUID]]:
                 f"holder-{holder_id}",
             ),
         )
-        record_person_at_home_consent(
+        record_account_holder_consent(
             connection,
             home_id=home_id,
             member_id=holder_id,

@@ -38,7 +38,7 @@ test("browser signs in and approves through the real FastAPI service", async ({ 
 
     await test.step("load the authenticated home status", async () => {
     await expect(page.getByText("America/New_York")).toBeVisible();
-    await expect(page.getByText("No check-in is scheduled yet.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your camera status" })).toBeVisible();
     await expect(page.getByText("Not connected")).toBeVisible();
     });
 

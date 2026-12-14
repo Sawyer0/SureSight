@@ -15,7 +15,6 @@ _DELETE_PHRASE = "DELETE MY DATA"
 
 _EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
-_PHONE_PATTERN = re.compile(r"^\+[1-9][0-9]{7,14}$")
 
 _ZIP_PATTERN = re.compile(r"^[0-9]{5}(?:-[0-9]{4})?$")
 
@@ -46,13 +45,6 @@ def validate_name(field_name: str, value: object) -> str:
     return normalized
 
 
-def validate_phone(field_name: str, value: object) -> str:
-    normalized = _non_empty_text(field_name, value)
-    if not _PHONE_PATTERN.fullmatch(normalized):
-        raise ChangeValidationError("Phone numbers must use E.164 format")
-    return normalized
-
-
 def validate_email(field_name: str, value: object) -> str:
     normalized = _non_empty_text(field_name, value)
     if not _EMAIL_PATTERN.fullmatch(normalized):
@@ -78,13 +70,6 @@ def validate_question(field_name: str, value: object) -> str:
 
 def validate_time(field_name: str, value: object) -> str:
     return _local_time(value, field_name)
-
-
-def validate_check_in_channel(field_name: str, value: object) -> str:
-    normalized = _non_empty_text(field_name, value)
-    if normalized not in {"alexa", "tap_text", "tap_push"}:
-        raise ChangeValidationError(f"{field_name} must be alexa, tap_text, or tap_push")
-    return normalized
 
 
 def validate_zip(field_name: str, value: object) -> str:
@@ -138,7 +123,6 @@ def validate_normalized_box(field_name: str, value: object) -> list[float] | Non
 def validate_integer(field_name: str, value: object) -> int:
     field = field_name.rsplit(".", maxsplit=1)[-1]
     minimum, maximum = {
-        "escalation_rank": (1, 10000),
         "wait_minutes": (5, 120),
         "every_minutes": (1, 240),
     }[field]

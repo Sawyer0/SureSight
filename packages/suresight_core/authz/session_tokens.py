@@ -17,7 +17,7 @@ from suresight_core.jobs.ids import require_ulid
 
 MemberAccessRole = Literal["holder", "manager", "circle_member"]
 SessionRole = Literal["holder", "manager", "circle_member", "system_agent"]
-SessionChannel = Literal["app", "sms", "system"]
+SessionChannel = Literal["app", "system"]
 _MAX_TTL_SECONDS = 120
 _CLOCK_SKEW_SECONDS = 5
 _TOKEN_HEADER = b'{"alg":"HS256","typ":"JWT"}'
