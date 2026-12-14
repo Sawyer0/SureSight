@@ -116,14 +116,13 @@ def create_app(
     from services.api.routes.alexa import register_alexa_routes
     from services.api.routes.alexa_smart_home import register_alexa_smart_home_routes
     from services.api.routes.camera_consent import register_camera_consent_routes
+    from services.api.routes.change_review_settings import register_change_review_settings_routes
     from services.api.routes.condition_alert_settings import (
         register_condition_alert_settings_routes,
     )
     from services.api.routes.dashboard_activity import register_dashboard_activity_routes
     from services.api.routes.email_webhooks import register_email_webhook_routes
-    from services.api.routes.package_watch_settings import (
-        register_package_camera_settings_routes,
-    )
+    from services.api.routes.package_watch_settings import register_package_waiting_clear_route
     from services.api.routes.push_subscriptions import register_push_subscription_routes
     from services.api.routes.virtual_sensor_consent import (
         register_virtual_sensor_consent_routes,
@@ -131,9 +130,10 @@ def create_app(
 
     register_email_webhook_routes(app, configured)
     register_push_subscription_routes(app, configured)
-    register_package_camera_settings_routes(app, configured)
+    register_package_waiting_clear_route(app, configured)
     register_camera_consent_routes(app, configured)
     register_condition_alert_settings_routes(app, configured)
+    register_change_review_settings_routes(app, configured)
     register_dashboard_activity_routes(app, configured)
     register_virtual_sensor_consent_routes(app, configured)
     register_alexa_routes(app, configured)
@@ -151,15 +151,11 @@ def create_app(
             register_live_camera_start_route,
             register_live_camera_stop_route,
         )
-        from services.api.routes.package_watch_preview import (
-            register_package_watch_preview_route,
-        )
         from services.api.routes.ring_oauth import register_ring_oauth_routes
         from services.api.routes.ring_webhooks import register_ring_webhook_routes
 
         register_live_camera_start_route(app, configured, ring_settings)
         register_live_camera_stop_route(app, configured, ring_settings)
-        register_package_watch_preview_route(app, configured)
         register_ring_oauth_routes(app, configured, ring_settings)
         register_ring_webhook_routes(app, configured, ring_settings)
     configure_service_telemetry(

@@ -34,7 +34,7 @@ from suresight_core.vision.capture_contracts import (
     FrameSource,
 )
 from suresight_core.vision.lens_check import LensOutcome, LensResult, check_frame
-from suresight_core.vision.package_detection import package_crop_signature
+from suresight_core.vision.package_detection import package_change_region, package_crop_signature
 from suresight_core.vision.ring_media import RingMediaSource
 from suresight_core.vision.ring_watermark_mask import mask_ring_watermark_corners
 from suresight_core.vision.settings import VisionSettings
@@ -304,20 +304,27 @@ class FrameSourceFactory(Protocol):
 
 
 def _package_crop_result(captured: CapturedFrames, request: CameraLookRequest) -> PackageCropResult:
-    if request.crop_bbox is None:
-        raise ValueError("Package crop coordinates are required for classification")
     last_result: LensResult | None = None
     for frame in captured.frames:
         analysis_frame = mask_ring_watermark_corners(frame)
         checked = check_frame(
             analysis_frame,
             baseline_signature=request.baseline_signature,
-            crop_bbox=request.crop_bbox,
+            crop_bbox=None,
         )
         last_result = checked
         if checked.outcome != LensOutcome.CLEAR:
             return PackageCropResult(checked.outcome.value, checked.crop_digest, None)
-        return _encode_package_crop(analysis_frame, request.crop_bbox, checked.crop_digest)
+        full_frame_signature = checked.baseline_signature
+        region = package_change_region(full_frame_signature, request.package_reference_signature)
+        if region is None:
+            return PackageCropResult(
+                "clear", checked.crop_digest, analysis_frame, full_frame_signature, True
+            )
+        cropped = _encode_package_crop(analysis_frame, region, checked.crop_digest)
+        return PackageCropResult(
+            cropped.outcome, cropped.crop_digest, cropped.frame, full_frame_signature
+        )
     if last_result is None:
         return PackageCropResult("CAMERA_CANT_SEE", None, None)
     return PackageCropResult("clear_no_change", last_result.crop_digest, None)

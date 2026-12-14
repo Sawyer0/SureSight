@@ -12,7 +12,7 @@ from fastapi.routing import APIRoute
 from services.api.routes import package_watch_settings as route_module
 from services.api.routes.package_watch_settings import (
     clear_package_waiting_endpoint,
-    register_package_camera_settings_routes,
+    register_package_waiting_clear_route,
 )
 from services.api.settings import Settings
 
@@ -162,7 +162,7 @@ def test_package_clear_without_active_incidents_is_idempotent(
 
 def test_package_clear_endpoint_is_registered_for_signed_in_home() -> None:
     app = FastAPI()
-    register_package_camera_settings_routes(app, _settings())
+    register_package_waiting_clear_route(app, _settings())
     assert any(
         isinstance(route, APIRoute)
         and route.path == "/homes/{home_id}/package-watch/clear"

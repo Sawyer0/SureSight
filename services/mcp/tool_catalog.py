@@ -33,8 +33,9 @@ _DESCRIPTIONS: dict[str, str] = {
     ),
     "media_get": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
     "change": (
-        "Propose account-holder-owned settings or schedule changes. The verified account holder "
-        "reviews and approves each request in SureSight before it is applied."
+        "Submit account-holder-owned setting or schedule changes. The saved review preference "
+        "controls whether a request needs review or an allowlisted routine setting applies "
+        "directly. Resolve camera names to short refs with home_read; never invent a camera ref."
     ),
     "camera_check": (
         "Look through a live camera and answer only what is visible, never who a person is."

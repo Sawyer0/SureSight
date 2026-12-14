@@ -59,8 +59,6 @@ test("home dashboard opens one camera snapshot and starts only that camera live 
     route.fulfill({ json: { cameras: [camera] } }));
   await page.route(`http://127.0.0.1:8001/homes/${homeId}/cameras/${cameraId}/snapshot`, (route) =>
     route.fulfill({ json: camera }));
-  await page.route(`http://127.0.0.1:8001/homes/${homeId}/package-watch/cameras`, (route) =>
-    route.fulfill({ json: { cameras: [] } }));
   await page.route(`http://127.0.0.1:8001/homes/${homeId}/cameras/${cameraId}/live-ticket`, (route) => {
     expect(route.request().method()).toBe("POST");
     return route.fulfill({ json: { ticket: liveTicket } });

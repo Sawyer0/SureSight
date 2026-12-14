@@ -15,7 +15,7 @@ describe("ChangeAssistant", () => {
     fireEvent.change(screen.getByLabelText("What would you like to change?"), {
       target: { value: "Pause camera checks" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Review change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
     expect(streamChat.mock.calls[0]).toHaveLength(5);
 
     await waitFor(() => expect(streamChat).toHaveBeenCalledWith(

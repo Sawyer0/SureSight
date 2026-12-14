@@ -11,13 +11,21 @@ from uuid import uuid4
 import cv2
 import numpy as np
 from services.worker.camera_contracts import CameraLookRequest
-from services.worker.camera_executor import RingCameraLookExecutor, _encode_package_crop
+from services.worker.camera_executor import (
+    RingCameraLookExecutor,
+    _encode_package_crop,
+    _package_crop_result,
+)
 
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.ring.settings import RingSettings
 from suresight_core.vision.bedrock_vision import VisionAnswer
 from suresight_core.vision.capture_contracts import CapturedFrames
-from suresight_core.vision.package_detection import package_change_qualifies
+from suresight_core.vision.package_detection import (
+    package_change_qualifies,
+    package_change_region,
+    package_crop_signature,
+)
 from suresight_core.vision.ring_watermark_mask import mask_ring_watermark_corners
 from suresight_core.vision.settings import VisionSettings
 
@@ -246,23 +254,39 @@ def test_package_capture_without_a_parseable_event_timestamp_uses_no_fallback() 
 
 
 @ring_behavior_suite(RingVerificationTag.ASSUMED)
-def test_package_crop_change_gate_ignores_pixels_outside_configured_drop_zone() -> None:
-    """OpenSpec package-waiting / Require package-area change before classification."""
+def test_package_crop_uses_full_frame_when_change_region_is_unclear() -> None:
+    """A missing localized change must keep the whole image available for classification."""
+    frame = _jpeg()
+    masked_frame = mask_ring_watermark_corners(frame)
+    request = replace(
+        _request(),
+        package_reference_signature=package_crop_signature(masked_frame),
+    )
+
+    result = _package_crop_result(CapturedFrames((frame,), "event_history", 1), request)
+
+    assert result.outcome == "clear"
+    assert result.frame == masked_frame
+    assert result.full_frame_fallback is True
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_package_crop_uses_the_automatically_detected_change_region() -> None:
+    """A localized package-sized change selects its own analysis region."""
     baseline = np.full((128, 128, 3), 80, dtype=np.uint8)
-    outside_change = baseline.copy()
-    outside_change[4:20, 4:20] = 230
-    inside_change = baseline.copy()
-    inside_change[52:76, 52:76] = 230
-    box = (0.25, 0.25, 0.75, 0.75)
+    changed = baseline.copy()
+    changed[52:76, 52:76] = 230
+    baseline_signature = package_crop_signature(_jpeg_from_pixels(baseline))
+    changed_frame = _jpeg_from_pixels(changed)
+    changed_signature = package_crop_signature(changed_frame)
 
-    baseline_crop = _encode_package_crop(_jpeg_from_pixels(baseline), box, "baseline")
-    outside_crop = _encode_package_crop(_jpeg_from_pixels(outside_change), box, "outside")
-    inside_crop = _encode_package_crop(_jpeg_from_pixels(inside_change), box, "inside")
+    region = package_change_region(changed_signature, baseline_signature)
 
-    assert baseline_crop.crop_signature is not None
-    assert outside_crop.crop_signature == baseline_crop.crop_signature
-    assert inside_crop.crop_signature is not None
-    assert package_change_qualifies(inside_crop.crop_signature, baseline_crop.crop_signature)
+    assert region is not None
+    assert package_change_qualifies(changed_signature, baseline_signature)
+    result = _encode_package_crop(changed_frame, region, "changed")
+    assert result.frame is not None
+    assert result.crop_signature is not None
 
 
 def _jpeg_from_pixels(pixels: np.ndarray) -> bytes:

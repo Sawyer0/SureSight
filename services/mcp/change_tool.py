@@ -20,12 +20,31 @@ from services.mcp.change_confirmation_flow import (
 )
 
 from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.changes.confirmation_types import ApprovalChannel
+from suresight_core.changes.confirmations import (
+    create_pending_confirmation,
+    record_confirmation_response,
+)
 from suresight_core.changes.contracts import (
     ValidatedChange,
     canonical_batch_hash,
     validate_change_batch,
 )
 from suresight_core.domain.errors import SureSightError
+from suresight_core.jobs.worker_jobs import enqueue_worker_job
+
+_DIRECT_APPLY_TYPES = frozenset(
+    {
+        "set_look_in_pause",
+        "set_away",
+        "set_camera_checks",
+        "set_camera_virtual_sensors",
+        "set_alert_preferences",
+        "set_watch",
+        "set_nightly_sweep",
+        "set_storm_check",
+    }
+)
 
 
 def create_change_tool(
@@ -139,9 +158,38 @@ def _persist_change(
                     app_env,
                     staging_override,
                 )
+            review_required = _change_review_required(connection, claims)
+            direct_apply = not review_required and all(
+                change.kind in _DIRECT_APPLY_TYPES for change in validated
+            )
             prior = find_pending_confirmation(connection, claims, batch_hash, now)
             if prior is not None:
+                if direct_apply:
+                    return _approve_and_apply(
+                        connection,
+                        claims,
+                        member_id,
+                        prior[0],
+                        changes,
+                        batch_hash,
+                        now,
+                        app_env,
+                        staging_override,
+                    )
                 return route_existing_confirmation(claims, prior, app_origin)
+
+            if direct_apply:
+                return _create_and_apply(
+                    connection,
+                    claims,
+                    member_id,
+                    changes,
+                    validated,
+                    batch_hash,
+                    now,
+                    app_env,
+                    staging_override,
+                )
 
         return create_confirmation(
             connection,
@@ -152,6 +200,109 @@ def _persist_change(
             now,
             app_origin,
         )
+
+
+def _change_review_required(
+    connection: Connection[tuple[object, ...]], claims: SessionClaims
+) -> bool:
+    """Read the review preference from the verified user record, never tool arguments."""
+    if claims.user_id is None:
+        raise RuntimeError("A verified user ID is required to read change review preference")
+    row = connection.execute(
+        "SELECT require_change_review FROM app.users WHERE id = %s FOR SHARE", (claims.user_id,)
+    ).fetchone()
+    if row is None or type(row[0]) is not bool:
+        raise RuntimeError("Postgres returned an invalid Change Assistant review preference")
+    return row[0]
+
+
+def _create_and_apply(
+    connection: Connection[tuple[object, ...]],
+    claims: SessionClaims,
+    member_id: UUID,
+    changes: list[dict[str, object]],
+    validated: tuple[ValidatedChange, ...],
+    batch_hash: str,
+    now: datetime,
+    app_env: str,
+    staging_override: bool,
+) -> object:
+    """Record the holder's request as approval and apply an eligible batch inline."""
+    confirmation, _created = create_pending_confirmation(
+        connection,
+        claims=claims,
+        changes=validated,
+        approval_mode="caller_only",
+        channel=cast(ApprovalChannel, claims.channel),
+        required_approver_ids=(member_id,),
+        now=now,
+        langgraph_thread_id=claims.thread_id,
+    )
+    return _approve_and_apply(
+        connection,
+        claims,
+        member_id,
+        confirmation.id,
+        changes,
+        batch_hash,
+        now,
+        app_env,
+        staging_override,
+    )
+
+
+def _approve_and_apply(
+    connection: Connection[tuple[object, ...]],
+    claims: SessionClaims,
+    member_id: UUID,
+    confirmation_id: UUID,
+    changes: list[dict[str, object]],
+    batch_hash: str,
+    now: datetime,
+    app_env: str,
+    staging_override: bool,
+) -> object:
+    transition = record_confirmation_response(
+        connection,
+        confirmation_id=confirmation_id,
+        member_id=member_id,
+        action="accept",
+        now=now,
+        enqueue_resume=False,
+    )
+    if transition.confirmation.status not in {"approved", "applied"}:
+        return ToolResult(
+            content="CONFLICT: the direct setting request could not be approved", is_error=True
+        )
+    try:
+        applied = apply_approved_change_batch(
+            connection,
+            claims,
+            confirmation_id,
+            changes,
+            now,
+            app_env=app_env,
+            staging_override=staging_override,
+        )
+    except SureSightError as error:
+        return error_result(error)
+    if claims.home_id is None:
+        raise RuntimeError("A verified home is required after direct setting application")
+    enqueue_worker_job(
+        connection,
+        kind="change_applied",
+        payload={"confirmation_id": str(confirmation_id), "member_id": str(member_id)},
+        run_at=now,
+        home_id=claims.home_id,
+        idempotency_key=f"change-applied:{confirmation_id}",
+        request_id=claims.request_id,
+    )
+    return {
+        "status": "APPLIED",
+        "confirmation_id": str(confirmation_id),
+        "change_refs": [item.short_ref for item in applied],
+        "batch_hash": batch_hash,
+    }
 
 
 def _validate_holder_owned_targets(

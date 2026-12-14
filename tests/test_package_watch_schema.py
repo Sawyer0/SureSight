@@ -26,8 +26,8 @@ def test_package_watch_schema_has_a_validated_24_hour_enablement_anchor() -> Non
     assert "DROP COLUMN package_last_look_at" in downgrade
     assert "DROP CONSTRAINT ck_devices_package_watch_enabled_at" in downgrade
     assert "device.package_watch_enabled_at, device.package_last_look_at" in worker
-    assert "row[6] is True and not isinstance(row[15], datetime)" in worker
-    assert '_optional_datetime(row[15], "package_watch_enabled_at")' in worker
+    assert "row[6] is True and not isinstance(row[14], datetime)" in worker
+    assert '_optional_datetime(row[14], "package_watch_enabled_at")' in worker
     assert "last_confirmed_at or camera.watch_enabled_at" in worker
     assert "_UNCONFIRMED_LIMIT = timedelta(hours=24)" in worker
     assert "package_baseline_signature BYTEA" in package_refs

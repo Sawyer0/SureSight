@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsView } from "@/components/SettingsView";
 
 const { apiMocks } = vi.hoisted(() => ({
-  apiMocks: { me: vi.fn(), deleteAccount: vi.fn() },
+  apiMocks: {
+    me: vi.fn(), deleteAccount: vi.fn(), changeReviewPreference: vi.fn(),
+    updateChangeReviewPreference: vi.fn(),
+  },
 }));
 
 vi.mock("@/lib/api", () => ({ api: apiMocks }));
@@ -36,6 +39,8 @@ describe("SettingsView account deletion", () => {
     vi.clearAllMocks();
     apiMocks.me.mockResolvedValue(holder);
     apiMocks.deleteAccount.mockResolvedValue({ confirmation_email_sent: true });
+    apiMocks.changeReviewPreference.mockResolvedValue({ require_change_review: true });
+    apiMocks.updateChangeReviewPreference.mockImplementation(async (require_change_review: boolean) => ({ require_change_review }));
   });
 
   it("requires the exact phrase and submits the holder's home", async () => {
@@ -70,5 +75,14 @@ describe("SettingsView account deletion", () => {
     expect(await screen.findByText("Account deletion is available only to the verified account holder.")).toBeVisible();
     expect(screen.queryByLabelText("Type DELETE MY DATA to confirm")).not.toBeInTheDocument();
     expect(apiMocks.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it("saves the holder's Change Assistant review preference", async () => {
+    render(<SettingsView />);
+    const review = await screen.findByRole("checkbox", { name: "Ask me before applying eligible changes" });
+    expect(review).toBeChecked();
+    fireEvent.click(review);
+    await waitFor(() => expect(apiMocks.updateChangeReviewPreference).toHaveBeenCalledWith(false));
+    expect(await screen.findByRole("checkbox", { name: "Ask me before applying eligible changes" })).not.toBeChecked();
   });
 });

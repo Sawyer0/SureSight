@@ -24,7 +24,7 @@ CHANGE_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "set_camera_checks": (frozenset({"device_id", "enabled"}), frozenset()),
     "set_camera_virtual_sensors": (
         frozenset({"device_id"}),
-        frozenset({"package_watch_enabled", "is_solar", "package_crop_bbox"}),
+        frozenset({"package_watch_enabled", "is_solar"}),
     ),
     "set_camera_event_checks": (
         frozenset({"device_id"}),
@@ -103,7 +103,7 @@ def _validate_cross_fields(kind: str, values: Mapping[str, object]) -> None:
     if kind == "set_watch" and (values.get("at") is None) == (values.get("every_minutes") is None):
         raise ChangeValidationError("set_watch requires either at times or every_minutes")
     if kind == "set_camera_virtual_sensors":
-        settings = {"package_watch_enabled", "is_solar", "package_crop_bbox"}
+        settings = {"package_watch_enabled", "is_solar"}
         if not settings.intersection(values):
             raise ChangeValidationError("A camera virtual-sensor setting is required")
     if kind == "set_camera_event_checks":

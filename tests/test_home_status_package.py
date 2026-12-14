@@ -48,7 +48,7 @@ class _Connection:
 
 def test_package_status_reports_waiting_and_clear_states() -> None:
     recent = NOW - timedelta(minutes=10)
-    configured = [(True, recent, recent, "PACKAGE_PRESENT", True)]
+    configured = [(recent, recent, "PACKAGE_PRESENT", True)]
     assert package_waiting_summary(
         cast(
             Connection[tuple[object, ...]],
@@ -60,7 +60,7 @@ def test_package_status_reports_waiting_and_clear_states() -> None:
     assert package_waiting_summary(
         cast(
             Connection[tuple[object, ...]],
-            _Connection(consent=True, devices=[(True, recent, recent, "NO_PACKAGE", False)]),
+            _Connection(consent=True, devices=[(recent, recent, "NO_PACKAGE", False)]),
         ),
         HOME_ID,
         NOW,
@@ -74,7 +74,7 @@ def test_package_status_reports_cannot_confirm_after_24_hours() -> None:
             Connection[tuple[object, ...]],
             _Connection(
                 consent=True,
-                devices=[(True, None, enabled_at, None, False)],
+                devices=[(None, enabled_at, None, False)],
             ),
         ),
         HOME_ID,
@@ -83,13 +83,37 @@ def test_package_status_reports_cannot_confirm_after_24_hours() -> None:
     assert summary == {"enabled": True, "status": "cant_confirm"}
 
 
+def test_package_status_reports_checking_before_first_camera_look() -> None:
+    summary = package_waiting_summary(
+        cast(
+            Connection[tuple[object, ...]],
+            _Connection(consent=True, devices=[(None, NOW, None, False)]),
+        ),
+        HOME_ID,
+        NOW,
+    )
+    assert summary == {"enabled": True, "status": "checking"}
+
+
+def test_package_status_stays_checking_after_baseline_only_look() -> None:
+    summary = package_waiting_summary(
+        cast(
+            Connection[tuple[object, ...]],
+            _Connection(consent=True, devices=[(None, NOW, "BASELINE", False)]),
+        ),
+        HOME_ID,
+        NOW,
+    )
+    assert summary == {"enabled": True, "status": "checking"}
+
+
 def test_package_status_hides_sensor_state_when_consent_is_withdrawn() -> None:
     summary = package_waiting_summary(
         cast(
             Connection[tuple[object, ...]],
             _Connection(
                 consent=False,
-                devices=[(True, NOW, NOW, "PACKAGE_PRESENT", True)],
+                devices=[(NOW, NOW, "PACKAGE_PRESENT", True)],
             ),
         ),
         HOME_ID,
@@ -105,7 +129,7 @@ def test_package_status_works_without_alexa_sensor_state() -> None:
             Connection[tuple[object, ...]],
             _Connection(
                 consent=True,
-                devices=[(True, recent, recent, "PACKAGE_PRESENT", True)],
+                devices=[(recent, recent, "PACKAGE_PRESENT", True)],
             ),
         ),
         HOME_ID,

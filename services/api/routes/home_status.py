@@ -72,8 +72,8 @@ def package_waiting_summary(
 ) -> dict[str, object]:
     camera_consent = look_in_consent_active(conn, home_id)
     rows = conn.execute(
-        """SELECT package_crop_bbox IS NOT NULL, package_last_confirmed_at,
-                  package_watch_enabled_at, package_last_look_outcome, package_present
+        """SELECT package_last_confirmed_at, package_watch_enabled_at,
+                  package_last_look_outcome, package_present
            FROM app.devices WHERE home_id = %s AND is_camera IS TRUE
              AND package_watch_enabled IS TRUE
            ORDER BY id""",
@@ -86,12 +86,12 @@ def package_waiting_summary(
     status = _configured_package_status(rows, now)
     if status != "ready":
         return {"enabled": True, "status": status}
-    package_states = [row[4] for row in rows]
+    package_states = [row[3] for row in rows]
     if any(type(present) is not bool for present in package_states):
         raise RuntimeError("Postgres returned an invalid Package Waiting camera state")
     if any(package_states):
         return {"enabled": True, "status": "waiting"}
-    if not any(row[1] is not None or row[3] is not None for row in rows):
+    if not all(row[0] is not None or row[2] in {"PACKAGE_PRESENT", "NO_PACKAGE"} for row in rows):
         return {"enabled": True, "status": "checking"}
     return {"enabled": True, "status": "clear"}
 
@@ -99,11 +99,7 @@ def package_waiting_summary(
 def _configured_package_status(rows: Sequence[tuple[object, ...]], now: datetime) -> str:
     stale = False
     for row in rows:
-        has_crop, last_confirmed, enabled_at, last_outcome = row[:4]
-        if type(has_crop) is not bool:
-            raise RuntimeError("Postgres returned invalid package crop configuration")
-        if not has_crop:
-            return "setup_required"
+        last_confirmed, enabled_at, last_outcome = row[:3]
         if last_confirmed is not None and not isinstance(last_confirmed, datetime):
             raise RuntimeError("Postgres returned an invalid package confirmation timestamp")
         if enabled_at is not None and not isinstance(enabled_at, datetime):

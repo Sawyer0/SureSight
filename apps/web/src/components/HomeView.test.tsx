@@ -8,7 +8,6 @@ const apiMocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({ api: apiMocks }));
 vi.mock("@/components/VirtualSensorConsent", () => ({ VirtualSensorConsent: () => null }));
-vi.mock("@/components/PackageWatchSetup", () => ({ PackageWatchSetup: () => null }));
 vi.mock("@/components/LiveCameraView", () => ({
   LiveCameraView: ({ ticket }: { ticket: string }) => <video aria-label="Single camera live stream" data-ticket={ticket} />,
 }));

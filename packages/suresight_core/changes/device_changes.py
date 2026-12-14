@@ -13,10 +13,7 @@ from psycopg.types.json import Jsonb
 from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.changes.change_values import uuid_from_text
 from suresight_core.changes.target_rows import resolve_member, select_target_row, update_target_row
-from suresight_core.home_consents import (
-    look_in_consent_active,
-    virtual_sensor_consent_active,
-)
+from suresight_core.home_consents import look_in_consent_active
 
 
 def update_device(
@@ -268,16 +265,6 @@ def _camera_virtual_sensor_updates(
         updates["package_watch_enabled"] = enabled
     if "is_solar" in params:
         updates["is_solar"] = _boolean_setting(params, "is_solar")
-    if "package_crop_bbox" in params:
-        crop_bbox = _package_crop_value(params["package_crop_bbox"])
-        if before.get("package_watch_enabled") is True and crop_bbox is None:
-            raise ChangeApplicationError(
-                "VALIDATION", "Disable package watch before removing its crop"
-            )
-        updates["package_crop_bbox"] = crop_bbox
-        if crop_bbox != before.get("package_crop_bbox"):
-            updates["package_last_crop_digest"] = None
-            updates["package_consecutive_clear"] = 0
     return updates
 
 
@@ -290,15 +277,8 @@ def _validate_package_activation(
 ) -> None:
     if not enabled:
         return
-    if not virtual_sensor_consent_active(connection, home_id):
-        raise ChangeApplicationError(
-            "CONSENT_PENDING", "Resident virtual-sensor consent is required"
-        )
-    crop = params.get("package_crop_bbox", before.get("package_crop_bbox"))
-    if crop is None:
-        raise ChangeApplicationError(
-            "VALIDATION", "A package crop must be saved before package watch is enabled"
-        )
+    if not look_in_consent_active(connection, home_id):
+        raise ChangeApplicationError("CONSENT_PENDING", "Account-holder camera consent is required")
 
 
 def _boolean_setting(params: Mapping[str, object], name: str) -> bool:
@@ -306,14 +286,3 @@ def _boolean_setting(params: Mapping[str, object], name: str) -> bool:
     if type(value) is not bool:
         raise ChangeApplicationError("VALIDATION", f"{name} must be a boolean")
     return value
-
-
-def _package_crop_value(value: object) -> list[float] | None:
-    if value is None:
-        return None
-    if not isinstance(value, list):
-        raise ChangeApplicationError("VALIDATION", "The package crop is invalid")
-    values = cast(list[object], value)
-    if len(values) != 4 or any(type(item) is not float for item in values):
-        raise ChangeApplicationError("VALIDATION", "The package crop is invalid")
-    return cast(list[float], values)

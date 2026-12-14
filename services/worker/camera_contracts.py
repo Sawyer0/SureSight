@@ -21,6 +21,7 @@ class CameraLookRequest:
     baseline_signature: bytes | None
     previous_crop_digest: str | None
     request_id: str
+    package_reference_signature: bytes | None = None
     event_timestamp: datetime | None = None
 
 

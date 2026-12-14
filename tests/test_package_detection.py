@@ -17,6 +17,7 @@ from suresight_core.vision.package_detection import (
     PackageClassification,
     PackageDetector,
     package_change_qualifies,
+    package_change_region,
 )
 from suresight_core.vision.settings import VisionSettings
 
@@ -83,9 +84,14 @@ def test_package_change_gate_requires_a_localized_object_sized_diff() -> None:
     scattered_noise[::8, ::8] = 220
 
     assert package_change_qualifies(localized.tobytes(), baseline.tobytes()) is True
+    region = package_change_region(localized.tobytes(), baseline.tobytes())
+    assert region is not None
+    assert region[0] < 20 / 64 and region[1] < 20 / 64
+    assert region[2] > 40 / 64 and region[3] > 40 / 64
     assert package_change_qualifies(lighting_shift.tobytes(), baseline.tobytes()) is False
     assert package_change_qualifies(scattered_noise.tobytes(), baseline.tobytes()) is False
     assert package_change_qualifies(baseline.tobytes(), None) is False
+    assert package_change_region(baseline.tobytes(), None) is None
 
 
 def test_package_change_gate_rejects_diffs_outside_object_size_edges() -> None:
@@ -101,6 +107,8 @@ def test_package_change_gate_rejects_diffs_outside_object_size_edges() -> None:
     assert package_change_qualifies(edge_touching_object.tobytes(), baseline.tobytes()) is True
     assert package_change_qualifies(too_small.tobytes(), baseline.tobytes()) is False
     assert package_change_qualifies(too_large.tobytes(), baseline.tobytes()) is False
+    assert package_change_region(too_small.tobytes(), baseline.tobytes()) is None
+    assert package_change_region(too_large.tobytes(), baseline.tobytes()) is None
 
 
 @pytest.mark.parametrize(
