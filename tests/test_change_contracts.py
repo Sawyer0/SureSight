@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from uuid import uuid4
+from typing import cast
+from uuid import UUID, uuid4
 
 import pytest
+from psycopg import Connection
 
 from suresight_core.authz.session_tokens import SessionClaims
+from suresight_core.changes import device_changes
 from suresight_core.changes.confirmation_policy import validate_creation_request
 from suresight_core.changes.contracts import (
     ChangeValidationError,
@@ -92,12 +95,21 @@ def test_camera_settings_and_watch_schedules_keep_strict_shapes() -> None:
                 "params": {
                     "device_id": "cam-1",
                     "package_watch_enabled": True,
-                    "package_crop_bbox": [0, 0.1, 0.9, 1],
                 },
             }
         ],
     )
-    assert camera_settings[0].params["package_crop_bbox"] == [0.0, 0.1, 0.9, 1.0]
+    assert camera_settings[0].params["package_watch_enabled"] is True
+    with pytest.raises(ChangeValidationError):
+        validate_change_batch(
+            "holder",
+            [
+                {
+                    "type": "set_camera_virtual_sensors",
+                    "params": {"device_id": "cam-1", "package_crop_bbox": [0, 0, 1, 1]},
+                }
+            ],
+        )
     with pytest.raises(ChangeValidationError):
         validate_change_batch(
             "holder",
@@ -115,6 +127,37 @@ def test_camera_settings_and_watch_schedules_keep_strict_shapes() -> None:
                 }
             ],
         )
+
+
+def test_package_watch_activation_uses_camera_consent_without_a_crop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Package Watch does not require Alexa sensor consent or a user-selected crop."""
+    home_id = uuid4()
+
+    def camera_consent(_connection: Connection[tuple[object, ...]], _home: UUID) -> bool:
+        return True
+
+    def alexa_consent(_connection: Connection[tuple[object, ...]], _home: UUID) -> bool:
+        return False
+
+    monkeypatch.setattr(device_changes, "look_in_consent_active", camera_consent)
+    monkeypatch.setattr(
+        device_changes,
+        "virtual_sensor_consent_active",
+        alexa_consent,
+        raising=False,
+    )
+
+    updates = device_changes._camera_virtual_sensor_updates(  # pyright: ignore[reportPrivateUsage]  # Exercise Package Watch activation without a database.
+        cast(Connection[tuple[object, ...]], object()),
+        home_id,
+        {"package_watch_enabled": False},
+        {"package_watch_enabled": True},
+        datetime(2026, 12, 1, tzinfo=UTC),
+    )
+
+    assert updates["package_watch_enabled"] is True
 
 
 def test_alexa_voice_change_allowlist_remains_separate_and_narrow() -> None:

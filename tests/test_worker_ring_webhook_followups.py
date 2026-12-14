@@ -581,7 +581,6 @@ def test_motion_subtypes_reach_watch_package_and_visual_routes(
         connection.execute(
             """UPDATE app.devices SET package_watch_enabled = TRUE,
                       package_watch_enabled_at = %s,
-                      package_crop_bbox = '[0.1, 0.1, 0.9, 0.9]'::jsonb,
                       human_event_check_enabled = TRUE,
                       vehicle_event_check_enabled = TRUE
                WHERE id = %s""",

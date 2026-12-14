@@ -180,6 +180,7 @@ def record_confirmation_response(
     member_id: UUID,
     action: ConfirmationAction,
     now: datetime,
+    enqueue_resume: bool = True,
 ) -> ConfirmationTransition:
     """Record one current approver's response while the caller owns a transaction."""
     require_utc(now)
@@ -232,7 +233,7 @@ def record_confirmation_response(
         (list(approved_ids), status, now, confirmation.id),
     )
     updated = replace(confirmation, approved_by_ids=approved_ids, status=status)
-    if is_complete and confirmation.approval_mode == "caller_only":
+    if is_complete and confirmation.approval_mode == "caller_only" and enqueue_resume:
         enqueue_confirmation_resume(connection, updated, action="accept", now=now)
     return ConfirmationTransition(
         updated,

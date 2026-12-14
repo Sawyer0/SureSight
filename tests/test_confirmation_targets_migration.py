@@ -57,9 +57,10 @@ _INTERMEDIATE_REVISIONS = {
     "040_ring_camera_classification",
     "041_condition_alert_outbox",
     "042_remove_checkin_sms_emergency",
+    "043_change_review_preference",
 }
 _TARGET_REVISION = "005_confirmation_notice"
-_HEAD_REVISION = "042_remove_checkin_sms_emergency"
+_HEAD_REVISION = "043_change_review_preference"
 
 
 def _alembic_config() -> Config:

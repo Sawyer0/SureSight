@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type DashboardCamera, type HomeStatus } from "@/lib/api";
 import { VirtualSensorConsent } from "@/components/VirtualSensorConsent";
 import { CameraConsent } from "@/components/CameraConsent";
-import { PackageWatchSetup } from "@/components/PackageWatchSetup";
 import { PackageWaitingClear } from "@/components/PackageWaitingClear";
 import { LiveCameraView } from "@/components/LiveCameraView";
 import { ChangeAssistant } from "@/components/ChangeAssistant";
@@ -118,9 +117,8 @@ export function HomeView() {
   const packageLabel = status.packageWaiting.status === "waiting" ? strings.packageWaiting
     : status.packageWaiting.status === "cant_confirm" ? strings.packageCantConfirm
       : status.packageWaiting.status === "consent_required" ? strings.packageConsentRequired
-        : status.packageWaiting.status === "setup_required" ? strings.packageSetupRequired
-          : status.packageWaiting.status === "checking" ? strings.packageChecking
-            : status.packageWaiting.status === "clear" ? strings.packageClear : strings.packageDisabled;
+        : status.packageWaiting.status === "checking" ? strings.packageChecking
+          : status.packageWaiting.status === "clear" ? strings.packageClear : strings.packageDisabled;
   const statusLabel = (camera: DashboardCamera): string => camera.status === "offline"
     ? strings.cameraOffline
     : camera.status === "needs_light" ? strings.cameraNeedsLight
@@ -276,7 +274,6 @@ export function HomeView() {
     </article>
     <CameraConsent homeId={status.homeId} />
     <VirtualSensorConsent homeId={status.homeId} />
-    <PackageWatchSetup homeId={status.homeId} />
     <ChangeAssistant homeId={status.homeId} />
   </section>;
 }

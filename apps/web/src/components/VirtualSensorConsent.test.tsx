@@ -18,7 +18,7 @@ describe("VirtualSensorConsent", () => {
     render(<VirtualSensorConsent homeId="4c0e73c9-d714-4cca-8179-d4df8c039338" />);
 
     expect(await screen.findByText("Alexa sensor consent is off.")).toHaveAttribute("role", "status");
-    expect(screen.getByText(/shares camera state and package waiting sensor events/)).toBeInTheDocument();
+    expect(screen.getByText(/shares camera state and Package Waiting sensor events/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Allow Alexa sensors" }));
     expect(await screen.findByText("Alexa sensor consent is active.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Withdraw Alexa sensor consent" }));

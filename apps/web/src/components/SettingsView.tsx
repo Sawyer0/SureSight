@@ -14,11 +14,19 @@ export function SettingsView() {
   const [deletionBusy, setDeletionBusy] = useState(false);
   const [deletionMessage, setDeletionMessage] = useState("");
   const [deletionError, setDeletionError] = useState(false);
+  const [requireChangeReview, setRequireChangeReview] = useState<boolean | null>(null);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewError, setReviewError] = useState(false);
   useEffect(() => {
     let active = true;
     void api.me().then((value) => { if (active) setMember(value); }).catch(() => {
       if (active) setMember(null);
     }).finally(() => { if (active) setLoading(false); });
+    void api.changeReviewPreference().then((value) => {
+      if (active) setRequireChangeReview(value.require_change_review);
+    }).catch(() => {
+      if (active) setReviewError(true);
+    });
     return () => { active = false; };
   }, []);
 
@@ -43,9 +51,36 @@ export function SettingsView() {
     }
   }
 
+  async function updateReviewPreference(value: boolean): Promise<void> {
+    if (reviewSaving) return;
+    setReviewSaving(true);
+    setReviewError(false);
+    try {
+      const saved = await api.updateChangeReviewPreference(value);
+      setRequireChangeReview(saved.require_change_review);
+    } catch {
+      setReviewError(true);
+    } finally {
+      setReviewSaving(false);
+    }
+  }
+
   return <div className="mt-8 grid gap-5 sm:grid-cols-2">
     <PushNotificationsPanel member={member} />
     {holderHome !== undefined && <ConditionAlertSettings homeId={holderHome.home_id} />}
+    <section className="card p-6 sm:col-span-2" aria-labelledby="change-review-title">
+      <h2 id="change-review-title" className="text-lg font-bold">{strings.changeReviewTitle}</h2>
+      <p className="mt-3 text-sm text-slate-700">{strings.changeReviewDescription}</p>
+      {requireChangeReview === null
+        ? <p className="mt-4 text-sm" role="status">{reviewError ? strings.changeReviewLoadError : strings.loading}</p>
+        : <label className="mt-4 flex items-center gap-3">
+          <input type="checkbox" checked={requireChangeReview} disabled={reviewSaving}
+            onChange={(event) => { void updateReviewPreference(event.target.checked); }} />
+          <span>{strings.changeReviewToggle}</span>
+        </label>}
+      {reviewError && requireChangeReview !== null && <p className="mt-3 text-warning" role="alert">{strings.changeReviewSaveError}</p>}
+      {reviewSaving && <p className="mt-3 text-sm" role="status">{strings.changeReviewSaving}</p>}
+    </section>
     <section className="card p-6 sm:col-span-2" aria-labelledby="account-deletion-title">
       <h2 id="account-deletion-title" className="text-lg font-bold">{strings.accountDeletionTitle}</h2>
       <p className="mt-3 text-sm text-slate-700">{strings.accountDeletionDetails}</p>

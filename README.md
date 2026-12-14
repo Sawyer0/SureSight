@@ -61,9 +61,9 @@ suresight/
   server enforces the power-source time limit and treats Ring's HTTP 503 as
   offline. The corresponding stop route closes the Ring session; a durable
   expiry loop is the cleanup backstop.
-- `GET /homes/{home_id}/package-watch/cameras` lists cameras for setup, and
-  `PATCH /homes/{home_id}/package-watch/cameras/{device_id}` saves holder
-  preferences.
+- Package Watch settings are requested through Change Assistant. The system
+  selects an analysis region automatically and uses the full frame when it
+  cannot find a clear changed region.
 
 The web app runs separately from the API. `docker-compose.web-e2e.yml` provides
 its test API and Postgres services.

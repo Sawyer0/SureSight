@@ -113,7 +113,7 @@
         {
           "name": "change",
           "title": "Change",
-          "description": "Propose account-holder-owned settings or schedule changes. The verified account holder reviews and approves each request in SureSight before it is applied.",
+          "description": "Submit account-holder-owned setting or schedule changes. The saved review preference controls whether a request needs review or an allowlisted routine setting applies directly. Resolve camera names to short refs with home_read; never invent a camera ref.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -141,7 +141,8 @@
                       ]
                     },
                     "params": {
-                      "type": "object"
+                      "type": "object",
+                      "description": "For set_camera_virtual_sensors, use device_id from a camera short ref returned by home_read and set package_watch_enabled and/or is_solar. Package analysis regions are selected automatically."
                     }
                   },
                   "required": [
@@ -315,7 +316,7 @@
         {
           "name": "change",
           "title": "Change",
-          "description": "Propose account-holder-owned settings or schedule changes. The verified account holder reviews and approves each request in SureSight before it is applied.",
+          "description": "Submit account-holder-owned setting or schedule changes. The saved review preference controls whether a request needs review or an allowlisted routine setting applies directly. Resolve camera names to short refs with home_read; never invent a camera ref.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -343,7 +344,8 @@
                       ]
                     },
                     "params": {
-                      "type": "object"
+                      "type": "object",
+                      "description": "For set_camera_virtual_sensors, use device_id from a camera short ref returned by home_read and set package_watch_enabled and/or is_solar. Package analysis regions are selected automatically."
                     }
                   },
                   "required": [
@@ -517,7 +519,7 @@
         {
           "name": "change",
           "title": "Change",
-          "description": "Propose account-holder-owned settings or schedule changes. The verified account holder reviews and approves each request in SureSight before it is applied.",
+          "description": "Submit account-holder-owned setting or schedule changes. The saved review preference controls whether a request needs review or an allowlisted routine setting applies directly. Resolve camera names to short refs with home_read; never invent a camera ref.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -545,7 +547,8 @@
                       ]
                     },
                     "params": {
-                      "type": "object"
+                      "type": "object",
+                      "description": "For set_camera_virtual_sensors, use device_id from a camera short ref returned by home_read and set package_watch_enabled and/or is_solar. Package analysis regions are selected automatically."
                     }
                   },
                   "required": [
@@ -719,7 +722,7 @@
         {
           "name": "change",
           "title": "Change",
-          "description": "Propose account-holder-owned settings or schedule changes. The verified account holder reviews and approves each request in SureSight before it is applied.",
+          "description": "Submit account-holder-owned setting or schedule changes. The saved review preference controls whether a request needs review or an allowlisted routine setting applies directly. Resolve camera names to short refs with home_read; never invent a camera ref.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -747,7 +750,8 @@
                       ]
                     },
                     "params": {
-                      "type": "object"
+                      "type": "object",
+                      "description": "For set_camera_virtual_sensors, use device_id from a camera short ref returned by home_read and set package_watch_enabled and/or is_solar. Package analysis regions are selected automatically."
                     }
                   },
                   "required": [

@@ -343,6 +343,10 @@ def test_quiet_hours_defer_delivery_and_queue_retry(
     home_id, device_id, member_id = condition_alert_camera
     now = datetime(2026, 12, 14, 12, tzinfo=UTC)
     with connect(DatabaseSettings.load().database_url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE app.ring_device_coverage SET refreshed_at = %s WHERE device_id = %s",
+            (now, device_id),
+        )
         connection.execute("UPDATE app.devices SET is_online = FALSE WHERE id = %s", (device_id,))
         connection.execute(
             "UPDATE app.members SET quiet_hours = %s WHERE id = %s",

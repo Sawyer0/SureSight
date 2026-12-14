@@ -102,4 +102,7 @@ def test_v1_api_keeps_cut_household_workflows_absent_and_change_requests_availab
     assert "/sms/inbound" not in paths
     assert "/confirm/{confirmation_id}" in paths
     assert "/chat" in paths
-    assert "/homes/{home_id}/package-watch/cameras/{device_id}" in paths
+    assert "/homes/{home_id}/package-watch/cameras/{device_id}" not in paths
+    assert "/homes/{home_id}/package-watch/cameras" not in paths
+    assert "/homes/{home_id}/package-watch/cameras/{device_id}/preview" not in paths
+    assert "/homes/{home_id}/package-watch/clear" in paths

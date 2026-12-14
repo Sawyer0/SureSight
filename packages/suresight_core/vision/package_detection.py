@@ -18,7 +18,8 @@ from suresight_core.domain.errors import SureSightError
 from suresight_core.vision.settings import VisionSettings
 
 _PACKAGE_SYSTEM_PROMPT = (
-    "Classify only whether a package is visibly waiting inside the supplied doorstep crop. "
+    "Classify only whether a package is visibly waiting in the supplied camera frame or "
+    "automatically selected doorstep region. "
     "Do not identify, describe, or analyze people. Do not make security, intruder, or "
     "emergency claims. Return only a JSON object with one `classification` field whose "
     "value is PACKAGE_PRESENT, NO_PACKAGE, or UNCLEAR. Use UNCLEAR when the crop does "
@@ -45,11 +46,18 @@ def package_crop_signature(frame: bytes) -> bytes:
 
 def package_change_qualifies(current_signature: bytes, reference_signature: bytes | None) -> bool:
     """Require a clear, localized object-sized change after global light compensation."""
+    return package_change_region(current_signature, reference_signature) is not None
+
+
+def package_change_region(
+    current_signature: bytes, reference_signature: bytes | None
+) -> tuple[float, float, float, float] | None:
+    """Return a padded normalized box around the largest object-sized frame change."""
     expected = _PACKAGE_SIGNATURE_EDGE * _PACKAGE_SIGNATURE_EDGE
     if len(current_signature) != expected:
         raise ValueError("Current package signature has an invalid size")
     if reference_signature is None:
-        return False
+        return None
     if len(reference_signature) != expected:
         raise ValueError("Reference package signature has an invalid size")
     current = np.frombuffer(current_signature, dtype=np.uint8).reshape(
@@ -74,6 +82,7 @@ def package_change_qualifies(current_signature: bytes, reference_signature: byte
     )
     count, _, stats, _ = cv2.connectedComponentsWithStats(changed, connectivity=8)
     total_pixels = _PACKAGE_SIGNATURE_EDGE * _PACKAGE_SIGNATURE_EDGE
+    candidates: list[tuple[int, int, int, int, int]] = []
     for component_index in range(1, count):
         x, y, width, height, area = (int(value) for value in stats[component_index])
         ratio = area / total_pixels
@@ -83,8 +92,23 @@ def package_change_qualifies(current_signature: bytes, reference_signature: byte
             continue
         aspect_ratio = width / height
         if 0.15 <= aspect_ratio <= 6.0 and x >= 0 and y >= 0:
-            return True
-    return False
+            candidates.append((x, y, width, height, area))
+    if not candidates:
+        return None
+
+    x, y, width, height, _ = max(candidates, key=lambda candidate: candidate[4])
+    pad_x = max(2, round(width * 0.35))
+    pad_y = max(2, round(height * 0.35))
+    left = max(0, x - pad_x)
+    top = max(0, y - pad_y)
+    right = min(_PACKAGE_SIGNATURE_EDGE, x + width + pad_x)
+    bottom = min(_PACKAGE_SIGNATURE_EDGE, y + height + pad_y)
+    return (
+        left / _PACKAGE_SIGNATURE_EDGE,
+        top / _PACKAGE_SIGNATURE_EDGE,
+        right / _PACKAGE_SIGNATURE_EDGE,
+        bottom / _PACKAGE_SIGNATURE_EDGE,
+    )
 
 
 class PackageClassification(StrEnum):
@@ -149,7 +173,8 @@ class PackageDetector:
                 SystemMessage(content=_PACKAGE_SYSTEM_PROMPT),
                 HumanMessage(
                     content=(
-                        "Classify the package state in this doorstep crop using the required "
+                        "Classify the package state in this supplied camera image using the "
+                        "required "
                         "JSON schema. The image is supplied as in-memory JPEG bytes."
                     )
                 ),

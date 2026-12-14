@@ -147,7 +147,6 @@ def test_package_crop_uses_shared_health_adapter(monkeypatch: pytest.MonkeyPatch
         is_online=True,
         encryption_mode="none",
         enabled=True,
-        crop_bbox=None,
         baseline_signature=None,
         crop_digest=None,
         package_present=False,

@@ -136,7 +136,6 @@ def _camera(
         is_online=True,
         encryption_mode="none",
         enabled=True,
-        crop_bbox=(0.1, 0.1, 0.9, 0.9),
         baseline_signature=None,
         crop_digest=digest,
         package_present=present,
@@ -346,8 +345,8 @@ def test_package_incident_followup_cap_resets_only_when_waiting_closes(
     assert closed_params[-4] == 0
 
 
-def test_nonqualifying_change_does_not_advance_clear_count() -> None:
-    """OpenSpec package-waiting / Close Package Waiting only after consecutive clear results."""
+def test_full_frame_fallback_is_classified_without_a_localized_change() -> None:
+    """Unclear automatic crop location falls back to package classification of the full frame."""
     connection = FakeConnection()
     reference = _localized_crop_signature()
     camera = _camera(
@@ -361,18 +360,14 @@ def test_nonqualifying_change_does_not_advance_clear_count() -> None:
     result, status = _classify_package_crop(
         cast(Connection[tuple[object, ...]], connection),
         camera,
-        PackageCropResult("clear", "same-frame", b"frame", reference),
+        PackageCropResult("clear", "same-frame", b"frame", reference, True),
         datetime(2026, 12, 1, tzinfo=UTC),
         cast(PackageDetector, detector),
     )
 
-    query, params = connection.calls[-1]
-    assert result is None
-    assert status == "skipped_unchanged_crop"
-    assert camera.consecutive_clear == 1
-    assert "package_consecutive_clear = CASE" in query
-    assert cast(tuple[object, ...], params)[5] == "UNCHANGED"
-    assert detector.frames == []
+    assert result is PackageClassification.NO_PACKAGE
+    assert status == "classified"
+    assert detector.frames == [b"frame"]
 
 
 def test_scheduled_package_jobs_fail_loudly() -> None:

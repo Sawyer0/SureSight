@@ -13,7 +13,6 @@ from services.worker.settings import Settings
 from services.worker.watch_state import (
     WatchLimitReached,
     baseline_bytes,
-    bbox,
     consume_battery_look,
     required_string,
 )
@@ -40,12 +39,13 @@ _QUALITY_FAILURES = frozenset({"CAMERA_CANT_SEE", "CAMERA_MOVED"})
 
 @dataclass(frozen=True, slots=True)
 class PackageCropResult:
-    """One quality-gated, cropped frame held only in worker memory."""
+    """One quality-gated frame held only in worker memory."""
 
     outcome: str
     crop_digest: str | None
     frame: bytes | None
     crop_signature: bytes | None = None
+    full_frame_fallback: bool = False
 
 
 class PackageSnapshotExecutor(Protocol):
@@ -65,7 +65,6 @@ class _PackageCamera:
     is_online: bool
     encryption_mode: str
     enabled: bool
-    crop_bbox: tuple[float, float, float, float] | None
     baseline_signature: bytes | None
     crop_digest: str | None
     package_present: bool
@@ -123,10 +122,15 @@ def dispatch_package_watch(
         ring_device_id=camera.ring_device_id,
         power_source=camera.power_source,
         question=None,
-        crop_bbox=camera.crop_bbox,
+        crop_bbox=None,
         baseline_signature=camera.baseline_signature,
         previous_crop_digest=camera.crop_digest,
         request_id=job.request_id,
+        package_reference_signature=(
+            camera.present_signature
+            if camera.package_present and camera.present_signature is not None
+            else camera.baseline_crop_signature
+        ),
         event_timestamp=_event_timestamp(job),
     )
     crop = executor.capture_package_crop(request)
@@ -245,10 +249,13 @@ def _classify_package_crop(
         if camera.package_present and camera.present_signature is not None
         else camera.baseline_crop_signature
     )
-    if crop.outcome == "clear_no_change" or (
-        crop.crop_signature is not None
-        and reference is not None
-        and not package_change_qualifies(crop.crop_signature, reference)
+    if not crop.full_frame_fallback and (
+        crop.outcome == "clear_no_change"
+        or (
+            crop.crop_signature is not None
+            and reference is not None
+            and not package_change_qualifies(crop.crop_signature, reference)
+        )
     ):
         _record_look_result(connection, camera, now, crop, "UNCHANGED")
         return None, "skipped_unchanged_crop"
@@ -290,7 +297,7 @@ def _load_package_camera(
     row = connection.execute(
         """SELECT device.id, device.home_id, device.ring_device_id, device.power_source,
                   device.is_online, device.encryption_mode, device.package_watch_enabled,
-                  device.package_crop_bbox, device.day_baseline_sig,
+                  device.day_baseline_sig,
                   device.package_last_crop_digest, device.package_present,
                   device.package_consecutive_clear, device.package_last_confirmed_at,
                   device.package_last_motion_look_at, device.package_last_look_outcome,
@@ -309,12 +316,12 @@ def _load_package_camera(
         or not isinstance(row[1], UUID)
         or type(row[4]) is not bool
         or type(row[6]) is not bool
-        or type(row[10]) is not bool
-        or type(row[11]) is not int
-        or (row[6] is True and not isinstance(row[15], datetime))
-        or not isinstance(row[17], str)
-        or (row[20] is not None and not isinstance(row[20], UUID))
-        or type(row[21]) is not int
+        or type(row[9]) is not bool
+        or type(row[10]) is not int
+        or (row[6] is True and not isinstance(row[14], datetime))
+        or not isinstance(row[16], str)
+        or (row[19] is not None and not isinstance(row[19], UUID))
+        or type(row[20]) is not int
     ):
         raise RuntimeError("Postgres returned an invalid Package Waiting camera row")
     power_source = row[3]
@@ -323,10 +330,10 @@ def _load_package_camera(
     encryption_mode = row[5]
     if not isinstance(encryption_mode, str):
         raise RuntimeError("Postgres returned an invalid camera encryption mode")
-    last_confirmed_at = _optional_datetime(row[12], "package_last_confirmed_at")
-    last_motion_at = _optional_datetime(row[13], "package_last_motion_look_at")
-    watch_enabled_at = _optional_datetime(row[15], "package_watch_enabled_at")
-    last_look_at = _optional_datetime(row[16], "package_last_look_at")
+    last_confirmed_at = _optional_datetime(row[11], "package_last_confirmed_at")
+    last_motion_at = _optional_datetime(row[12], "package_last_motion_look_at")
+    watch_enabled_at = _optional_datetime(row[14], "package_watch_enabled_at")
+    last_look_at = _optional_datetime(row[15], "package_last_look_at")
     return _PackageCamera(
         id=row[0],
         home_id=row[1],
@@ -335,21 +342,20 @@ def _load_package_camera(
         is_online=row[4],
         encryption_mode=encryption_mode,
         enabled=row[6],
-        crop_bbox=bbox(row[7]),
-        baseline_signature=baseline_bytes(row[8]),
-        crop_digest=_optional_string(row[9], "package_last_crop_digest"),
-        package_present=row[10],
-        consecutive_clear=row[11],
+        baseline_signature=baseline_bytes(row[7]),
+        crop_digest=_optional_string(row[8], "package_last_crop_digest"),
+        package_present=row[9],
+        consecutive_clear=row[10],
         last_confirmed_at=last_confirmed_at,
         last_motion_look_at=last_motion_at,
-        last_look_outcome=_optional_string(row[14], "package_last_look_outcome"),
+        last_look_outcome=_optional_string(row[13], "package_last_look_outcome"),
         watch_enabled_at=watch_enabled_at,
         last_look_at=last_look_at,
-        timezone=row[17],
-        baseline_crop_signature=_optional_signature(row[18], "package_baseline_signature"),
-        present_signature=_optional_signature(row[19], "package_present_signature"),
-        package_incident_id=row[20],
-        followup_pair_count=row[21],
+        timezone=row[16],
+        baseline_crop_signature=_optional_signature(row[17], "package_baseline_signature"),
+        present_signature=_optional_signature(row[18], "package_present_signature"),
+        package_incident_id=row[19],
+        followup_pair_count=row[20],
     )
 
 
@@ -357,8 +363,6 @@ def _eligibility_status(camera: _PackageCamera) -> str | None:
     """Return a bounded skip reason for an ineligible package snapshot."""
     if not camera.enabled:
         return "skipped_package_watch_disabled"
-    if camera.crop_bbox is None:
-        return "skipped_package_crop_missing"
     if not camera.is_online:
         return "skipped_camera_offline"
     if camera.last_look_outcome in _QUALITY_FAILURES:

@@ -6,7 +6,7 @@ const HomeStatusSchema = z.object({
   homeId: z.string().uuid(),
   timezone: z.string().min(1),
   ring: z.object({ status: z.enum(["active", "broken", "unlinked", "pending"]) }),
-  packageWaiting: z.object({ enabled: z.boolean(), status: z.enum(["disabled", "consent_required", "setup_required", "cant_confirm", "checking", "waiting", "clear"]) }),
+  packageWaiting: z.object({ enabled: z.boolean(), status: z.enum(["disabled", "consent_required", "cant_confirm", "checking", "waiting", "clear"]) }),
 });
 const AuthResponseSchema = z.object({ status: z.string() });
 const ConfirmationSchema = z.object({
@@ -31,13 +31,8 @@ const AccountDeletionResponseSchema = z.object({
   status: z.literal("deleted"), deleted_media_objects: z.number().int().nonnegative(),
   ring_appstore_unlink_required: z.boolean(), confirmation_email_sent: z.boolean(), message: z.string(),
 });
+const ChangeReviewPreferenceSchema = z.object({ require_change_review: z.boolean() });
 const VirtualSensorConsentSchema = z.object({ accepted: z.boolean() });
-const PackageCameraSchema = z.object({
-  deviceId: z.string().uuid(), name: z.string().min(1), online: z.boolean(),
-  powerSource: z.string().min(1), isSolar: z.boolean(), packageWatchEnabled: z.boolean(),
-  packageCropBbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(),
-});
-const PackageCameraListSchema = z.object({ cameras: z.array(PackageCameraSchema) });
 const DashboardCameraSchema = z.object({
   deviceId: z.string().uuid(), name: z.string().min(1),
   status: z.enum(["online", "offline", "needs_attention", "needs_light"]), online: z.boolean(),
@@ -51,8 +46,6 @@ const LiveTicketSchema = z.object({ ticket: z.string().min(1) });
 const RingCandidatesSchema = z.object({ cameras: z.array(z.object({ device_id: z.string().min(1), name: z.string().min(1), location_id: z.string().min(1) })) });
 const RingLinkResultSchema = z.object({ status: z.literal("active"), link_id: z.string().uuid(), camera_ids: z.array(z.string().uuid()), integration_status: z.enum(["completed", "pending"]) });
 const ManagedRingCandidatesSchema = z.object({ cameras: z.array(z.object({ device_id: z.string().min(1), name: z.string().min(1), location_id: z.string().min(1), added_to_suresight: z.boolean(), subscription_covered: z.boolean() })) });
-const PackagePreviewSchema = z.object({ ticket: z.string().min(1), camera_name: z.string().min(1) });
-const CameraVirtualSensorChangeResultSchema = z.object({ status: z.literal("applied") });
 const PushSubscriptionSchema = z.object({ subscription_id: z.string().uuid() });
 const PushRemovalSchema = z.object({ removed: z.boolean() });
 const QuietHoursSchema = z.object({ start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), end: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/) }).nullable();
@@ -93,13 +86,7 @@ export type Confirmation = z.infer<typeof ConfirmationSchema>;
 export type AgentCard = z.infer<typeof AgentCardSchema>;
 export type AuthMe = z.infer<typeof AuthMeSchema>;
 export type LiveSession = z.infer<typeof LiveSessionSchema>;
-export type PackageCamera = z.infer<typeof PackageCameraSchema>;
 export type DashboardCamera = z.infer<typeof DashboardCameraSchema>;
-export type CameraVirtualSensorChange = {
-  package_watch_enabled?: boolean;
-  is_solar?: boolean;
-  package_crop_bbox?: [number, number, number, number] | null;
-};
 
 function apiOrigin(): string {
   const origin = process.env.NEXT_PUBLIC_SURESIGHT_API_URL;
@@ -207,6 +194,15 @@ export const api = {
     return request("/account", AccountDeletionResponseSchema, {
       method: "DELETE", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ home_id: z.string().uuid().parse(homeId), confirmation_phrase: confirmationPhrase }),
+    });
+  },
+  changeReviewPreference(): Promise<z.infer<typeof ChangeReviewPreferenceSchema>> {
+    return request("/account/change-review-preference", ChangeReviewPreferenceSchema);
+  },
+  updateChangeReviewPreference(requireChangeReview: boolean): Promise<z.infer<typeof ChangeReviewPreferenceSchema>> {
+    return request("/account/change-review-preference", ChangeReviewPreferenceSchema, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ require_change_review: requireChangeReview }),
     });
   },
   async logout(): Promise<void> {
@@ -327,31 +323,6 @@ export const api = {
     return request(`/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/consent/camera-access`, VirtualSensorConsentSchema, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accepted }),
     });
-  },
-  packageCameras(homeId: string): Promise<{ cameras: PackageCamera[] }> {
-    return request(
-      `/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/package-watch/cameras`,
-      PackageCameraListSchema,
-    );
-  },
-  packagePreviewTicket(homeId: string, deviceId: string): Promise<{ ticket: string; camera_name: string }> {
-    return request(
-      `/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/package-watch/cameras/${encodeURIComponent(z.string().uuid().parse(deviceId))}/preview`,
-      PackagePreviewSchema,
-      { method: "POST" },
-    );
-  },
-  requestCameraVirtualSensorChange(
-    homeId: string,
-    deviceId: string,
-    change: CameraVirtualSensorChange,
-  ): Promise<{ status: "applied" }> {
-    if (Object.keys(change).length === 0) throw new Error("At least one camera setting is required");
-    return request(
-      `/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/package-watch/cameras/${encodeURIComponent(z.string().uuid().parse(deviceId))}`,
-      CameraVirtualSensorChangeResultSchema,
-      { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) },
-    );
   },
 };
 

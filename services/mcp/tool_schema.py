@@ -61,7 +61,15 @@ def input_schema_for(
                         "type": "object",
                         "properties": {
                             "type": _enum_schema(allowed_change_types(role)),
-                            "params": {"type": "object"},
+                            "params": {
+                                "type": "object",
+                                "description": (
+                                    "For set_camera_virtual_sensors, use device_id from a camera "
+                                    "short ref returned by home_read and set package_watch_enabled "
+                                    "and/or is_solar. Package analysis regions are selected "
+                                    "automatically."
+                                ),
+                            },
                         },
                         "required": ["type", "params"],
                         "additionalProperties": False,
