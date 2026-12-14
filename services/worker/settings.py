@@ -43,6 +43,18 @@ class Settings(BaseSettings):
     admin_operator_token: SecretStr | None = Field(
         default=None, validation_alias="SURESIGHT_WORKER_ADMIN_OPERATOR_TOKEN"
     )
+    agent_internal_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SURESIGHT_WORKER_AGENT_INTERNAL_URL", "WORKER_AGENT_INTERNAL_URL"
+        ),
+    )
+    agent_internal_token: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SURESIGHT_WORKER_AGENT_INTERNAL_TOKEN", "WORKER_AGENT_INTERNAL_TOKEN"
+        ),
+    )
     ring_webhook_poll_interval_seconds: float = Field(default=1.0, gt=0)
     battery_health_sampling_enabled: bool = Field(
         default=False, validation_alias="SURESIGHT_WORKER_BATTERY_HEALTH_SAMPLING_ENABLED"
@@ -79,6 +91,12 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_optional_alexa_secret(cls, value: object) -> object:
         """Treat empty optional Compose credentials as unconfigured."""
+        return None if value == "" else value
+
+    @field_validator("agent_internal_url", "agent_internal_token", mode="before")
+    @classmethod
+    def normalize_optional_agent_setting(cls, value: object) -> object:
+        """Treat empty optional Compose agent settings as unconfigured."""
         return None if value == "" else value
 
     @field_validator("alexa_token_keys", mode="before")

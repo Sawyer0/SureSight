@@ -13,6 +13,7 @@ from services.worker.camera_contracts import CameraLookExecutor
 from services.worker.camera_sweep_aggregate import dispatch_sweep_aggregate
 from services.worker.camera_sweep_jobs import dispatch_nightly_sweep
 from services.worker.condition_alert_jobs import dispatch_condition_alert
+from services.worker.confirmation_resume_jobs import dispatch_confirmation_resume
 from services.worker.event_visual_checks import dispatch_camera_event_check
 from services.worker.package_watch_jobs import (
     PackageSnapshotExecutor,
@@ -53,6 +54,7 @@ def process_job(
         "alexa_change_report",
         "battery_solar_sample",
         "condition_alert_delivery",
+        "confirmation_resume",
     }:
         return _process_integration_job(
             connection, job, now, settings, ring_settings, providers, metrics
@@ -222,6 +224,8 @@ def _process_integration_job(
     providers: Mapping[Channel, NotificationProvider],
     metrics: WorkerMetrics,
 ) -> dict[str, object]:
+    if job.kind == "confirmation_resume":
+        return dispatch_confirmation_resume(connection, job, settings)
     if job.kind == "alexa_change_report":
         return _process_alexa_change_report(connection, job, now, settings)
     if job.kind == "condition_alert_delivery":
