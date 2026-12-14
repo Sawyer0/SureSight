@@ -33,6 +33,7 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         async with AsyncExitStack() as clients:
             ring_http_client: httpx.AsyncClient | None = None
+            await _configure_agent_http_client(app, configured, clients)
             if ring_settings is not None:
                 ring_proxy = (
                     ring_settings.static_egress_proxy_url.get_secret_value()
@@ -101,6 +102,11 @@ def create_app(
     ):
         configured_account_deletion_email_sender = configured_email_sender
     register_auth_routes(app, configured, configured_email_sender)
+    from services.api.confirmations import register_confirmation_routes
+    from services.api.routes.chat import register_chat_routes
+
+    register_chat_routes(app, configured)
+    register_confirmation_routes(app, configured)
     register_account_routes(
         app, configured, ring_settings, email_sender=configured_account_deletion_email_sender
     )
@@ -163,3 +169,17 @@ def create_app(
         configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
     )
     return app
+
+
+async def _configure_agent_http_client(
+    app: FastAPI, settings: Settings, clients: AsyncExitStack
+) -> None:
+    """Open the private agent stream client when the agent endpoint is configured."""
+    if settings.agent_internal_url is None or settings.agent_internal_token is None:
+        return
+    app.state.agent_http_client = await clients.enter_async_context(
+        httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, read=None),
+            follow_redirects=False,
+        )
+    )

@@ -9,6 +9,24 @@ const HomeStatusSchema = z.object({
   packageWaiting: z.object({ enabled: z.boolean(), status: z.enum(["disabled", "consent_required", "setup_required", "cant_confirm", "checking", "waiting", "clear"]) }),
 });
 const AuthResponseSchema = z.object({ status: z.string() });
+const ConfirmationSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(["pending", "approved", "declined", "expired", "superseded", "applied"]),
+  summary: z.string().min(1),
+  requestedBy: z.string().min(1),
+  expiresAt: z.string().datetime({ offset: true }),
+  timezone: z.string().min(1),
+});
+const ConfirmationResponseSchema = z.object({
+  status: z.enum(["pending", "approved", "declined", "expired", "superseded", "applied"]),
+});
+const AgentCardSchema = z.object({
+  kind: z.literal("camera_look"),
+  message: z.string().min(1),
+  status: z.enum(["clear", "unclear", "camera_moved", "camera_cant_see"]),
+  media_url: z.string().url().nullable(),
+});
+const ChatConfirmationSchema = z.object({ message: z.string().min(1), url: z.string().url() });
 const AccountDeletionResponseSchema = z.object({
   status: z.literal("deleted"), deleted_media_objects: z.number().int().nonnegative(),
   ring_appstore_unlink_required: z.boolean(), confirmation_email_sent: z.boolean(), message: z.string(),
@@ -71,6 +89,8 @@ const AuthMeSchema = z.object({
 });
 
 export type HomeStatus = z.infer<typeof HomeStatusSchema>;
+export type Confirmation = z.infer<typeof ConfirmationSchema>;
+export type AgentCard = z.infer<typeof AgentCardSchema>;
 export type AuthMe = z.infer<typeof AuthMeSchema>;
 export type LiveSession = z.infer<typeof LiveSessionSchema>;
 export type PackageCamera = z.infer<typeof PackageCameraSchema>;
@@ -113,6 +133,51 @@ class ApiHttpError extends Error {
 }
 
 export const api = {
+  async streamChat(
+    homeId: string,
+    message: string,
+    threadId: string | null,
+    onCard: (card: AgentCard) => void,
+    onConfirmation: (confirmation: z.infer<typeof ChatConfirmationSchema>) => void,
+  ): Promise<string> {
+    const response = await fetch(`${apiOrigin()}/chat`, {
+      method: "POST",
+      credentials: "include",
+      headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        home_id: z.string().uuid().parse(homeId),
+        message: z.string().min(1).max(8000).parse(message),
+        ...(threadId === null ? {} : { thread_id: threadId }),
+      }),
+    });
+    if (!response.ok) throw new ApiHttpError(`Request failed (${response.status})`, response.status);
+    if (response.body === null) throw new Error("Chat response stream is unavailable");
+    const nextThreadId = response.headers.get("X-SureSight-Thread-ID");
+    if (nextThreadId === null || nextThreadId.trim() === "") {
+      throw new Error("Chat response did not include its verified thread ID");
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() ?? "";
+      for (const frame of frames) dispatchChatFrame(frame, onCard, onConfirmation);
+      if (done) break;
+    }
+    if (buffer.trim() !== "") dispatchChatFrame(buffer, onCard, onConfirmation);
+    return nextThreadId;
+  },
+  confirmation(id: string): Promise<Confirmation> {
+    return request(`/confirm/${encodeURIComponent(z.string().uuid().parse(id))}`, ConfirmationSchema);
+  },
+  respondToConfirmation(id: string, action: "accept" | "decline"): Promise<z.infer<typeof ConfirmationResponseSchema>> {
+    return request(`/confirm/${encodeURIComponent(z.string().uuid().parse(id))}`, ConfirmationResponseSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
+    });
+  },
   startLiveSession(ticket: string, offerSdp: string): Promise<LiveSession> {
     const cameraId = cameraIdFromLiveTicket(ticket);
     return request(`/v1/live/${encodeURIComponent(cameraId)}/sessions`, LiveSessionSchema, {
@@ -289,6 +354,27 @@ export const api = {
     );
   },
 };
+
+function dispatchChatFrame(
+  frame: string,
+  onCard: (card: AgentCard) => void,
+  onConfirmation: (confirmation: z.infer<typeof ChatConfirmationSchema>) => void,
+): void {
+  let eventName = "message";
+  const data: string[] = [];
+  for (const line of frame.split(/\r?\n/)) {
+    if (line.startsWith("event:")) eventName = line.slice(6).trim();
+    if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+  }
+  if (data.length === 0) return;
+  const payload: unknown = JSON.parse(data.join("\n"));
+  if (eventName === "card") onCard(AgentCardSchema.parse(payload));
+  if (eventName === "confirmation") onConfirmation(ChatConfirmationSchema.parse(payload));
+  if (eventName === "error") {
+    const error = z.object({ message: z.string() }).parse(payload);
+    throw new Error(error.message);
+  }
+}
 
 function cameraIdFromLiveTicket(ticket: string): string {
   const payload = ticket.split(".")[1];

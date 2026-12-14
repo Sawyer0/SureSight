@@ -10,10 +10,12 @@ from services.mcp.tool_schema import ToolName, input_schema_for
 
 from mcp.types import ToolAnnotations
 from suresight_core.authz.session_tokens import SessionRole
+from suresight_core.changes.contracts import allowed_change_types
 
 _TOOL_ORDER: tuple[ToolName, ...] = (
     "home_read",
     "media_get",
+    "change",
     "camera_check",
 )
 _CAMERA_ROLES = frozenset({"holder"})
@@ -30,6 +32,10 @@ _DESCRIPTIONS: dict[str, str] = {
         "No media or writes."
     ),
     "media_get": "Get a recorded snapshot or short clip. Never returns a live view or image bytes.",
+    "change": (
+        "Propose account-holder-owned settings or schedule changes. The verified account holder "
+        "reviews and approves each request in SureSight before it is applied."
+    ),
     "camera_check": (
         "Look through a live camera and answer only what is visible, never who a person is."
     ),
@@ -98,6 +104,8 @@ def _tool_allowed(
     del can_look_in, is_person_at_home
     if role not in _CAMERA_ROLES | {"system_agent"}:
         return False
+    if name == "change":
+        return role == "holder" and bool(allowed_change_types(role))
     return name in _TOOL_ORDER
 
 
@@ -120,6 +128,6 @@ def _tool_annotations(name: ToolName) -> ToolAnnotations:
     """Return the advisory MCP tool hints from Draft 3.8."""
     return ToolAnnotations(
         read_only_hint=name in {"home_read", "media_get"},
-        destructive_hint=False,
+        destructive_hint=name == "change",
         open_world_hint=name != "home_read",
     )

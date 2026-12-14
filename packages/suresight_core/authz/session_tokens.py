@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import require_ulid
 
+MemberAccessRole = Literal["holder"]
 SessionRole = Literal["holder", "system_agent"]
 SessionChannel = Literal["app", "system"]
 _MAX_TTL_SECONDS = 120
@@ -43,6 +44,7 @@ class SessionClaims(BaseModel):
     can_look_in: bool
     channel: SessionChannel
     thread_id: str | None = Field(default=None, min_length=1, max_length=254)
+    confirmation_id: UUID | None = None
     request_id: str | None = Field(default=None, min_length=26, max_length=26)
 
     def validate_time_bounds(self, now: int) -> None:

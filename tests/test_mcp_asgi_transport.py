@@ -190,17 +190,22 @@ async def test_mcp_adapter_asgi_transport_calls_home_read_against_postgres(
 
 
 @pytest.mark.asyncio
-async def test_mcp_adapter_exposes_only_v1_camera_and_home_tools(
+async def test_mcp_adapter_exposes_holder_change_confirmation_tool(
     asgi_member_session: MemberSession,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
-    """The V1 MCP surface is limited to home_read, camera_check, and media_get."""
+    """A verified holder can request a change that requires separate confirmation."""
     signing_key = suresight_test_keys.text("mcp-session-auth")
     app = create_app(_service_settings(signing_key))
     token = mint_session_token(asgi_member_session.claims, signing_key.encode("ascii"))
     async with app.router.lifespan_context(app), MCPAdapter(_transport(app, token)) as adapter:
         tools = await adapter.list_tools(cache_mode="bypass")
-        assert {tool.name for tool in tools} == {"home_read", "camera_check", "media_get"}
+        assert {tool.name for tool in tools} == {
+            "home_read",
+            "camera_check",
+            "media_get",
+            "change",
+        }
 
 
 def _tool_text(value: object) -> str:

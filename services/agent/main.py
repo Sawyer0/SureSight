@@ -10,6 +10,7 @@ from psycopg_pool import AsyncConnectionPool
 from services.agent.chat import register_chat_route
 from services.agent.checkpointer import TracedAsyncPostgresSaver
 from services.agent.metrics import AgentMetrics
+from services.agent.resume import register_resume_route
 from services.agent.settings import Settings
 from services.agent.status import register_status_routes
 
@@ -55,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     register_fastapi_error_boundaries(app)
     register_status_routes(app, configured)
+    register_resume_route(app, configured)
     register_chat_route(app, configured)
     app.state.agent_metrics = AgentMetrics()
     return app

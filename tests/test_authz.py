@@ -507,6 +507,7 @@ def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
         assert [tool["name"] for tool in listed_tools] == [
             "home_read",
             "media_get",
+            "change",
             "camera_check",
         ]
         response = client.post(

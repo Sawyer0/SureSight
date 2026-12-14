@@ -50,7 +50,12 @@ async def test_lifespan_routes_ring_http_client_through_static_egress_proxy(
     monkeypatch.setattr(api_main.httpx, "AsyncClient", create_client)
     monkeypatch.setattr(api_main, "run_live_camera_expiry_loop", wait_for_shutdown)
     app = api_main.create_app(
-        Settings(database_url="postgresql://localhost/test", app_alembic_head="head"),
+        Settings(
+            database_url="postgresql://localhost/test",
+            app_alembic_head="head",
+            agent_internal_url=None,
+            agent_internal_token=None,
+        ),
         ring_settings=RingSettings.model_construct(
             static_egress_proxy_url=SecretStr("https://egress.example"),
         ),
@@ -64,7 +69,12 @@ async def test_lifespan_routes_ring_http_client_through_static_egress_proxy(
 @pytest.mark.asyncio
 async def test_lifespan_without_ring_does_not_start_an_agent_client() -> None:
     app = api_main.create_app(
-        Settings(database_url="postgresql://localhost/test", app_alembic_head="head")
+        Settings(
+            database_url="postgresql://localhost/test",
+            app_alembic_head="head",
+            agent_internal_url=None,
+            agent_internal_token=None,
+        )
     )
 
     async with app.router.lifespan_context(app):
@@ -72,8 +82,8 @@ async def test_lifespan_without_ring_does_not_start_an_agent_client() -> None:
         assert not hasattr(app.state, "ring_http_client")
 
 
-def test_v1_api_does_not_register_cut_household_workflows() -> None:
-    """The single-holder spec excludes check-in, SMS, and approval routes."""
+def test_v1_api_keeps_cut_household_workflows_absent_and_change_requests_available() -> None:
+    """V1 removes household messaging while retaining holder chat and confirmation."""
     app = api_main.create_app(
         Settings(database_url="postgresql://localhost/test", app_alembic_head="head")
     )
@@ -90,6 +100,6 @@ def test_v1_api_does_not_register_cut_household_workflows() -> None:
     assert "/auth/phone-challenge" not in paths
     assert "/auth/phone-verify" not in paths
     assert "/sms/inbound" not in paths
-    assert "/confirm/{confirmation_id}" not in paths
-    assert "/chat" not in paths
+    assert "/confirm/{confirmation_id}" in paths
+    assert "/chat" in paths
     assert "/homes/{home_id}/package-watch/cameras/{device_id}" in paths

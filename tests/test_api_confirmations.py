@@ -1,4 +1,4 @@
-"""OpenSpec single-holder-home-account: retired approval routes are absent."""
+"""The verified holder change-request workflow has authenticated confirmation routes."""
 
 # openspec/changes/pivot-ring-alexa-camera-health/specs/single-holder-home-account/spec.md
 
@@ -12,8 +12,8 @@ from services.api.settings import Settings
 from database_settings import DatabaseSettings
 
 
-def test_confirmation_api_routes_are_not_mounted() -> None:
-    """single-holder-home-account §V1 surface: confirmations have no public routes."""
+def test_confirmation_api_routes_are_mounted() -> None:
+    """Change requests expose authenticated details and response routes."""
     app = create_app(
         Settings(
             database_url="postgresql://localhost/test",
@@ -22,7 +22,7 @@ def test_confirmation_api_routes_are_not_mounted() -> None:
     )
     paths = {route.path for route in app.routes if isinstance(route, APIRoute)}
 
-    assert "/confirm/{confirmation_id}" not in paths
+    assert "/confirm/{confirmation_id}" in paths
 
 
 def test_injected_settings_support_credentialed_web_cors() -> None:

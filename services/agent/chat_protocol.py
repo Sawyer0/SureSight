@@ -6,6 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+from services.agent.resume import ResumeRequest
 
 
 class ChatTurnRequest(BaseModel):
@@ -23,6 +24,7 @@ class ChatTurnRequest(BaseModel):
     request_id: str = Field(pattern=r"^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
     thread_id: str = Field(min_length=1, max_length=254)
     message: str = Field(min_length=1, max_length=8000)
+    superseded_confirmation: ResumeRequest | None = None
 
     def validate_ids(self) -> None:
         """Validate ULID request identity at this service boundary."""
