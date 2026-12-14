@@ -47,3 +47,33 @@ inside a worker thread. A slow database lookup can delay that request, while
 unrelated async requests continue to run. Invalid or expired cookies remain
 unauthenticated; database connection errors still fail the request and should
 be investigated through API health and error telemetry.
+
+## API database connection capacity
+
+The API database call sites currently use direct Postgres connections and close
+them after each operation; no shared API connection pool is configured. API
+request-duration metrics, 5xx alerts, Postgres spans, and Ring webhook
+persistence error logs provide partial visibility, but they do not report API
+connection count, connection setup time, or threadpool saturation. Do not treat
+the existing API 5xx alert as an early connection-capacity alert.
+
+Before increasing production traffic, configure a database-provider metric or
+dashboard for active client connections and the provider's connection limit.
+Show connection headroom alongside API request rate, request latency, 5xx
+rate, and Postgres spans filtered to `service.name="api"`. If the provider
+cannot distinguish API connections from other services, reserve the known
+worker, MCP, migration, and operator capacity before calculating API headroom.
+
+Set the connection warning threshold from the deployment's connection budget:
+subtract reserved non-API connections from the database connection limit,
+then alert when API use reaches the configured warning fraction for five
+minutes. Keep the threshold in deployment configuration; do not copy a limit
+from another database plan. Provider-level active connections and API 5xx are
+the available signals until the API exports connection-specific metrics.
+
+When a shared API pool is introduced, export bounded metrics for active
+connections, waiting requests, pool-wait duration, connection failures, and
+pool saturation. Label them by service and pool role only. Do not add request,
+account, home, device, or provider-payload labels. Keep the connection budget
+and warning threshold in the runbook with each deployment's replica and worker
+counts.

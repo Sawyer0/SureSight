@@ -70,6 +70,37 @@ checkpoint, or application records remain. If the deletion succeeded but the
 confirmation email failed, the response reports that separately; investigate
 the configured email delivery path without restoring deleted data.
 
+## API database connection capacity
+
+The API database call sites currently use direct Postgres connections and do
+not reuse connections through a shared API pool. A traffic burst can therefore
+create concurrent database connections while API requests wait for synchronous
+work to finish. Check connection headroom before raising ingress traffic or
+API replica counts.
+
+Before rollout, record the database connection limit and reserve capacity for
+the worker, MCP, migrations, and operator access. Calculate the API connection
+budget from the remaining capacity and the planned API process and replica
+counts. Configure the provider connection warning threshold from that budget;
+do not use a threshold copied from another plan.
+
+During traffic ramps and load exercises, watch the database provider's active
+client connections and connection limit beside API request rate, latency, and
+5xx rate. Use API traces to inspect Postgres spans and check API logs for Ring
+webhook persistence failures. The current telemetry does not expose
+API-specific active connection count, connection setup duration, or
+threadpool saturation, so provider connection metrics are the primary early
+warning signal.
+
+Introduce a shared API pool when representative peak traffic consumes the
+configured connection headroom, the provider rejects connections, or database
+connection errors and API latency rise together. Size the pool per API process
+so the total across all replicas stays within the API budget. Do not raise the
+database connection limit until you recalculate the full service connection
+budget. After introducing a pool, add dashboard panels and alerts for pool
+wait time, waiting requests, connection failures, and saturation before
+increasing traffic further.
+
 ## Rollback
 
 If blocking affects legitimate requests, update the stack to
