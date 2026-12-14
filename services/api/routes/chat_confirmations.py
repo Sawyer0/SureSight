@@ -32,7 +32,7 @@ class SupersededResume(BaseModel):
     role: MemberAccessRole
     is_person_at_home: bool
     can_look_in: bool
-    channel: Literal["app", "sms", "alexa"]
+    channel: Literal["app", "alexa"]
     request_id: str
 
 
