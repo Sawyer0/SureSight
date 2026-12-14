@@ -262,41 +262,43 @@ def _approve_and_apply(
     app_env: str,
     staging_override: bool,
 ) -> object:
-    transition = record_confirmation_response(
-        connection,
-        confirmation_id=confirmation_id,
-        member_id=member_id,
-        action="accept",
-        now=now,
-        enqueue_resume=False,
-    )
-    if transition.confirmation.status not in {"approved", "applied"}:
-        return ToolResult(
-            content="CONFLICT: the direct setting request could not be approved", is_error=True
-        )
     try:
-        applied = apply_approved_change_batch(
-            connection,
-            claims,
-            confirmation_id,
-            changes,
-            now,
-            app_env=app_env,
-            staging_override=staging_override,
-        )
+        with connection.transaction():
+            transition = record_confirmation_response(
+                connection,
+                confirmation_id=confirmation_id,
+                member_id=member_id,
+                action="accept",
+                now=now,
+                enqueue_resume=False,
+            )
+            if transition.confirmation.status not in {"approved", "applied"}:
+                return ToolResult(
+                    content="CONFLICT: the direct setting request could not be approved",
+                    is_error=True,
+                )
+            applied = apply_approved_change_batch(
+                connection,
+                claims,
+                confirmation_id,
+                changes,
+                now,
+                app_env=app_env,
+                staging_override=staging_override,
+            )
+            if claims.home_id is None:
+                raise RuntimeError("A verified home is required after direct setting application")
+            enqueue_worker_job(
+                connection,
+                kind="change_applied",
+                payload={"confirmation_id": str(confirmation_id), "member_id": str(member_id)},
+                run_at=now,
+                home_id=claims.home_id,
+                idempotency_key=f"change-applied:{confirmation_id}",
+                request_id=claims.request_id,
+            )
     except SureSightError as error:
         return error_result(error)
-    if claims.home_id is None:
-        raise RuntimeError("A verified home is required after direct setting application")
-    enqueue_worker_job(
-        connection,
-        kind="change_applied",
-        payload={"confirmation_id": str(confirmation_id), "member_id": str(member_id)},
-        run_at=now,
-        home_id=claims.home_id,
-        idempotency_key=f"change-applied:{confirmation_id}",
-        request_id=claims.request_id,
-    )
     return {
         "status": "APPLIED",
         "confirmation_id": str(confirmation_id),
