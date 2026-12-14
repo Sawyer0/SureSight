@@ -17,7 +17,8 @@ from evals.token_budget import EvaluationTokenBudget, estimated_usd_cost
 from langchain_aws import ChatBedrockConverse
 from langchain_core.language_models.chat_models import BaseChatModel
 from langsmith import Client
-# openevals leaves Runnable prompt/schema generics unknown; the assignment below narrows this factory.
+
+# openevals has untyped factory generics; narrow the factory assignment below.
 from openevals import (
     create_async_llm_as_judge,  # pyright: ignore[reportUnknownVariableType]
 )
