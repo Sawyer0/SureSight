@@ -6,6 +6,7 @@ import json
 import random
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import cast
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin
@@ -50,6 +51,15 @@ def _is_time_range_not_authorized(error: HTTPError) -> bool:
 TokenProvider = Callable[[UUID], str]
 Sleep = Callable[[float], None]
 Jitter = Callable[[float, float], float]
+
+
+@dataclass(frozen=True)
+class RingMediaResponse:
+    """Binary Ring media with capture metadata from response headers."""
+
+    body: bytes
+    captured_at_ms: int | None
+    media_origin: str | None
 
 
 class RingClient:
@@ -117,6 +127,12 @@ class RingClient:
 
     def request_media(self, method: str, path: str, *, payload: object) -> bytes:
         """Download binary media through Ring's authenticated 303 redirect flow."""
+        return self.request_media_response(method, path, payload=payload).body
+
+    def request_media_response(
+        self, method: str, path: str, *, payload: object
+    ) -> RingMediaResponse:
+        """Download media and preserve Ring's capture timestamp and origin headers."""
         if not path.startswith("/"):
             raise ValueError("Ring API path must be absolute")
         body = json.dumps(payload).encode("utf-8")
@@ -133,7 +149,18 @@ class RingClient:
             ):
                 if response.status not in {200, 206}:
                     raise SureSightError("RING_INVALID_RESPONSE", "Ring returned invalid media")
-                return response.read()
+                raw_timestamp = response.headers.get("X-Media-Timestamp")
+                try:
+                    captured_at_ms = int(raw_timestamp) if raw_timestamp is not None else None
+                except ValueError:
+                    captured_at_ms = None
+                if captured_at_ms is not None and captured_at_ms <= 0:
+                    captured_at_ms = None
+                return RingMediaResponse(
+                    body=response.read(),
+                    captured_at_ms=captured_at_ms,
+                    media_origin=response.headers.get("X-Media-Origin"),
+                )
         except HTTPError as error:
             if error.code == 416:
                 raise SureSightError(

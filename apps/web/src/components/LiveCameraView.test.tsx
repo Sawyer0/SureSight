@@ -4,7 +4,8 @@ import { LiveCameraView } from "@/components/LiveCameraView";
 
 const startLiveSession = vi.hoisted(() => vi.fn());
 const stopLiveSession = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api", () => ({ api: { startLiveSession, stopLiveSession } }));
+const httpStatus = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", () => ({ api: { startLiveSession, stopLiveSession, httpStatus } }));
 
 class FailedPeerConnection extends EventTarget {
   iceGatheringState = "complete";
@@ -77,6 +78,17 @@ describe("LiveCameraView (OpenSpec camera-state-routine-triggers 4.3)", () => {
     expect(await screen.findByRole("img", { name: "Latest camera snapshot" })).toHaveAttribute(
       "src", "https://suresight-media.s3.us-east-1.amazonaws.com/snapshot?sig=short-lived",
     );
+  });
+
+  it("shows a Ring 503 as offline and preserves the latest snapshot", async () => {
+    vi.stubGlobal("RTCPeerConnection", FailedPeerConnection);
+    startLiveSession.mockRejectedValue(new Error("Ring returned 503"));
+    httpStatus.mockReturnValue(503);
+    const onOffline = vi.fn();
+    render(<LiveCameraView ticket={ticketWithSnapshot("https://suresight-media.s3.us-east-1.amazonaws.com/snapshot?sig=short-lived")} onOffline={onOffline} />);
+    expect(await screen.findByText("This camera is offline. Here is the latest snapshot.")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Latest camera snapshot" })).toBeInTheDocument();
+    expect(onOffline).toHaveBeenCalledOnce();
   });
 
   it("does not render a snapshot URL that is not HTTPS", async () => {

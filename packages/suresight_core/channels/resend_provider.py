@@ -98,6 +98,22 @@ class ResendEmailProvider:
         subject, text_body, html_body = render_sign_in_code(code)
         return self._send_email(target, subject, text_body, html_body)
 
+    def send_account_deletion_confirmation(
+        self, email: str, connection: Connection[tuple[object, ...]]
+    ) -> ProviderReceipt:
+        """Send a fixed receipt after the account purge has completed."""
+        target = email.strip().lower()
+        if not _valid_email(target):
+            raise ValueError("Account deletion email address is invalid")
+        if _is_suppressed(connection, target):
+            return ProviderReceipt("failed", error_code="email_suppressed")
+        if self._environment in {"local", "development", "staging"} and not _reserve_daily_cap(
+            connection, datetime.now(UTC).date()
+        ):
+            return ProviderReceipt("failed", error_code="resend_daily_cap")
+        subject, text_body, html_body = render_account_deletion_confirmation()
+        return self._send_email(target, subject, text_body, html_body)
+
     def _send_email(
         self, target: str, subject: str, text_body: str, html_body: str
     ) -> ProviderReceipt:
@@ -143,6 +159,7 @@ def render_email(notification: Notification) -> tuple[str, str, str]:
         "message": "A message from SureSight",
         "confirmation": "A SureSight request needs your review",
         "ring_link_lapsed": "Your Ring link needs attention",
+        "condition_alert": "A home condition needs attention",
     }[notification.kind]
     safe_body = html.escape(notification.body)
     return (
@@ -162,6 +179,19 @@ def render_sign_in_code(code: str) -> tuple[str, str, str]:
         "<p>This code expires in 10 minutes.</p></main>"
     )
     return title, text_body, html_body
+
+
+def render_account_deletion_confirmation() -> tuple[str, str, str]:
+    """Render a minimal post-deletion receipt without retaining account details."""
+    title = "Your SureSight data was deleted"
+    message = "Your SureSight account data deletion has completed."
+    return (
+        title,
+        f"{title}\n\n{message}\n\nSureSight",
+        (
+            f"<main><h1>{html.escape(title)}</h1><p>{html.escape(message)}</p><p>SureSight</p></main>"
+        ),
+    )
 
 
 def _valid_email(address: str) -> bool:

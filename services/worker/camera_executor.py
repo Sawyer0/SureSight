@@ -36,6 +36,7 @@ from suresight_core.vision.capture_contracts import (
 from suresight_core.vision.lens_check import LensOutcome, LensResult, check_frame
 from suresight_core.vision.package_detection import package_crop_signature
 from suresight_core.vision.ring_media import RingMediaSource
+from suresight_core.vision.ring_watermark_mask import mask_ring_watermark_corners
 from suresight_core.vision.settings import VisionSettings
 
 logger = logging.getLogger(__name__)
@@ -243,13 +244,14 @@ class RingCameraLookExecutor:
         selected_frame: bytes | None = None
         previous_digest = request.previous_crop_digest
         for frame in captured.frames:
+            analysis_frame = mask_ring_watermark_corners(frame)
             checked = check_frame(
-                frame,
+                analysis_frame,
                 baseline_signature=request.baseline_signature,
                 crop_bbox=request.crop_bbox,
             )
             result = checked
-            selected_frame = frame
+            selected_frame = analysis_frame
             if checked.outcome != LensOutcome.CLEAR:
                 break
             if previous_digest is not None and checked.crop_digest == previous_digest:
@@ -306,15 +308,16 @@ def _package_crop_result(captured: CapturedFrames, request: CameraLookRequest) -
         raise ValueError("Package crop coordinates are required for classification")
     last_result: LensResult | None = None
     for frame in captured.frames:
+        analysis_frame = mask_ring_watermark_corners(frame)
         checked = check_frame(
-            frame,
+            analysis_frame,
             baseline_signature=request.baseline_signature,
             crop_bbox=request.crop_bbox,
         )
         last_result = checked
         if checked.outcome != LensOutcome.CLEAR:
             return PackageCropResult(checked.outcome.value, checked.crop_digest, None)
-        return _encode_package_crop(frame, request.crop_bbox, checked.crop_digest)
+        return _encode_package_crop(analysis_frame, request.crop_bbox, checked.crop_digest)
     if last_result is None:
         return PackageCropResult("CAMERA_CANT_SEE", None, None)
     return PackageCropResult("clear_no_change", last_result.crop_digest, None)

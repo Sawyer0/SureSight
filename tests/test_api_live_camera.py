@@ -228,6 +228,57 @@ async def test_start_rejects_audio_before_consuming_ticket_or_contacting_ring(
 
 
 @pytest.mark.asyncio
+async def test_ring_503_is_returned_as_camera_offline(
+    monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """Assumed: Ring HTTP 503 means the selected camera is offline."""
+    user_id, camera_id, link_id = uuid4(), uuid4(), uuid4()
+
+    def ring(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(503)
+
+    monkeypatch.setattr(live_camera_start, "run_in_threadpool", run_inline)
+    monkeypatch.setattr(
+        live_camera_start,
+        "consume_ticket",
+        lambda *_: LiveCameraTicket(link_id, "stored-camera-id", "battery", "none"),
+    )
+    monkeypatch.setattr(
+        live_camera_start,
+        "discover_selected_camera",
+        lambda *_: DiscoveredCamera(
+            ring_device_id="ring-camera",
+            location_id="location",
+            name="Camera",
+            power_source="battery",
+            is_online=True,
+            is_take=False,
+        ),
+    )
+    monkeypatch.setattr(live_camera_start, "access_token", lambda *_: "ring-secret-test")
+    monkeypatch.setattr(live_camera_start, "fail_ticket", lambda *_: None)
+    app = _api(user_id, ring, suresight_test_keys.text("api-live-camera"))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://suresight"
+    ) as client:
+        response = await client.post(
+            f"/v1/live/{camera_id}/sessions",
+            content=_OFFER,
+            headers={
+                "Content-Type": "application/sdp",
+                "X-SureSight-Live-View-Ticket": _ticket(
+                    user_id, camera_id, suresight_test_keys.text("api-live-camera")
+                ),
+            },
+        )
+    await app.state.ring_http_client.aclose()
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "This camera is offline"
+
+
+@pytest.mark.asyncio
 async def test_start_rejects_ticket_bound_to_another_signed_in_user(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
@@ -296,3 +347,59 @@ async def test_start_rejects_locally_encrypted_camera_before_ring_session(
     await app.state.ring_http_client.aclose()
     assert response.status_code == 503
     assert events == ["consume", "fail"]
+
+
+@pytest.mark.asyncio
+async def test_ring_whep_503_is_reported_as_camera_offline(
+    monkeypatch: pytest.MonkeyPatch,
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """Preserve Ring's offline response as a service-unavailable camera state."""
+    user_id, camera_id, link_id = uuid4(), uuid4(), uuid4()
+    events: list[str] = []
+
+    def ring(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        return httpx.Response(503)
+
+    def consume_ticket(_: Settings, __: LiveViewClaims, ___: datetime) -> LiveCameraTicket:
+        return LiveCameraTicket(link_id, "stored-camera-id", "battery", "none")
+
+    def discover_camera(
+        _: Settings, __: RingSettings, ___: UUID, device_id: str
+    ) -> DiscoveredCamera:
+        return DiscoveredCamera(
+            ring_device_id="ring-camera",
+            location_id="location",
+            name="Camera",
+            power_source="battery",
+            is_online=True,
+            is_take=False,
+        )
+
+    def fail_ticket(_: Settings, __: str) -> None:
+        events.append("failed")
+
+    monkeypatch.setattr(live_camera_start, "run_in_threadpool", run_inline)
+    monkeypatch.setattr(live_camera_start, "consume_ticket", consume_ticket)
+    monkeypatch.setattr(live_camera_start, "discover_selected_camera", discover_camera)
+    monkeypatch.setattr(live_camera_start, "access_token", lambda *_: "ring-secret-test")
+    monkeypatch.setattr(live_camera_start, "fail_ticket", fail_ticket)
+    app = _api(user_id, ring, suresight_test_keys.text("api-live-camera"))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://suresight"
+    ) as client:
+        response = await client.post(
+            f"/v1/live/{camera_id}/sessions",
+            content=_OFFER,
+            headers={
+                "Content-Type": "application/sdp",
+                "X-SureSight-Live-View-Ticket": _ticket(
+                    user_id, camera_id, suresight_test_keys.text("api-live-camera")
+                ),
+            },
+        )
+    await app.state.ring_http_client.aclose()
+    assert response.status_code == 503
+    assert response.json()["detail"] == "This camera is offline"
+    assert events == ["failed"]

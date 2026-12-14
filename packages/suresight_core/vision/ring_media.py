@@ -11,6 +11,7 @@ from urllib.parse import quote
 import httpx
 
 from suresight_core.domain.errors import SureSightError
+from suresight_core.ring.client import RingMediaResponse
 from suresight_core.ring.settings import RingSettings
 from suresight_core.vision.capture_contracts import LiveStreamUrlProvider
 from suresight_core.vision.ffmpeg_capture import FfmpegLiveCapture
@@ -43,13 +44,21 @@ class RingMediaSource:
         self._ring_settings = ring_settings
 
     async def latest_in_range(self, device_id: str, start: datetime, end: datetime) -> bytes | None:
+        image, _ = await self.latest_in_range_with_timestamp(device_id, start, end)
+        return image
+
+    async def latest_in_range_with_timestamp(
+        self, device_id: str, start: datetime, end: datetime
+    ) -> tuple[bytes | None, int | None]:
+        """Read the newest image and Ring's exact capture timestamp when supplied."""
         payload = {
             "type": "latest_in_range",
             "start_timestamp": int(start.timestamp() * 1000),
             "end_timestamp": int(end.timestamp() * 1000),
             "image_options": {"format": "jpeg", "resolution": {"width": 1920, "height": 1080}},
         }
-        return await self._download_image(device_id, payload)
+        response = await self._download_image_with_timestamp(device_id, payload)
+        return response.body, response.captured_at_ms
 
     async def event_history(self, device_id: str, start: datetime) -> tuple[int, ...]:
         client = self._json_client()
@@ -86,7 +95,14 @@ class RingMediaSource:
             ) from error
 
     async def at_timestamp(self, device_id: str, timestamp_ms: int) -> bytes | None:
-        return await self._download_image(
+        image, _ = await self.at_timestamp_with_timestamp(device_id, timestamp_ms)
+        return image
+
+    async def at_timestamp_with_timestamp(
+        self, device_id: str, timestamp_ms: int
+    ) -> tuple[bytes | None, int | None]:
+        """Fetch one image and keep the actual capture timestamp from Ring's headers."""
+        response = await self._download_image_with_timestamp(
             device_id,
             {
                 "type": "at_timestamp",
@@ -97,6 +113,7 @@ class RingMediaSource:
                 },
             },
         )
+        return response.body, response.captured_at_ms
 
     async def recorded_mp4(self, device_id: str, timestamp_ms: int) -> bytes | None:
         return await self.recorded_clip(device_id, timestamp_ms, duration_seconds=5)
@@ -156,6 +173,17 @@ class RingMediaSource:
             payload,
         )
 
+    async def _download_image_with_timestamp(
+        self, device_id: str, payload: Mapping[str, object]
+    ) -> RingMediaResponse:
+        client = self._json_client()
+        return await asyncio.to_thread(
+            client.request_media_response,
+            "POST",
+            f"/v1/devices/{quote(device_id, safe='')}/media/image/download",
+            payload=payload,
+        )
+
     def _json_client(self) -> _RingJsonClient:
         return self._ring_client
 
@@ -164,6 +192,10 @@ class _RingJsonClient(Protocol):
     def request_json(self, method: str, path: str, *, payload: object | None = None) -> object: ...
 
     def request_media(self, method: str, path: str, *, payload: object) -> bytes: ...
+
+    def request_media_response(
+        self, method: str, path: str, *, payload: object
+    ) -> RingMediaResponse: ...
 
     def authorization_token(self) -> str: ...
 

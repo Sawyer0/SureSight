@@ -64,14 +64,19 @@ def solar_fault_after_daily_net(
     )
 
 
-def reconcile_battery_solar_jobs(connection: Connection[tuple[object, ...]], now: datetime) -> int:
+def reconcile_battery_solar_jobs(
+    connection: Connection[tuple[object, ...]], now: datetime, *, enabled: bool = False
+) -> int:
     """Schedule one hourly battery sample job per active Ring home with cameras."""
     _require_utc(now)
+    if not enabled:
+        return 0
     homes = connection.execute(
         """SELECT DISTINCT device.home_id
            FROM app.devices AS device
            JOIN app.ring_links AS link ON link.home_id = device.home_id AND link.status = 'active'
-           WHERE device.power_source = 'battery' OR device.is_solar IS TRUE
+           WHERE device.is_camera IS TRUE
+             AND (device.power_source = 'battery' OR device.is_solar IS TRUE)
            ORDER BY device.home_id"""
     ).fetchall()
     hour_bucket = int(now.timestamp()) // 3600
@@ -104,14 +109,29 @@ def dispatch_battery_solar_sample(
     _require_utc(now)
     if job.home_id is None:
         raise ValueError("Battery sample job has no home")
-    cameras = _load_sample_cameras(connection, job.home_id)
+    if not settings.battery_health_sampling_enabled:
+        return {"status": "skipped_battery_sampling_disabled"}
+    cameras = _load_sample_cameras(connection, job.home_id, now)
     if not cameras:
         return {"status": "skipped_no_battery_cameras"}
+    supported_cameras, unsupported_count = _load_supported_sample_cameras(
+        cameras, settings, ring_settings, job.request_id, ring_request
+    )
+    if not supported_cameras:
+        return {
+            "status": "skipped_battery_capability_unavailable",
+            "cameras_skipped": unsupported_count,
+        }
     weather: tuple[bool, float] | None = None
     weather_unavailable = False
-    if any(camera.is_solar for camera in cameras):
+    if any(camera.is_solar for camera, _response in supported_cameras):
         try:
-            weather = current_hourly_weather(cameras[0], settings, now, weather_getter)
+            weather = current_hourly_weather(
+                next(camera for camera, _response in supported_cameras if camera.is_solar),
+                settings,
+                now,
+                weather_getter,
+            )
         except (RuntimeError, ValueError) as error:
             weather_unavailable = True
             logger.warning(
@@ -123,17 +143,7 @@ def dispatch_battery_solar_sample(
             )
     sample_count = 0
     solar_count = 0
-    for camera in cameras:
-        if ring_request is None:
-            response = _ring_status(
-                settings.database_url,
-                ring_settings,
-                camera.link_id,
-                camera.ring_device_id,
-                job.request_id,
-            )
-        else:
-            response = ring_request(camera.link_id, camera.ring_device_id)
+    for camera, response in supported_cameras:
         percentage = battery_percentage_from_response(response)
         is_daytime, outdoor_temperature = (
             weather if camera.is_solar and weather is not None else (None, None)
@@ -172,9 +182,53 @@ def dispatch_battery_solar_sample(
     return {
         "status": "sampled_weather_unavailable" if weather_unavailable else "sampled",
         "cameras_sampled": sample_count,
+        "cameras_skipped": unsupported_count,
         "solar_days_finalized": solar_count,
         "solar_weather_available": not weather_unavailable,
     }
+
+
+def _load_supported_sample_cameras(
+    cameras: tuple[SampleCamera, ...],
+    settings: Settings,
+    ring_settings: RingSettings,
+    request_id: str,
+    ring_request: RingJsonRequest | None,
+) -> tuple[tuple[tuple[SampleCamera, Mapping[str, object]], ...], int]:
+    supported: list[tuple[SampleCamera, Mapping[str, object]]] = []
+    unsupported_count = 0
+    for camera in cameras:
+        response = _fetch_battery_status(camera, settings, ring_settings, request_id, ring_request)
+        if battery_status_supported(response):
+            supported.append((camera, response))
+            continue
+        unsupported_count += 1
+        logger.info(
+            "battery_health_capability_unavailable",
+            extra={
+                "event": "battery_health_capability_unavailable",
+                "device_id": str(camera.device_id),
+            },
+        )
+    return tuple(supported), unsupported_count
+
+
+def _fetch_battery_status(
+    camera: SampleCamera,
+    settings: Settings,
+    ring_settings: RingSettings,
+    request_id: str,
+    ring_request: RingJsonRequest | None,
+) -> Mapping[str, object]:
+    if ring_request is not None:
+        return ring_request(camera.link_id, camera.ring_device_id)
+    return _ring_status(
+        settings.database_url,
+        ring_settings,
+        camera.link_id,
+        camera.ring_device_id,
+        request_id,
+    )
 
 
 def _update_camera_faults(
@@ -337,7 +391,7 @@ def _finalize_previous_solar_day(
 
 
 def _load_sample_cameras(
-    connection: Connection[tuple[object, ...]], home_id: UUID
+    connection: Connection[tuple[object, ...]], home_id: UUID, now: datetime
 ) -> tuple[SampleCamera, ...]:
     rows = connection.execute(
         """SELECT device.id, device.ring_device_id, device.is_solar,
@@ -345,10 +399,16 @@ def _load_sample_cameras(
            FROM app.devices AS device
            JOIN app.homes AS home ON home.id = device.home_id
            JOIN app.ring_links AS link ON link.home_id = device.home_id AND link.status = 'active'
+           JOIN app.ring_device_coverage AS coverage
+             ON coverage.device_id = device.id AND coverage.home_id = device.home_id
+            AND coverage.coverage_status IN ('active', 'trialing')
+            AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
+            AND coverage.refreshed_at <= %s
            WHERE device.home_id = %s
+             AND device.is_camera IS TRUE
              AND (device.power_source = 'battery' OR device.is_solar IS TRUE)
            ORDER BY device.id""",
-        (home_id,),
+        (now, now, home_id),
     ).fetchall()
     cameras: list[SampleCamera] = []
     for row in rows:
@@ -440,10 +500,20 @@ def _ring_status(
     return cast(Mapping[str, object], response)
 
 
+def battery_status_supported(response: Mapping[str, object]) -> bool:
+    """Return true only when Ring explicitly confirms battery status support."""
+    data = _mapping(response.get("data"), "device status data")
+    attributes = _mapping(data.get("attributes"), "device status attributes")
+    battery_status = _mapping(attributes.get("battery_status"), "battery_status")
+    return battery_status.get("supported") is True
+
+
 def battery_percentage_from_response(response: Mapping[str, object]) -> int:
     data = _mapping(response.get("data"), "device status data")
     attributes = _mapping(data.get("attributes"), "device status attributes")
     battery_status = _mapping(attributes.get("battery_status"), "battery_status")
+    if battery_status.get("supported") is not True:
+        raise RuntimeError("Ring battery_status.supported is not true")
     percentage = battery_status.get("percentage")
     if (
         not isinstance(percentage, int)

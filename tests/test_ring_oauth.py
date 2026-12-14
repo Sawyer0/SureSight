@@ -8,7 +8,7 @@ import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Literal
+from typing import Literal, cast
 from unittest.mock import patch
 from urllib.parse import parse_qs
 from uuid import UUID, uuid4
@@ -22,7 +22,7 @@ from services.api.main import create_app
 from services.api.routes.ring_oauth import RingOAuthRoutes
 from services.api.routes.ring_oauth_contract import LinkRequest
 from services.api.settings import Settings as ApiSettings
-from services.worker.confirmation_expiry import sweep_expired_confirmations
+from services.worker.ring_token_expiry import sweep_expired_ring_tokens
 from services.worker.settings import Settings as WorkerSettings
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
@@ -41,6 +41,7 @@ pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
 _ACCOUNT_ID = "ring-account-integration-test"
 _CAMERA_ID = "ring-camera-integration-test"
+_UNCOVERED_CAMERA_ID = "ring-camera-uncovered-integration-test"
 _LOCATION_ID = "ring-location-integration-test"
 
 
@@ -73,11 +74,14 @@ class RingServerState:
             form = parse_qs(body.decode("ascii"))
             if self.expired_code or form.get("code") == ["expired-code"]:
                 return 400, {"error": "invalid_grant"}
-            return 200, {
-                "access_token": "synthetic-access-token",
-                "refresh_token": "synthetic-refresh-token",
-                "expires_in": 3600,
-            }
+            return 200, cast(
+                object,
+                {
+                    "access_token": "synthetic-access-token",
+                    "refresh_token": "synthetic-refresh-token",
+                    "expires_in": 3600,
+                },
+            )
         if path == "/v1/accounts/me/app-integrations":
             with self.lock:
                 self.integration_methods.append("POST")
@@ -92,20 +96,76 @@ class RingServerState:
             if self.user_error_status is not None:
                 return self.user_error_status, {"error": "Ring account unavailable"}
             return 200, {"data": {"type": "users", "id": _ACCOUNT_ID}}
-        if path == "/v1/devices":
+        if path.startswith("/v1/devices?include="):
             self.device_inventory_requests += 1
-            return 200, {
-                "data": [
-                    {
-                        "type": "devices",
-                        "id": _CAMERA_ID,
-                        "attributes": {"name": "Entry camera"},
-                        "relationships": {
-                            "location": {"data": {"type": "locations", "id": _LOCATION_ID}}
+            return 200, cast(
+                object,
+                {
+                    "data": [
+                        {
+                            "type": "devices",
+                            "id": _CAMERA_ID,
+                            "attributes": {"name": "Entry camera"},
+                            "relationships": {
+                                "location": {"data": {"type": "locations", "id": _LOCATION_ID}},
+                                "capabilities": {
+                                    "data": {
+                                        "type": "device-capabilities",
+                                        "id": "camera-capabilities",
+                                    }
+                                },
+                            },
                         },
-                    }
-                ]
-            }
+                        {
+                            "type": "devices",
+                            "id": _UNCOVERED_CAMERA_ID,
+                            "attributes": {"name": "Side camera"},
+                            "relationships": {
+                                "location": {"data": {"type": "locations", "id": _LOCATION_ID}},
+                                "capabilities": {
+                                    "data": {
+                                        "type": "device-capabilities",
+                                        "id": "uncovered-camera-capabilities",
+                                    }
+                                },
+                            },
+                        },
+                    ],
+                    "included": [
+                        {
+                            "type": "device-capabilities",
+                            "id": "camera-capabilities",
+                            "attributes": {"video": {"max_resolution": 1080, "codecs": ["AVC"]}},
+                        },
+                        {
+                            "type": "device-capabilities",
+                            "id": "uncovered-camera-capabilities",
+                            "attributes": {"video": {"max_resolution": 1080, "codecs": ["AVC"]}},
+                        },
+                    ],
+                },
+            )
+        if path == "/v1/accounts/me/subscriptions":
+            return 200, cast(
+                object,
+                {
+                    "data": [
+                        {
+                            "type": "subscriptions",
+                            "id": "camera-subscription",
+                            "attributes": {
+                                "sub_type": "paid",
+                                "status": "active",
+                                "plan_id": "plan",
+                            },
+                            "relationships": {
+                                "devices": {"data": [{"type": "devices", "id": _CAMERA_ID}]},
+                                "locations": {"data": []},
+                            },
+                        }
+                    ]
+                },
+            )
         if path == f"/v1/devices/{_CAMERA_ID}/status":
             return 200, {
                 "data": {
@@ -350,6 +410,41 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     assert staged[1] is not None
     assert link == (_ACCOUNT_ID, _LOCATION_ID, "active")
     assert camera == (_CAMERA_ID, "wired")
+
+
+def test_managed_camera_list_includes_uncovered_devices_without_enabling_add(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """OpenSpec pivot-ring-alexa-camera-health: uncovered cameras are clearly identified."""
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        candidates = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+        )
+        assert candidates.status_code == 200, candidates.text
+        assert [camera["device_id"] for camera in candidates.json()["cameras"]] == [_CAMERA_ID]
+        response_status, response_text, _ = _claim_link(client, settings, home_id)
+        assert response_status == 200, response_text
+
+        response = client.get(f"/homes/{home_id}/ring/cameras")
+
+    assert response.status_code == 200, response.text
+    cameras = {camera["device_id"]: camera for camera in response.json()["cameras"]}
+    assert cameras[_CAMERA_ID]["subscription_covered"] is True
+    assert cameras[_CAMERA_ID]["added_to_suresight"] is True
+    assert cameras[_UNCOVERED_CAMERA_ID]["subscription_covered"] is False
+    assert cameras[_UNCOVERED_CAMERA_ID]["added_to_suresight"] is False
 
 
 def test_ring_integration_completion_retries_after_post_link_patch_failure(
@@ -705,18 +800,12 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
     worker_settings = WorkerSettings(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
-        agent_internal_url="http://agent.invalid",
-        agent_internal_token=suresight_test_keys.secret("agent-internal-token"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
 
-    deleted = sweep_expired_confirmations(
-        worker_settings,
-        now,
-        resume=lambda _settings, _confirmation: None,
-    )
+    deleted = sweep_expired_ring_tokens(worker_settings, now)
 
-    assert deleted == 0
+    assert deleted == 1
     with connect(database_url) as connection:
         row = connection.execute(
             "SELECT 1 FROM app.unclaimed_ring_tokens WHERE id = %s", (token_id,)

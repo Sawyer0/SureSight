@@ -210,6 +210,45 @@ def apply_resident_camera_preferences(
     )
 
 
+def apply_account_holder_camera_preferences(
+    connection: Connection[tuple[object, ...]],
+    *,
+    home_id: UUID,
+    device_id: UUID,
+    actor_member_id: UUID,
+    actor_user_id: UUID,
+    params: Mapping[str, object],
+    now: datetime,
+) -> None:
+    """Apply account-holder camera preferences and audit verified session identity."""
+    actor = connection.execute(
+        """SELECT member.user_id, member.role, member.is_person_at_home,
+                  home.holder_user_id
+           FROM app.members AS member JOIN app.homes AS home ON home.id = member.home_id
+           WHERE member.id = %s AND member.home_id = %s
+             AND member.invite_status = 'accepted' FOR SHARE OF member, home""",
+        (actor_member_id, home_id),
+    ).fetchone()
+    if (
+        actor is None
+        or actor[0] != actor_user_id
+        or actor[1] != "holder"
+        or actor[3] != actor_user_id
+        or type(actor[2]) is not bool
+    ):
+        raise ChangeApplicationError(
+            "FORBIDDEN_ROLE", "An active account-holder session is required"
+        )
+    snapshots = update_camera_virtual_sensors(connection, home_id, device_id, params, now)
+    connection.execute(
+        """INSERT INTO app.direct_action_audit (
+               home_id, actor_member_id, actor_user_id, actor_role,
+               actor_is_person_at_home, action_type, detail
+           ) VALUES (%s, %s, %s, 'holder', %s, 'set_camera_virtual_sensors', %s)""",
+        (home_id, actor_member_id, actor_user_id, actor[2], Jsonb({"targets": snapshots})),
+    )
+
+
 def _camera_virtual_sensor_updates(
     connection: Connection[tuple[object, ...]],
     home_id: UUID,

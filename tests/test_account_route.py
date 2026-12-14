@@ -17,6 +17,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from support_keys import SureSightTestKeys
+from suresight_core.channels.delivery_types import ProviderReceipt
 from test_account_media import stubbed_s3_client
 
 
@@ -34,13 +35,27 @@ class NoopConnection:
         assert params
 
 
+class FakeAccountDeletionEmailSender:
+    def __init__(self) -> None:
+        self.recipients: list[str] = []
+
+    def send_account_deletion_confirmation(self, email: str, connection: object) -> ProviderReceipt:
+        self.recipients.append(email)
+        return ProviderReceipt("sent", "provider-message")
+
+    def execute(self, query: str, params: tuple[object, ...]) -> None:
+        assert "web_sessions" in query
+        assert params
+
+
 def test_account_purge_logs_request_and_returns_success_only_after_s3(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
     user_id = UUID("00000000-0000-4000-8000-000000000004")
     home_id = UUID("00000000-0000-4000-8000-000000000005")
-    confirmation_id = UUID("00000000-0000-4000-8000-000000000006")
+    email = "holder@example.test"
+    email_sender = FakeAccountDeletionEmailSender()
     media_client, stubber = stubbed_s3_client()
     bucket = "suresight-test-media"
     events: list[str] = []
@@ -56,28 +71,26 @@ def test_account_purge_logs_request_and_returns_success_only_after_s3(
             {"Bucket": bucket, "Prefix": f"homes/{home_id}/"},
         )
 
-        def approved_holder_context(
+        def account_holder_context(
             settings: Settings,
             selected_home_id: UUID,
-            selected_confirmation_id: UUID,
             selected_user_id: UUID,
-        ) -> tuple[tuple[str, ...], UUID | None]:
-            assert (selected_home_id, selected_confirmation_id, selected_user_id) == (
+        ) -> tuple[tuple[str, ...], UUID | None, str]:
+            assert (selected_home_id, selected_user_id) == (
                 home_id,
-                confirmation_id,
                 user_id,
             )
-            return (), None
+            return (), None, email
 
         def delete_checkpoints(settings: Settings, thread_ids: tuple[str, ...]) -> None:
             assert not thread_ids
 
         def purge_app_home(
-            settings: Settings, selected_home_id: UUID, selected_confirmation_id: UUID
+            settings: Settings, selected_home_id: UUID, selected_user_id: UUID
         ) -> None:
-            assert (selected_home_id, selected_confirmation_id) == (home_id, confirmation_id)
+            assert (selected_home_id, selected_user_id) == (home_id, user_id)
 
-        monkeypatch.setattr(account, "_approved_holder_context", approved_holder_context)
+        monkeypatch.setattr(account, "_account_holder_context", account_holder_context)
         monkeypatch.setattr(account, "_delete_checkpoints", delete_checkpoints)
         monkeypatch.setattr(account, "_purge_app_home", purge_app_home)
 
@@ -96,7 +109,7 @@ def test_account_purge_logs_request_and_returns_success_only_after_s3(
             aws_region="us-east-1",
         )
         app = FastAPI()
-        register_account_routes(app, settings, s3_client=media_client)
+        register_account_routes(app, settings, s3_client=media_client, email_sender=email_sender)
 
         request = Request(
             {
@@ -116,12 +129,14 @@ def test_account_purge_logs_request_and_returns_success_only_after_s3(
         )
         response = Response()
         result = endpoint(
-            AccountDeletionRequest(home_id=home_id, confirmation_id=confirmation_id),
+            AccountDeletionRequest(home_id=home_id, confirmation_phrase="DELETE MY DATA"),
             request,
             response,
         )
     assert result["status"] == "deleted"
     assert result["deleted_media_objects"] == 0
+    assert result["confirmation_email_sent"] is True
+    assert email_sender.recipients == [email]
     assert "Ring Appstore" in str(result["message"])
     assert "suresight_session" in response.headers["set-cookie"]
     assert events == ["account_purge_requested", "account_purge_completed"]

@@ -160,24 +160,22 @@ def test_database_pool_uses_pooler_safe_connection_options(
         pool.close()
 
 
-def test_mcp_tool_pool_router_uses_readonly_and_readwrite_roles() -> None:
-    """The fixed MCP tool mapping connects with the least-privilege DB roles."""
+def test_mcp_read_tools_use_readonly_role() -> None:
+    """Every exposed camera and home tool receives only the read-only database role."""
     base_dsn = DatabaseSettings.load().database_url
     pools = ToolDatabasePools(
         make_conninfo(base_dsn, user="suresight_ro"),
         make_conninfo(base_dsn, user="suresight_rw"),
     )
     try:
-        with pools.for_tool("home_read").connection() as connection:
-            assert connection.execute("SELECT current_user").fetchone() == ("suresight_ro",)
-            with pytest.raises(InsufficientPrivilege):
-                connection.execute(
-                    "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
-                    (uuid4(), "MCP pool role probe"),
-                )
-
-        with pools.for_tool("change").connection() as connection:
-            assert connection.execute("SELECT current_user").fetchone() == ("suresight_rw",)
+        for tool_name in ("home_read", "camera_check", "media_get"):
+            with pools.for_tool(tool_name).connection() as connection:
+                assert connection.execute("SELECT current_user").fetchone() == ("suresight_ro",)
+                with pytest.raises(InsufficientPrivilege):
+                    connection.execute(
+                        "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
+                        (uuid4(), f"{tool_name} MCP role probe"),
+                    )
 
         with pytest.raises(ValueError, match="No database role is configured"):
             pools.for_tool("unknown_tool")

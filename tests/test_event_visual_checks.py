@@ -32,9 +32,19 @@ class _Cursor:
 
 
 class _Connection:
-    def __init__(self, camera_row: tuple[object, ...], recipient_row: tuple[object, ...]) -> None:
+    def __init__(
+        self,
+        camera_row: tuple[object, ...],
+        recipient_row: tuple[object, ...],
+        coverage_row: tuple[object, ...] | None = None,
+    ) -> None:
         self.camera_row = camera_row
         self.recipient_row = recipient_row
+        self.coverage_row = coverage_row or (
+            "active",
+            datetime(2026, 12, 12, 10, 31, tzinfo=UTC),
+            datetime(2026, 12, 12, 10, 31, tzinfo=UTC),
+        )
         self.queries: list[str] = []
 
     @contextmanager
@@ -44,6 +54,8 @@ class _Connection:
     def execute(self, query: object, params: object) -> _Cursor:
         text_query = str(query)
         self.queries.append(text_query)
+        if "ring_device_coverage" in text_query:
+            return _Cursor(self.coverage_row)
         if "SELECT device.id, device.name" in text_query:
             return _Cursor(self.camera_row)
         if "SELECT id, role, can_look_in FROM app.members" in text_query:
@@ -147,6 +159,42 @@ def test_event_visual_check_requests_event_frame_and_sends_camera_scoped_answer(
     assert notices
     assert "Front door (cam-1)" in cast(str, notices[0][5])
     assert "PRESENT" not in cast(str, notices[0][5])
+
+
+def test_event_visual_check_skips_model_and_alert_when_coverage_is_expired() -> None:
+    """OpenSpec task 2.3: expired Ring coverage blocks camera checks and alerts."""
+    home_id, device_id, member_id = uuid4(), uuid4(), uuid4()
+    stale = datetime(2026, 12, 11, 9, 30, tzinfo=UTC)
+    connection = _Connection(
+        (
+            device_id,
+            "Front door",
+            "cam-1",
+            "ring-camera-1",
+            "wired",
+            "none",
+            None,
+            [member_id],
+        ),
+        (member_id, "holder", False),
+        ("active", stale, stale),
+    )
+    executor = _Executor(
+        CameraLookResult("completed", "PRESENT", None, "frame-digest", None, "PRESENT")
+    )
+
+    result = dispatch_camera_event_check(
+        cast(Connection[tuple[object, ...]], connection),
+        _job(home_id, device_id, "event-expired"),
+        datetime(2026, 12, 12, 10, 31, tzinfo=UTC),
+        cast(CameraLookExecutor, executor),
+        cast(dict[Channel, NotificationProvider], {}),
+        cast(Settings, object()),
+        WorkerMetrics(),
+    )
+
+    assert result == {"status": "skipped_coverage_unavailable"}
+    assert executor.request is None
 
 
 @pytest.mark.parametrize(

@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from psycopg import Connection
 from services.worker.camera_sweep_jobs import dispatch_nightly_sweep, terminal_camera_child
 from services.worker.settings import Settings as WorkerSettings
 
-from support_keys import SureSightTestKeys
 from suresight_core.jobs.worker_jobs import (
     claim_worker_job,
     complete_worker_job,
@@ -18,14 +17,10 @@ from suresight_core.jobs.worker_jobs import (
 )
 
 
-def camera_worker_settings(
-    database_url: str, suresight_test_keys: SureSightTestKeys, *, cache_minutes: int = 720
-) -> WorkerSettings:
+def camera_worker_settings(database_url: str, *, cache_minutes: int = 720) -> WorkerSettings:
     return WorkerSettings(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
-        agent_internal_url="http://agent.invalid",
-        agent_internal_token=suresight_test_keys.secret("agent-internal-token"),
         weather_user_agent="SureSight integration test/0.1 (test@example.invalid)",
         weather_grid_cache_ttl_minutes=cache_minutes,
         worker_id=f"camera-test-{uuid4()}",
@@ -42,8 +37,8 @@ def add_camera(
     device_id = uuid4()
     connection.execute(
         """INSERT INTO app.devices
-           (id, home_id, ring_device_id, short_ref, name, encryption_mode, is_online)
-           VALUES (%s, %s, %s, %s, 'Test camera', %s, %s)""",
+           (id, home_id, ring_device_id, short_ref, name, encryption_mode, is_online, is_camera)
+           VALUES (%s, %s, %s, %s, 'Test camera', %s, %s, TRUE)""",
         (
             device_id,
             home_id,
@@ -51,6 +46,21 @@ def add_camera(
             f"cam-{device_id}",
             "take" if take else "none",
             online,
+        ),
+    )
+    coverage_time = datetime(2026, 12, 9, 12, tzinfo=UTC)
+    connection.execute(
+        """INSERT INTO app.ring_device_coverage
+           (device_id, home_id, ring_device_id, ring_location_id, coverage_status,
+            source_updated_at, refreshed_at)
+           VALUES (%s, %s, %s, %s, 'active', %s, %s)""",
+        (
+            device_id,
+            home_id,
+            f"ring-{device_id}",
+            f"test-location-{home_id}",
+            coverage_time,
+            coverage_time,
         ),
     )
     return device_id

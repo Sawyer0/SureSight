@@ -21,7 +21,7 @@ def test_confirmation_result_uses_2026_url_mode_and_opaque_resume_state() -> Non
         confirmation_id,
         elicitation_id=elicitation_id,
         app_origin="https://app.suresight.example/",
-        message="Approve the updated check-in schedule.",
+        message="Review the camera status update.",
     )
 
     assert isinstance(result, InputRequiredToolResult)
@@ -31,7 +31,7 @@ def test_confirmation_result_uses_2026_url_mode_and_opaque_resume_state() -> Non
         elicitation_id: ElicitRequest(
             params=ElicitRequestURLParams(
                 mode="url",
-                message="Approve the updated check-in schedule.",
+                message="Review the camera status update.",
                 url=f"https://app.suresight.example/confirm/{confirmation_id}",
             )
         )
@@ -41,7 +41,7 @@ def test_confirmation_result_uses_2026_url_mode_and_opaque_resume_state() -> Non
     responses = _build_responses(
         cast(dict[str, ElicitRequest], {elicitation_id: requests[elicitation_id]}),
         {elicitation_id: {"action": "accept"}},
-        "change",
+        "camera_check",
     )
     assert tuple(responses) == (elicitation_id,)
 

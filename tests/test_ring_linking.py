@@ -53,22 +53,50 @@ def ring_device_api() -> Iterator[tuple[str, RingDeviceState]]:
     class RingDeviceHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             state.paths.append(self.path)
-            if self.path == "/v1/devices":
+            if self.path == "/v1/devices?include=capabilities,status":
                 payload: object = {
                     "data": [
                         {
                             "type": "devices",
                             "id": _CAMERA_ID,
                             "attributes": {"name": "Front Door"},
-                            "relationships": {"location": {"data": {"id": "ring-location-test"}}},
+                            "relationships": {
+                                "location": {"data": {"id": "ring-location-test"}},
+                                "capabilities": {
+                                    "data": {
+                                        "type": "device-capabilities",
+                                        "id": "camera-capabilities",
+                                    }
+                                },
+                            },
                         },
                         {
                             "type": "devices",
                             "id": _SENSOR_ID,
                             "attributes": {"name": "Entry Contact"},
-                            "relationships": {"location": {"data": {"id": "ring-location-test"}}},
+                            "relationships": {
+                                "location": {"data": {"id": "ring-location-test"}},
+                                "capabilities": {
+                                    "data": {
+                                        "type": "device-capabilities",
+                                        "id": "sensor-capabilities",
+                                    }
+                                },
+                            },
                         },
-                    ]
+                    ],
+                    "included": [
+                        {
+                            "type": "device-capabilities",
+                            "id": "camera-capabilities",
+                            "attributes": {"video": {"max_resolution": 1080, "codecs": ["H264"]}},
+                        },
+                        {
+                            "type": "device-capabilities",
+                            "id": "sensor-capabilities",
+                            "attributes": {"motion_detection": {"supported": True}},
+                        },
+                    ],
                 }
             elif self.path == f"/v1/devices/{_CAMERA_ID}/status":
                 payload = {
@@ -207,7 +235,7 @@ def test_sync_devices_persists_only_explicitly_mapped_cameras(
     assert row[1:] == ("cam-1", "Front Door", "battery", "take", True, now)
     assert sensor_count == (0,)
     assert state.paths == [
-        "/v1/devices",
+        "/v1/devices?include=capabilities,status",
         f"/v1/devices/{_CAMERA_ID}/status",
         f"/v1/devices/{_CAMERA_ID}/configurations",
     ]
@@ -234,7 +262,7 @@ def test_sync_devices_rejects_unavailable_mapping_before_database_write(
         )
 
     assert raised.value.code == "RING_DEVICE_NOT_AVAILABLE"
-    assert state.paths == ["/v1/devices"]
+    assert state.paths == ["/v1/devices?include=capabilities,status"]
     with connect(dsn) as connection:
         count = connection.execute(
             "SELECT count(*) FROM app.devices WHERE home_id = %s",

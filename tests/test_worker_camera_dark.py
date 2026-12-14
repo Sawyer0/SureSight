@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from psycopg import Connection
@@ -142,6 +142,17 @@ def test_nightly_camera_lens_results_update_virtual_sensors(
         "update_virtual_sensor",
         _transition_recorder(transitions),
     )
+
+    def ignore_open_alert(_connection: Connection[tuple[object, ...]], **_kwargs: object) -> UUID:
+        return uuid4()
+
+    def ignore_resolved_alert(
+        _connection: Connection[tuple[object, ...]], **_kwargs: object
+    ) -> None:
+        return None
+
+    monkeypatch.setattr(camera_dark, "open_condition_alert", ignore_open_alert)
+    monkeypatch.setattr(camera_dark, "resolve_condition_alert", ignore_resolved_alert)
     connection = FakeConnection((uuid4(), 2))
     job = _job()
     now = datetime(2026, 12, 9, tzinfo=UTC)

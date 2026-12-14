@@ -35,7 +35,8 @@ def dispatch_nightly_sweep(
     deadline = payload_datetime(job.payload, "deadline")
     with connection.transaction():
         devices = connection.execute(
-            """SELECT id FROM app.devices WHERE home_id = %s AND checks_enabled IS TRUE
+            """SELECT id FROM app.devices WHERE home_id = %s AND is_camera IS TRUE
+               AND checks_enabled IS TRUE
                ORDER BY id""",
             (job.home_id,),
         ).fetchall()

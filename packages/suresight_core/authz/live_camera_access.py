@@ -20,7 +20,9 @@ def live_camera_access_error(
     app_env: str,
     staging_override: bool,
 ) -> str | None:
-    """Recheck subscription, access level, resident flag, look-in grant, and consent."""
+    """Recheck holder membership, subscription, resident consent, and pause state."""
+    if role != "holder":
+        return "LIVE_VIEW_UNAUTHORIZED"
     row = connection.execute(
         """SELECT member.role, member.can_look_in, member.is_person_at_home,
                   home.subscription_status,
@@ -49,7 +51,8 @@ def live_camera_access_error(
         consented,
     ) = row
     if (
-        current_role != role
+        current_role != "holder"
+        or current_role != role
         or not isinstance(current_can_look_in, bool)
         or type(current_is_person_at_home) is not bool
         or current_is_person_at_home != is_person_at_home
@@ -61,12 +64,6 @@ def live_camera_access_error(
         subscription_status, app_env=app_env, staging_override=staging_override
     ):
         return "SUBSCRIPTION_INACTIVE"
-    if (
-        role != "holder"
-        and not is_person_at_home
-        and not (role in {"manager", "circle_member"} and current_can_look_in)
-    ):
-        return "NOT_ALLOWED"
     if unpaused is not True:
         return "LOOK_IN_PAUSED"
     if consented is not True:

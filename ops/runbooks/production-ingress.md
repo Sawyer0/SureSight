@@ -53,6 +53,23 @@ Check GET requests to these paths and POST requests to adjacent paths as
 ordinary rate-rule traffic. The WAF exception does not grant application
 access or bypass callback authentication.
 
+## Account-holder boundary and deletion
+
+V1 has one verified account holder for each home. There are no circle
+invitations, manager or resident roles, SMS escalation, or second-person
+approval flows. The holder can request deletion from the web app after typing
+`DELETE MY DATA`; the API derives the holder from the verified session. The
+deletion removes SureSight home records, agent checkpoints, and stored media,
+revokes web sessions, attempts Ring unlinking, and sends a confirmation email.
+It does not delete the holder's Ring account. If unlinking fails, the response
+instructs the holder to remove SureSight from Ring Appstore linked apps.
+
+If deletion reports an incomplete purge, investigate API logs using the
+request ID and home ID. Do not manually mark deletion complete while media,
+checkpoint, or application records remain. If the deletion succeeded but the
+confirmation email failed, the response reports that separately; investigate
+the configured email delivery path without restoring deleted data.
+
 ## Rollback
 
 If blocking affects legitimate requests, update the stack to

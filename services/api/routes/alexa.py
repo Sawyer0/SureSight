@@ -17,8 +17,6 @@ from services.api.alexa_verification import (
 )
 from services.api.settings import Settings
 
-from suresight_core.alexa.progressive import AlexaProgressiveClient
-from suresight_core.alexa.reminders import AlexaApiError, AlexaRemindersClient
 from suresight_core.alexa.request_models import AlexaEnvelope
 from suresight_core.domain.errors import SureSightError
 
@@ -34,17 +32,13 @@ def register_alexa_routes(
     settings: Settings,
     *,
     signature_verifier: SignatureVerifier = verify_alexa_signature,
-    reminders: AlexaRemindersClient | None = None,
-    progressive: AlexaProgressiveClient | None = None,
 ) -> None:
     """Register `/alexa` directly on FastAPI; no Next.js API route is involved."""
-    reminder_client = reminders or AlexaRemindersClient()
-    progressive_client = progressive or AlexaProgressiveClient()
 
     @app.post("/alexa")
     async def receive_alexa_request(request: Request) -> dict[str, object]:
         envelope = await _verify_request(request, settings, signature_verifier)
-        return await _dispatch_safely(settings, envelope, reminder_client, progressive_client)
+        return await _dispatch_safely(settings, envelope)
 
 
 async def _verify_request(
@@ -81,13 +75,11 @@ async def _verify_request(
 async def _dispatch_safely(
     settings: Settings,
     envelope: AlexaEnvelope,
-    reminders: AlexaRemindersClient,
-    progressive: AlexaProgressiveClient,
 ) -> dict[str, object]:
     """Translate domain and integration failures into privacy-safe speech."""
     try:
         return await asyncio.wait_for(
-            dispatch_alexa_request(settings, envelope, reminders, progressive),
+            dispatch_alexa_request(settings, envelope),
             timeout=ALEXA_RESPONSE_TIMEOUT_SECONDS,
         )
     except TimeoutError:
@@ -98,7 +90,7 @@ async def _dispatch_safely(
         return response("I could not complete that request just now. Please try again.")
     except SureSightError as error:
         return _suresight_error_response(error)
-    except (ValueError, AlexaApiError) as error:
+    except ValueError as error:
         logger.info(
             "alexa_request_rejected",
             extra={"event": "alexa_request_rejected", "reason": type(error).__name__},
@@ -115,11 +107,9 @@ async def _dispatch_safely(
 
 def _suresight_error_response(error: SureSightError) -> dict[str, object]:
     if error.code == "CONSENT_PENDING":
-        return response(
-            "Check-ins or camera look-in are off until you accept consent in the companion app."
-        )
+        return response("Camera look-in is off until you accept consent in the companion app.")
     if error.code == "NOT_FOUND":
-        return response("There is no check-in waiting for an answer.")
+        return response("I could not find that camera or request.")
     logger.info(
         "alexa_action_rejected",
         extra={"event": "alexa_action_rejected", "code": error.code},

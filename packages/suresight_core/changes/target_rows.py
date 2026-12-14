@@ -141,7 +141,8 @@ def resolve_device(
     row = connection.execute(
         """
         SELECT id FROM app.devices
-        WHERE home_id = %s AND (short_ref = %s OR id = %s)
+        WHERE home_id = %s AND is_camera IS TRUE
+          AND (short_ref = %s OR id = %s)
         FOR UPDATE
         """,
         (home_id, reference, candidate),

@@ -36,12 +36,10 @@ def _ring_settings(suresight_test_keys: SureSightTestKeys) -> RingSettings:
     )
 
 
-def _worker_settings(suresight_test_keys: SureSightTestKeys, database_url: str) -> WorkerSettings:
+def _worker_settings(database_url: str) -> WorkerSettings:
     return WorkerSettings(
         database_url=database_url,
         app_alembic_head="020_camera_consent_read_access",
-        agent_internal_url="http://agent.invalid",
-        agent_internal_token=suresight_test_keys.secret("agent-internal-token"),
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
 
@@ -113,7 +111,7 @@ def test_motion_event_enqueues_one_immediate_watch_job_with_source_request_id(
         assert followup[0] == event_request_id
 
     try:
-        worker_settings = _worker_settings(suresight_test_keys, database_url)
+        worker_settings = _worker_settings(database_url)
         assert process_one_ring_webhook_followup(
             worker_settings,
             _ring_settings(suresight_test_keys),

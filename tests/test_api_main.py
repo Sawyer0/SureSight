@@ -1,4 +1,6 @@
-"""API lifespan configuration for Ring's dedicated HTTP transport."""
+"""API lifespan and V1 surface for Ring and single-holder-home-account."""
+
+# openspec/changes/pivot-ring-alexa-camera-health/specs/single-holder-home-account/spec.md
 
 from __future__ import annotations
 
@@ -6,6 +8,7 @@ import asyncio
 
 import httpx
 import pytest
+from fastapi.routing import APIRoute
 from pydantic import SecretStr
 from services.api import main as api_main
 from services.api.settings import Settings
@@ -54,16 +57,39 @@ async def test_lifespan_routes_ring_http_client_through_static_egress_proxy(
     )
 
     async with app.router.lifespan_context(app):
-        assert app.state.ring_http_client is not app.state.agent_http_client
-        assert proxy_urls == [None, "https://egress.example"]
+        assert app.state.ring_http_client is not None
+        assert proxy_urls == ["https://egress.example"]
 
 
 @pytest.mark.asyncio
-async def test_lifespan_without_ring_keeps_agent_client_only() -> None:
+async def test_lifespan_without_ring_does_not_start_an_agent_client() -> None:
     app = api_main.create_app(
         Settings(database_url="postgresql://localhost/test", app_alembic_head="head")
     )
 
     async with app.router.lifespan_context(app):
-        assert hasattr(app.state, "agent_http_client")
+        assert not hasattr(app.state, "agent_http_client")
         assert not hasattr(app.state, "ring_http_client")
+
+
+def test_v1_api_does_not_register_cut_household_workflows() -> None:
+    """The single-holder spec excludes check-in, SMS, and approval routes."""
+    app = api_main.create_app(
+        Settings(database_url="postgresql://localhost/test", app_alembic_head="head")
+    )
+    paths = {route.path for route in app.routes if isinstance(route, APIRoute)}
+
+    assert "/home/status" in paths
+    assert "/homes/{home_id}/camera-dashboard" in paths
+    assert "/homes/{home_id}/cameras/{device_id}/accept-view" in paths
+    assert "/homes/{home_id}/cameras/{device_id}/live-ticket" in paths
+    assert "/homes/{home_id}/activity" in paths
+    assert "/homes/{home_id}/checkins" not in paths
+    assert "/homes/{home_id}/checkins/extra" not in paths
+    assert "/homes/{home_id}/consent/virtual-sensors" in paths
+    assert "/auth/phone-challenge" not in paths
+    assert "/auth/phone-verify" not in paths
+    assert "/sms/inbound" not in paths
+    assert "/confirm/{confirmation_id}" not in paths
+    assert "/chat" not in paths
+    assert "/homes/{home_id}/package-watch/cameras/{device_id}" in paths

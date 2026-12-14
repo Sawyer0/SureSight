@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
@@ -31,21 +31,36 @@ class CameraRecord:
 def select_cameras(
     pool: ConnectionPool[Connection[tuple[object, ...]]], home_id: UUID, selector: str
 ) -> list[CameraRecord]:
-    """Read only cameras from the verified home by short ref or the `all` selector."""
+    """Read cameras with current Ring coverage from the verified home."""
     with pool.connection() as connection:
+        coverage_join = """JOIN app.ring_device_coverage AS coverage
+                          ON coverage.device_id = device.id
+                         AND coverage.home_id = device.home_id
+                         AND coverage.coverage_status IN ('active', 'trialing')
+                         AND coverage.refreshed_at >= %s - INTERVAL '24 hours'
+                         AND coverage.refreshed_at <= %s"""
+        now = datetime.now(UTC)
         if selector.casefold() == "all":
             rows = connection.execute(
-                """SELECT id, short_ref, name, ring_device_id, power_source,
-                          encryption_mode, is_online, last_seen_at, day_baseline_sig
-                   FROM app.devices WHERE home_id = %s ORDER BY short_ref""",
-                (home_id,),
+                f"""SELECT device.id, device.short_ref, device.name,
+                          device.ring_device_id, device.power_source,
+                          device.encryption_mode, device.is_online,
+                          device.last_seen_at, device.day_baseline_sig
+                   FROM app.devices AS device
+                   {coverage_join}
+                   WHERE device.home_id = %s ORDER BY device.short_ref""",
+                (now, now, home_id),
             ).fetchall()
         else:
             rows = connection.execute(
-                """SELECT id, short_ref, name, ring_device_id, power_source,
-                          encryption_mode, is_online, last_seen_at, day_baseline_sig
-                   FROM app.devices WHERE home_id = %s AND short_ref = %s""",
-                (home_id, selector),
+                f"""SELECT device.id, device.short_ref, device.name,
+                          device.ring_device_id, device.power_source,
+                          device.encryption_mode, device.is_online,
+                          device.last_seen_at, device.day_baseline_sig
+                   FROM app.devices AS device
+                   {coverage_join}
+                   WHERE device.home_id = %s AND device.short_ref = %s""",
+                (now, now, home_id, selector),
             ).fetchall()
     return [_camera_record(row, home_id) for row in rows]
 

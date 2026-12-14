@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import cast
 from urllib.parse import quote, urlsplit
 from uuid import UUID
 
@@ -186,10 +185,10 @@ def notify_live_view_owner(
 
 
 def _ticket_role(role: str) -> LiveViewRole:
-    """Narrow authenticated role values to roles eligible for live viewing."""
-    if role not in {"holder", "manager", "circle_member"}:
-        raise SureSightError("FORBIDDEN_ROLE", "This member cannot start live camera viewing")
-    return cast(LiveViewRole, role)
+    """Require the account holder when issuing a live-view ticket."""
+    if role != "holder":
+        raise SureSightError("FORBIDDEN_ROLE", "Only the account holder can start live viewing")
+    return role
 
 
 def _validate_app_origin(value: str) -> str:

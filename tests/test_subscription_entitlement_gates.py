@@ -70,34 +70,6 @@ def test_stage4_task_1_2_stops_paid_worker_automation(status: str) -> None:
     assert connection.query_count == 1
 
 
-def test_stage4_task_1_2_check_in_missed_bypasses_entitlement_gate(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Stage 4 task 1.2: missed check-ins still reach emergency escalation logic."""
-    connection = FakeConnection("canceled")
-    job = _job("check_in_missed")
-
-    def return_escalated(
-        _connection: Connection[tuple[object, ...]], _job: WorkerJob, _now: datetime
-    ) -> dict[str, object]:
-        return {"status": "escalated"}
-
-    monkeypatch.setattr(job_dispatch, "dispatch_missed_check_in", return_escalated)
-
-    result = job_dispatch.process_job(
-        cast(Connection[tuple[object, ...]], connection),
-        job,
-        datetime.now(UTC),
-        _settings(),
-        {},
-        WorkerMetrics(),
-        None,
-    )
-
-    assert result == {"status": "escalated"}
-    assert connection.query_count == 0
-
-
 def test_stage4_task_1_2_unknown_home_subscription_fails_loudly() -> None:
     """Stage 4 task 1.2: malformed entitlement state does not enable automation."""
     connection = FakeConnection("unknown")
@@ -124,10 +96,17 @@ def test_stage4_task_2_1_encrypted_camera_falls_back_without_capture(
     """Stage 4 task 2.1: TAKE and E2EE camera looks stop before media capture."""
 
     class CameraConnection:
+        def __init__(self) -> None:
+            self.query = ""
+            self.coverage_checked_at = datetime.now(UTC)
+
         def execute(self, _query: str, _parameters: tuple[object, ...]) -> CameraConnection:
+            self.query = _query
             return self
 
         def fetchone(self) -> tuple[object, ...]:
+            if "FROM app.ring_device_coverage" in self.query:
+                return ("active", self.coverage_checked_at, self.coverage_checked_at)
             return ("ring-camera", None, "wired", encryption_mode, True, True, None)
 
     device_id = uuid4()

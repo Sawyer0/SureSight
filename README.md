@@ -1,100 +1,94 @@
 # SureSight
 
-**Daily check-in, camera health, and consent-gated visual reassurance for independent older adults and their trusted circle.**
+SureSight V1 gives a Ring account holder a camera health dashboard, short,
+single-camera live views, and Alexa camera checks. The companion UI does not
+provide check-in escalation or multi-role circle workflows.
 
-SureSight V1 is a $9.99/month per-location Ring Appstore application by Blind Spot Labs (7-day auto-converting trial), targeting mid-February 2027 certification ahead of the March 1 – May 1, 2027 Ring App Challenge.
+## Product behavior
 
----
+- The signed-in Ring account holder sees cameras with current Ring coverage,
+  their latest snapshot delivered through SureSight, the snapshot capture
+  time, and a camera status badge. A snapshot delivered through SureSight can
+  remain available to the dashboard for up to 30 days.
+- Selecting a camera shows its snapshot and offers a single-camera live view in
+  the browser through Ring WHEP. Battery camera views are capped at 30 seconds;
+  wired camera views are capped at 60 seconds. The browser shows the remaining
+  time and closes the view at the limit. Ring records live views in the user's
+  Ring history. SureSight does not display a live multi-camera grid.
+- The holder can configure Alexa virtual-sensor consent and Package Waiting
+  camera settings. Consent changes require the holder to be physically at
+  home. Package settings require an Alexa sensor consent and a doorstep crop
+  before monitoring can be enabled.
+- V1 is single-holder: sign-in uses email, and check-in schedules, emergency
+  escalation, SMS alerts or actions, circle invitations, manager/resident roles,
+  and second-person setting approvals are not available.
+- Alexa answers whether all cameras are watching, which camera needs attention,
+  and whether a package is waiting.
+- The verified account holder can delete their own SureSight data through
+  `DELETE /account` after reviewing the deletion details and entering
+  `DELETE MY DATA`. There is no second-person approval. Deletion removes home
+  records, agent checkpoints, and stored media, revokes sessions, attempts to
+  unlink Ring, and sends a confirmation email. If Ring unlinking cannot be
+  completed, the response directs the holder to remove SureSight from the Ring
+  Appstore's linked apps. It does not delete the Ring account.
 
-## 1. What SureSight Does
+## Architecture
 
-1. **Daily Check-Ins & Circle Escalation:** The person at home receives a daily check-in prompt via Alexa Reminders API, text, or push and confirms with `"Alexa, tell SureSight I'm okay"`, a one-tap link, or SMS. Missed check-ins (`wait_minutes`, default 30) escalate deterministically through ranked circle members (`app.emergencies`).
-2. **Consent-Gated Camera Q&A (`camera_check`) & Health Checks:** Family members with look-in consent ask natural-language questions (*"Is the garage closed?"*, *"Is the package there?"*), run scheduled **watches** (capped at 12/day on battery cameras), receive **nightly sweeps**, and get **storm checks** (`api.weather.gov`, max once per 6 hours). Frames pass through `ffmpeg` -> in-memory OpenCV lens/crop-diff checks -> feature-flagged Amazon Nova Lite on Bedrock, with zero raw-frame persistence and zero facial recognition or intruder claims.
-3. **Explicit Confirmation Before Every Change:** Settings, schedules, watches, media sharing, and memberships route through `change` -> `app.pending_confirmations` -> `/confirm/<id>` or verified SMS confirmation before anything is written to `app.change_log`.
-
----
-
-## 2. Architecture & Repository Layout
-
-Built as one monorepo with a shared Python 3.12 core (`uv`), a thin Next.js 15 UI, FastAPI ingress, a separate FastMCP enforcement boundary, LangGraph agent host, and a plain Python worker on Neon Postgres and S3:
+The repository contains a Python core, FastAPI ingress, a FastMCP service, an
+agent host, a durable worker, and a Next.js companion web app:
 
 ```text
 suresight/
-├── apps/
-│   └── web/                    # Next.js 15 + React 19 companion UI and live-view route
-├── packages/
-│   └── suresight_core/         # Single rulebook: domain, authz, ring, vision, db, alembic, changes, jobs
-├── services/
-│   ├── api/                    # FastAPI: Ring OAuth/HMAC webhooks, Billing webhooks, /alexa, REST/SSE
-│   ├── mcp/                    # FastMCP (Streamable HTTP, internal only): 7 role-filtered tools
-│   ├── agent/                  # LangGraph host (langchain.mcp + Bedrock + Postgres checkpointer)
-│   └── worker/                 # Plain Python: SKIP LOCKED jobs, timers, watches, sweeps, storm, expiry
-├── evals/                      # MCP tool contract lock
-├── docs/                       # Product brief, MCP tool spec, architecture, and quality rulebooks
-├── openspec/                   # OpenSpec specifications, designs, and task plans
-└── docker-compose.yml          # Local Postgres + API, MCP, agent, worker, and mock Ring
+├── apps/web/                # Companion UI and browser live-view component
+├── packages/suresight_core/ # Domain, authorization, Ring, vision, DB, and jobs
+├── services/api/             # Authentication, Ring, Alexa, account, and camera routes
+├── services/mcp/             # Internal tools: home_read, media_get, camera_check
+├── services/agent/           # LangGraph host
+├── services/worker/          # Durable jobs and live-session cleanup
+├── evals/                    # MCP tool contract
+└── ops/                      # Deployment and observability configuration
 ```
 
-See [docs/concepts_brief.md](docs/concepts_brief.md) and [docs/architecture.md](docs/architecture.md) for full details.
-The web app runs separately; `docker-compose.web-e2e.yml` provides its test API
-and Postgres services.
+### Camera routes
 
----
+- `GET /homes/{home_id}/camera-dashboard` returns covered cameras, current
+  status, and a short-lived URL for the latest delivered snapshot.
+- `POST /homes/{home_id}/cameras/{device_id}/snapshot` retrieves and delivers
+  that covered camera's latest available Ring snapshot to the signed-in holder.
+- `POST /homes/{home_id}/cameras/{device_id}/live-ticket` creates a
+  single-use, account-holder ticket for one camera.
+- `POST /v1/live/{camera_id}/sessions` negotiates a browser WHEP session. The
+  server enforces the power-source time limit and treats Ring's HTTP 503 as
+  offline. The corresponding stop route closes the Ring session; a durable
+  expiry loop is the cleanup backstop.
+- `GET /homes/{home_id}/package-watch/cameras` lists cameras for setup, and
+  `PATCH /homes/{home_id}/package-watch/cameras/{device_id}` saves holder
+  preferences.
 
-## 3. Product and safety boundaries
+The web app runs separately from the API. `docker-compose.web-e2e.yml` provides
+its test API and Postgres services.
 
-See [the product brief](docs/concepts_brief.md) for roles, user-visible
-workflows, and safety bounds. Active OpenSpec scenarios define behavioral
-acceptance, and tests name the requirement they enforce.
+## Development and verification
 
-### Recorded camera media
-
-Accepted holders and members with the person-at-home flag can request recorded
-snapshots or clips only when the matching home photo or clip sharing setting
-is enabled. Managers and circle members without the resident flag also need
-their own `can_look_in` grant. An active emergency does not bypass these
-sharing and access checks.
-
-### Personal consent and camera preferences
-
-An accepted member with the person-at-home flag can give, pause, or revoke
-their own look-in and virtual-sensor consent. They can also change their own
-camera-view preferences, including Package Watch enablement, its crop, and a
-camera's solar classification. These personal choices are applied and
-recorded for the member without another person's approval. The flag does not
-let a member assign themselves an access level or the person-at-home flag.
-Package Waiting is a camera-derived Alexa sensor, not a physical Ring sensor.
-
-Invites and access grants use a separate approval check: a different accepted
-holder or manager must approve them. A second session or channel for the same
-user does not count as a different approver.
-
----
-
-## 4. Development & Verification
-
-Run the local checks from the repository root, then the web checks from
-`apps/web/`:
-
-Before starting the Compose stack, run
-`uv run python scripts/ensure_live_view_signing_key.py`. The script creates
-`.env` from `.env.example` when needed and generates a local live-view signing
-key without printing it. It preserves any signing key already configured.
+Install the locked development dependencies with
+`uv sync --locked --extra dev`. Before starting the Compose stack, run
+`uv run python scripts/ensure_live_view_signing_key.py`; it generates a local
+signing key without printing it and preserves an existing configured key.
 
 ```bash
-# Python core & services (uv, Python >= 3.12)
-uv sync --extra dev
 uv run ruff check .
 uv run ruff format --check .
 uv run pyright
-uv run pytest -v --tb=short
 
-# Database migrations (against direct Postgres URL)
-uv run alembic upgrade head
-uv run alembic downgrade -1
-uv run alembic upgrade head
+# Run an explicit non-database test module directly.
+uv run pytest -v --tb=short tests/test_vision_pipeline.py
 
-# Companion web UI (from apps/web/)
+# Database integration tests use the repository's disposable-database harness.
+SURESIGHT_TEST_POSTGRES_HOST=127.0.0.1 \
+SURESIGHT_TEST_POSTGRES_PORT=5432 \
+uv run python scripts/run_tier1_gate.py
+
+# Web checks (from apps/web/)
 npm run typecheck
 npm run lint
 npm run build
@@ -102,5 +96,5 @@ npm run test
 npm run e2e
 ```
 
-The repo-level Python tests include Postgres integration tests. Start the
-Postgres service from `docker-compose.yml` before running the full suite.
+Do not run migration round trips against a populated application database. Use
+the disposable database created by the repository harness for migration tests.

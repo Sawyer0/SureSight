@@ -439,8 +439,9 @@ def test_undo_restores_jsonb_and_removes_invitation_and_watch(
             )
             connection.execute(
                 """
-                INSERT INTO app.devices (id, home_id, ring_device_id, short_ref, name)
-                VALUES (%s, %s, 'undo-device', 'cam-1', 'Undo device')
+                INSERT INTO app.devices
+                    (id, home_id, ring_device_id, short_ref, name, is_camera)
+                VALUES (%s, %s, 'undo-device', 'cam-1', 'Undo device', TRUE)
                 """,
                 (device_id, home_id),
             )
@@ -737,8 +738,9 @@ def test_member_and_home_change_types_update_their_owned_rows(
             )
             connection.execute(
                 """
-                INSERT INTO app.devices (id, home_id, ring_device_id, short_ref, name)
-                VALUES (%s, %s, 'ring-device', 'cam-1', 'Front door')
+                INSERT INTO app.devices
+                    (id, home_id, ring_device_id, short_ref, name, is_camera)
+                VALUES (%s, %s, 'ring-device', 'cam-1', 'Front door', TRUE)
                 """,
                 (device_id, home_id),
             )

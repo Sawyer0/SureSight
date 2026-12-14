@@ -54,7 +54,6 @@ export function PackageWatchSetup({ homeId }: { homeId: string }) {
   const [error, setError] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [consentRequired, setConsentRequired] = useState(false);
-  const [confirmationId, setConfirmationId] = useState<string | null>(null);
 
   const selectCamera = useCallback((camera: PackageCamera) => {
     setCameraId(camera.deviceId);
@@ -64,7 +63,6 @@ export function PackageWatchSetup({ homeId }: { homeId: string }) {
     setDraft(cropDraft(camera.packageCropBbox));
     setTicket(null);
     setViewState("idle");
-    setConfirmationId(null);
   }, []);
 
   useEffect(() => {
@@ -73,7 +71,7 @@ export function PackageWatchSetup({ homeId }: { homeId: string }) {
       try {
         const identity = await api.me();
         const membership = identity.memberships.find((item) => item.home_id === homeId);
-        if (membership === undefined || !["holder", "manager"].includes(membership.role)) {
+        if (membership === undefined || membership.role !== "holder") {
           if (active) setAccessDenied(true);
           return;
         }
@@ -149,7 +147,10 @@ export function PackageWatchSetup({ homeId }: { homeId: string }) {
     setError(false);
     try {
       const result = await api.requestCameraVirtualSensorChange(homeId, camera.deviceId, change);
-      setConfirmationId(result.confirmation_id);
+      if (result.status !== "applied") throw new Error("Camera settings were not applied");
+      setCameras((current) => current.map((item) => item.deviceId === camera.deviceId
+        ? { ...item, packageWatchEnabled: packageEnabled, isSolar, packageCropBbox: validCrop }
+        : item));
     } catch {
       setError(true);
     } finally {
@@ -210,13 +211,10 @@ export function PackageWatchSetup({ homeId }: { homeId: string }) {
           <button className="mt-3 text-sm font-semibold underline" type="button"
             onClick={() => { setCrop(null); setDraft(["", "", "", ""]); }}>{strings.packageClearCrop}</button>
           <button className="button button-primary mt-5" type="button" disabled={!canSubmit} onClick={() => { void submit(); }}>
-            {saving ? strings.loading : strings.packageRequestApproval}
+            {saving ? strings.loading : strings.packageSaveSettings}
           </button>
         </>}
       </>}
-    {confirmationId !== null && <p className="mt-4 rounded-lg bg-accentSoft p-4 font-semibold" role="status" aria-live="polite">
-      {strings.packageApprovalPending} <a className="underline" href={`/confirm/${confirmationId}`}>{strings.packageReviewRequest}</a>
-    </p>}
     {error && <p className="mt-4 text-danger" role="alert">{strings.packageSetupError}</p>}
     {ticket !== null && viewState === "failed" && <p className="mt-3 text-warning" role="status">{strings.packagePreviewUnavailable}</p>}
   </article>;

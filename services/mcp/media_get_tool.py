@@ -22,7 +22,7 @@ from services.mcp.database import ToolDatabasePools
 
 from suresight_core.authz.session_tokens import SessionClaims
 from suresight_core.domain.errors import SureSightError
-from suresight_core.vision.capture import capture_frames
+from suresight_core.vision.capture import capture_frames, image_at_timestamp_with_metadata
 from suresight_core.vision.capture_contracts import (
     CapturePower,
     CaptureRequest,
@@ -159,7 +159,9 @@ async def _fetch_and_deliver(
     request_id = claims.request_id or claims.jti
     try:
         source = create_frame_source(runtime, pools, read_pool, claims.home_id, request_id)
-        media = await _read_media(source, camera, kind, at_time, start_time, duration_seconds)
+        media, captured_timestamp_ms = await _read_media(
+            source, camera, kind, at_time, start_time, duration_seconds
+        )
     except SureSightError as error:
         return ToolResult(content=f"{error.code}: {error}", is_error=True)
     except (ValueError, OSError) as error:
@@ -180,12 +182,34 @@ async def _fetch_and_deliver(
         )
     except ValueError as error:
         return ToolResult(content=f"MEDIA_DELIVERY_UNAVAILABLE: {error}", is_error=True)
+    captured_at = (
+        datetime.fromtimestamp(captured_timestamp_ms / 1000, UTC)
+        if kind == "snapshot" and captured_timestamp_ms is not None
+        else None
+    )
+    if kind == "snapshot":
+        with pools.readwrite.connection() as connection:
+            connection.execute(
+                """UPDATE app.devices
+                   SET last_delivered_snapshot_key = %s,
+                       last_delivered_snapshot_delivered_at = %s,
+                       last_delivered_snapshot_captured_at = %s
+                   WHERE id = %s AND home_id = %s""",
+                (
+                    delivered.object_key,
+                    datetime.now(UTC),
+                    captured_at,
+                    camera.id,
+                    camera.home_id,
+                ),
+            )
     return {
         "device": camera.short_ref,
         "kind": kind,
         "status": "DELIVERED",
         "media_url": delivered.url,
         "expires_at": delivered.expires_at.isoformat(),
+        **({"captured_at": captured_at.isoformat()} if captured_at is not None else {}),
     }
 
 
@@ -196,19 +220,24 @@ async def _read_media(
     at_time: datetime | None,
     start_time: datetime | None,
     duration_seconds: int,
-) -> bytes | None:
+) -> tuple[bytes | None, int | None]:
     device_id = camera.ring_device_id
     now = datetime.now(UTC)
     if kind == "clip":
         if start_time is None:
             raise ValueError("start is required for a clip")
-        return await cast(ClipMediaSource, source).recorded_clip(
-            device_id,
-            int(start_time.timestamp() * 1000),
-            duration_seconds=duration_seconds,
+        timestamp_ms = int(start_time.timestamp() * 1000)
+        return (
+            await cast(ClipMediaSource, source).recorded_clip(
+                device_id,
+                timestamp_ms,
+                duration_seconds=duration_seconds,
+            ),
+            timestamp_ms,
         )
     if at_time is not None:
-        return await source.at_timestamp(device_id, int(at_time.timestamp() * 1000))
+        timestamp_ms = int(at_time.timestamp() * 1000)
+        return await image_at_timestamp_with_metadata(source, device_id, timestamp_ms)
     captured = await capture_frames(
         source,
         CaptureRequest(
@@ -218,7 +247,10 @@ async def _read_media(
             stream_protocol=None,
         ),
     )
-    return captured.frames[0] if captured.frames else None
+    return (
+        captured.frames[0] if captured.frames else None,
+        captured.timestamp_ms,
+    )
 
 
 def parse_media_timestamp(value: str | None, label: str) -> datetime | None:

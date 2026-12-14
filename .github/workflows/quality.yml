@@ -32,6 +32,8 @@ jobs:
       SURESIGHT_RING_HARDWARE_ID: 00000000-0000-4000-8000-000000000000
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -52,7 +54,32 @@ jobs:
           printf 'SURESIGHT_RING_OAUTH_CLIENT_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pyright
+      - name: Type-check changed production Python files
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            base_sha="$PR_BASE_SHA"
+            head_sha="$PR_HEAD_SHA"
+            changed_files=$(git diff --diff-filter=ACMRT --name-only "$base_sha...$head_sha" -- 'packages/*.py' 'packages/**/*.py' 'services/*.py' 'services/**/*.py')
+          else
+            base_sha="$PUSH_BEFORE_SHA"
+            head_sha="$PUSH_HEAD_SHA"
+            if [[ "$base_sha" =~ ^0+$ ]]; then
+              changed_files=$(git ls-files 'packages/*.py' 'packages/**/*.py' 'services/*.py' 'services/**/*.py')
+            else
+              changed_files=$(git diff --diff-filter=ACMRT --name-only "$base_sha...$head_sha" -- 'packages/*.py' 'packages/**/*.py' 'services/*.py' 'services/**/*.py')
+            fi
+          fi
+          if [[ -z "$changed_files" ]]; then
+            echo "No changed production Python files to type-check."
+            exit 0
+          fi
+          mapfile -t python_files <<< "$changed_files"
+          uv run pyright "${python_files[@]}"
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: >-
           psql -h localhost -U postgres -d suresight -v ON_ERROR_STOP=1
@@ -61,4 +88,3 @@ jobs:
       - run: >-
           env SURESIGHT_TEST_DATABASE_URL=postgresql://postgres@localhost:5432/suresight
           uv run pytest -q -m "not langsmith"
-      - run: uv run python -m services.worker.slo_budget

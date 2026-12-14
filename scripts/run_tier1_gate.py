@@ -137,6 +137,33 @@ def _workflow_runs(
     return records
 
 
+def _pyright_command() -> list[str]:
+    """Return repository-wide Pyright by default or validate explicit scoped targets."""
+    command = ["uv", "run", "pyright"]
+    raw_targets = os.environ.get("SURESIGHT_TIER1_PYRIGHT_FILES")
+    if raw_targets is None:
+        return command
+    try:
+        parsed = json.loads(raw_targets)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("SURESIGHT_TIER1_PYRIGHT_FILES must be a JSON string array") from error
+    if not isinstance(parsed, list):
+        raise RuntimeError("SURESIGHT_TIER1_PYRIGHT_FILES must be a JSON string array")
+    if not parsed:
+        return []
+    targets: list[str] = []
+    for target in cast(list[object], parsed):
+        if not isinstance(target, str) or not target.strip():
+            raise RuntimeError("SURESIGHT_TIER1_PYRIGHT_FILES contains an invalid path")
+        path = (ROOT / target).resolve()
+        if not path.is_relative_to(ROOT) or not path.is_file() or path.suffix != ".py":
+            raise RuntimeError(
+                "SURESIGHT_TIER1_PYRIGHT_FILES must name Python files inside the repository"
+            )
+        targets.append(path.relative_to(ROOT).as_posix())
+    return [*command, *targets]
+
+
 def _run_number(record: dict[str, object]) -> int:
     number = record.get("run_number")
     return number if isinstance(number, int) else 0
@@ -208,42 +235,49 @@ def previous_durations() -> list[float]:
 
 def _checks() -> list[tuple[list[str], Path, dict[str, str] | None]]:
     base_environment: dict[str, str] | None = None
-    return [
+    checks = [
         (["uv", "run", "ruff", "check", "."], ROOT, base_environment),
         (["uv", "run", "ruff", "format", "--check", "."], ROOT, base_environment),
-        (["uv", "run", "pyright"], ROOT, base_environment),
-        (["uv", "run", "python", "scripts/check_sql_clock.py"], ROOT, base_environment),
-        (
-            [
-                "uv",
-                "run",
-                "pytest",
-                "-q",
-                "tests/test_mcp_tool_contract.py",
-                "tests/test_mcp_tool_eval_matrix.py",
-            ],
-            ROOT,
-            base_environment,
-        ),
-        (["npm", "run", "lint"], WEB, base_environment),
-        (["npm", "run", "typecheck"], WEB, base_environment),
-        (["npm", "test"], WEB, base_environment),
-        (
-            [
-                "uv",
-                "run",
-                "pytest",
-                "-q",
-                "-n",
-                "auto",
-                "--suresight-test-harness",
-                "-m",
-                "not langsmith",
-            ],
-            ROOT,
-            _test_environment(),
-        ),
     ]
+    pyright_command = _pyright_command()
+    if pyright_command:
+        checks.append((pyright_command, ROOT, base_environment))
+    checks.extend(
+        [
+            (["uv", "run", "python", "scripts/check_sql_clock.py"], ROOT, base_environment),
+            (
+                [
+                    "uv",
+                    "run",
+                    "pytest",
+                    "-q",
+                    "tests/test_mcp_tool_contract.py",
+                    "tests/test_mcp_tool_eval_matrix.py",
+                ],
+                ROOT,
+                base_environment,
+            ),
+            (["npm", "run", "lint"], WEB, base_environment),
+            (["npm", "run", "typecheck"], WEB, base_environment),
+            (["npm", "test"], WEB, base_environment),
+            (
+                [
+                    "uv",
+                    "run",
+                    "pytest",
+                    "-q",
+                    "-n",
+                    "auto",
+                    "--suresight-test-harness",
+                    "-m",
+                    "not langsmith",
+                ],
+                ROOT,
+                _test_environment(),
+            ),
+        ]
+    )
+    return checks
 
 
 def _write_metrics(path: Path, *, duration: float, history: list[float]) -> None:

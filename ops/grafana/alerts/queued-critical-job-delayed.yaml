@@ -17,8 +17,8 @@ spec:
     action: page
     service_name: worker
   annotations:
-    summary: A check-in, emergency, or confirmation-resume job is delayed.
-    description: Inspect worker replicas and the durable job queue; a safety-critical job is over five minutes past run_at.
+    summary: A Ring link lapse job is delayed.
+    description: Inspect worker replicas and the durable job queue; a Ring link lapse job is over five minutes past run_at.
   expressions:
     A:
       datasourceUID: grafanacloud-prom

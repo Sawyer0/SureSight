@@ -28,19 +28,16 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
   const holderIdentity = {
     user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "holder@example.test",
     memberships: [{ home_id: "8c125c02-c78b-4531-b379-f799cafe2d05", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder", is_person_at_home: false }],
-    phone_e164: null, phone_verified_at: null,
   };
 
-  it("accepts keyboard crop coordinates and requests separate camera approval", async () => {
+  it("accepts keyboard crop coordinates and saves settings as the account holder", async () => {
     apiMocks.me.mockResolvedValue(holderIdentity);
     apiMocks.packageCameras.mockResolvedValue({ cameras: [{
       deviceId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Front Door", online: true,
       powerSource: "wired", isSolar: false, packageWatchEnabled: false, packageCropBbox: null,
     }] });
     apiMocks.packagePreviewTicket.mockResolvedValue({ ticket: "ephemeral-ticket", camera_name: "Front Door" });
-    apiMocks.requestCameraVirtualSensorChange.mockResolvedValue({
-      confirmation_id: "0f73cbd4-8cc4-46f2-85a9-c6a8dfd695ea", status: "pending",
-    });
+    apiMocks.requestCameraVirtualSensorChange.mockResolvedValue({ status: "applied" });
     render(<PackageWatchSetup homeId="8c125c02-c78b-4531-b379-f799cafe2d05" />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Open live preview" }));
@@ -50,7 +47,7 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
     fireEvent.change(screen.getByRole("spinbutton", { name: "Right edge (%)" }), { target: { value: "90" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Bottom edge (%)" }), { target: { value: "85" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "Enable Package Waiting checks" }));
-    fireEvent.click(screen.getByRole("button", { name: "Request camera setting approval" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save camera settings" }));
 
     await waitFor(() => expect(apiMocks.requestCameraVirtualSensorChange).toHaveBeenCalledWith(
       "8c125c02-c78b-4531-b379-f799cafe2d05",
@@ -61,10 +58,7 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
         package_crop_bbox: [0.1, 0.15, 0.9, 0.85],
       },
     ));
-    expect(await screen.findByText(/waiting for a different holder or manager/)).toHaveAttribute("role", "status");
-    expect(screen.getByRole("link", { name: "View request" })).toHaveAttribute(
-      "href", "/confirm/0f73cbd4-8cc4-46f2-85a9-c6a8dfd695ea",
-    );
+    await waitFor(() => expect(screen.queryByText(/approve|approval/i)).not.toBeInTheDocument());
   });
 
   it("does not enable package monitoring without a crop rectangle", async () => {
@@ -75,7 +69,7 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
     }] });
     render(<PackageWatchSetup homeId="8c125c02-c78b-4531-b379-f799cafe2d05" />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Enable Package Waiting checks" }));
-    expect(screen.getByRole("button", { name: "Request camera setting approval" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save camera settings" })).toBeDisabled();
   });
 
   it("keeps crop controls available without preview and requires an explicit clear", async () => {
@@ -86,9 +80,7 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
       packageCropBbox: [0.1, 0.2, 0.8, 0.9],
     }] });
     apiMocks.packagePreviewTicket.mockRejectedValue(new Error("preview unavailable"));
-    apiMocks.requestCameraVirtualSensorChange.mockResolvedValue({
-      confirmation_id: "0f73cbd4-8cc4-46f2-85a9-c6a8dfd695ea", status: "pending",
-    });
+    apiMocks.requestCameraVirtualSensorChange.mockResolvedValue({ status: "applied" });
     render(<PackageWatchSetup homeId="8c125c02-c78b-4531-b379-f799cafe2d05" />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Open live preview" }));
@@ -96,11 +88,11 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
     expect(left).toHaveValue(10);
     fireEvent.change(left, { target: { value: "" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "This camera is solar powered" }));
-    expect(screen.getByRole("button", { name: "Request camera setting approval" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save camera settings" })).toBeDisabled();
     expect(apiMocks.requestCameraVirtualSensorChange).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear crop rectangle" }));
-    fireEvent.click(screen.getByRole("button", { name: "Request camera setting approval" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save camera settings" }));
     await waitFor(() => expect(apiMocks.requestCameraVirtualSensorChange).toHaveBeenCalledWith(
       "8c125c02-c78b-4531-b379-f799cafe2d05",
       "4c0e73c9-d714-4cca-8179-d4df8c039338",
@@ -108,7 +100,7 @@ describe("PackageWatchSetup (OpenSpec camera-state-routine-triggers 4.3)", () =>
     ));
   });
 
-  it("does not load camera settings for a resident", async () => {
+  it("does not load camera settings for a non-holder", async () => {
     apiMocks.me.mockResolvedValue({
       ...holderIdentity,
       memberships: [{ ...holderIdentity.memberships[0], role: "circle_member", is_person_at_home: true }],

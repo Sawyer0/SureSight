@@ -29,21 +29,41 @@ from services.worker.package_watch_jobs import (
 from services.worker.settings import Settings
 from services.worker.watch_state import BATTERY_WATCH_LIMIT, WatchLimitReached
 
+from suresight_core.billing.coverage import DeviceCoverage
 from suresight_core.jobs.job_records import WorkerJob
 from suresight_core.vision.package_detection import PackageClassification
 
 
 class FakeConnection:
-    def __init__(self) -> None:
+    def __init__(self, package_wait_hours: int = 3) -> None:
         self.calls: list[tuple[str, object]] = []
+        self.package_wait_hours = package_wait_hours
 
     def execute(self, query: str, params: object = None) -> FakeConnection:
         self.calls.append((query, params))
         return self
 
+    def fetchone(self) -> tuple[int] | None:
+        query, _params = self.calls[-1]
+        if "SELECT package_wait_hours FROM app.homes" in query:
+            return (self.package_wait_hours,)
+        return None
+
     @contextmanager
     def transaction(self):
         yield self
+
+
+@pytest.fixture(autouse=True)
+def covered_test_cameras(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep package job unit tests focused on package behavior, not coverage SQL."""
+
+    def covered(_connection: object, _device_id: UUID, now: datetime) -> DeviceCoverage:
+        return DeviceCoverage(True, "active", now, now, True)
+
+    import services.worker.package_watch_jobs as jobs
+
+    monkeypatch.setattr(jobs, "load_device_coverage", covered)
 
 
 class FakeDetector:
@@ -70,6 +90,31 @@ class FakeExecutor:
 
 def _always_consented(*_args: object) -> bool:
     return True
+
+
+def _stub_package_alerts(
+    monkeypatch: pytest.MonkeyPatch, *, wait_hours: int = 3
+) -> list[dict[str, object]]:
+    import services.worker.package_watch_jobs as jobs
+
+    opened: list[dict[str, object]] = []
+
+    def fixed_wait_hours(_connection: Connection[tuple[object, ...]], _home_id: UUID) -> int:
+        return wait_hours
+
+    def record_open_alert(_connection: Connection[tuple[object, ...]], **kwargs: object) -> UUID:
+        opened.append(kwargs)
+        return uuid4()
+
+    def ignore_resolved_alert(
+        _connection: Connection[tuple[object, ...]], **_kwargs: object
+    ) -> None:
+        return None
+
+    monkeypatch.setattr(jobs, "_package_wait_hours", fixed_wait_hours)
+    monkeypatch.setattr(jobs, "open_condition_alert", record_open_alert)
+    monkeypatch.setattr(jobs, "resolve_condition_alert", ignore_resolved_alert)
+    return opened
 
 
 def _camera(
@@ -194,8 +239,11 @@ def test_missing_package_baseline_is_seeded_without_calling_nova() -> None:
     assert "package_baseline_signature = %s" in connection.calls[-1][0]
 
 
-def test_still_waiting_uses_original_present_reference_across_events() -> None:
+def test_still_waiting_uses_original_present_reference_across_events(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """OpenSpec package-waiting / Require package-area change before classification."""
+    _stub_package_alerts(monkeypatch)
     connection = FakeConnection()
     present_reference = bytes(64 * 64)
     changed_crop = _localized_crop_signature()
@@ -243,6 +291,59 @@ def test_still_waiting_uses_original_present_reference_across_events() -> None:
     assert next_classification is PackageClassification.NO_PACKAGE
     assert next_status == "classified"
     assert detector.frames == [b"frame-one", b"frame-two"]
+
+
+def test_package_incident_followup_cap_resets_only_when_waiting_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec package-waiting: keep incidents active and cap them at three look pairs."""
+    _stub_package_alerts(monkeypatch)
+    connection = FakeConnection()
+    camera = _camera()
+
+    opened, clear_count = _persist_classification(
+        cast(Connection[tuple[object, ...]], connection),
+        camera,
+        PackageCropResult("clear", "present", b"frame", _localized_crop_signature()),
+        PackageClassification.PACKAGE_PRESENT,
+        datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    open_params = cast(tuple[object, ...], connection.calls[-1][1])
+    incident_id = open_params[-5]
+    assert opened is True and clear_count == 0
+    assert isinstance(incident_id, UUID)
+    assert open_params[-4] == 0
+
+    active = replace(
+        camera,
+        package_present=True,
+        consecutive_clear=0,
+        package_incident_id=incident_id,
+        followup_pair_count=3,
+    )
+    first_clear = _persist_classification(
+        cast(Connection[tuple[object, ...]], connection),
+        active,
+        PackageCropResult("clear", "clear-one", b"frame-one", _localized_crop_signature()),
+        PackageClassification.NO_PACKAGE,
+        datetime(2026, 12, 1, 0, 1, tzinfo=UTC),
+    )
+    first_clear_params = cast(tuple[object, ...], connection.calls[-1][1])
+    assert first_clear == (True, 1)
+    assert first_clear_params[-5] == incident_id
+    assert first_clear_params[-4] == 3
+
+    closed = _persist_classification(
+        cast(Connection[tuple[object, ...]], connection),
+        replace(active, consecutive_clear=1),
+        PackageCropResult("clear", "clear-two", b"frame-two", _localized_crop_signature()),
+        PackageClassification.NO_PACKAGE,
+        datetime(2026, 12, 1, 0, 2, tzinfo=UTC),
+    )
+    closed_params = cast(tuple[object, ...], connection.calls[-1][1])
+    assert closed == (False, 2)
+    assert closed_params[-5] is None
+    assert closed_params[-4] == 0
 
 
 def test_nonqualifying_change_does_not_advance_clear_count() -> None:
@@ -323,7 +424,10 @@ def test_unchanged_healthy_crop_refreshes_confirmation_timestamp() -> None:
     assert cast(tuple[object, ...], params)[4] == now
 
 
-def test_no_package_requires_two_consecutive_definite_results_to_close() -> None:
+def test_no_package_requires_two_consecutive_definite_results_to_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_package_alerts(monkeypatch)
     connection = FakeConnection()
     camera = _camera(present=True)
     first_state = _persist_classification(
@@ -614,6 +718,7 @@ def test_package_delivery_opens_waiting_without_capture(
     """OpenSpec package-waiting / Open Package Waiting from Ring's package subtype."""
     import services.worker.package_watch_jobs as jobs
 
+    opened_alerts = _stub_package_alerts(monkeypatch, wait_hours=5)
     camera = _camera()
     connection = FakeConnection()
     job = WorkerJob(
@@ -657,5 +762,62 @@ def test_package_delivery_opens_waiting_without_capture(
     )
 
     assert result["status"] == "package_waiting_opened"
-    assert any("package_present = TRUE" in query for query, _ in connection.calls)
+    open_query, open_params = connection.calls[-1]
+    assert "package_present = TRUE" in open_query
+    assert "package_incident_id = %s" in open_query
+    assert isinstance(open_params, tuple) and isinstance(open_params[2], UUID)
+    assert open_params[3] == 0
     assert len(sensor_updates) == 1
+    assert len(opened_alerts) == 1
+    assert opened_alerts[0]["due_at"] == datetime(2026, 12, 1, tzinfo=UTC) + timedelta(hours=5)
+
+
+def test_package_wait_hours_reads_home_setting() -> None:
+    import services.worker.package_watch_jobs as jobs
+
+    connection = FakeConnection(package_wait_hours=7)
+    assert jobs._package_wait_hours(cast(Connection[tuple[object, ...]], connection), uuid4()) == 7
+    assert "SELECT package_wait_hours FROM app.homes" in connection.calls[-1][0]
+
+
+def test_followup_pair_bypasses_motion_cooldown_only_for_matching_incident(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import services.worker.package_watch_jobs as jobs
+
+    now = datetime(2026, 12, 1, 0, 1, tzinfo=UTC)
+    incident_id = uuid4()
+    camera = replace(
+        _camera(present=True),
+        package_incident_id=incident_id,
+        last_motion_look_at=now - timedelta(seconds=10),
+    )
+    connection = FakeConnection()
+
+    def load_package_camera(
+        _connection: Connection[tuple[object, ...]], _device_id: UUID, _home_id: UUID
+    ) -> _PackageCamera:
+        return camera
+
+    monkeypatch.setattr(jobs, "_load_package_camera", load_package_camera)
+
+    prepared, skipped = _prepare_package_camera(
+        cast(Connection[tuple[object, ...]], connection),
+        camera.id,
+        camera.home_id,
+        now,
+        allow_followup_pair=True,
+        expected_incident_id=incident_id,
+    )
+    assert prepared is camera and skipped is None
+
+    stale_camera, stale_status = _prepare_package_camera(
+        cast(Connection[tuple[object, ...]], connection),
+        camera.id,
+        camera.home_id,
+        now,
+        allow_followup_pair=True,
+        expected_incident_id=uuid4(),
+    )
+    assert stale_camera is None
+    assert stale_status == "skipped_package_incident_closed"

@@ -88,7 +88,8 @@ def dispatch_storm_check(
     if not alerts:
         return {"status": "clear", "grid": f"{point.office}/{point.x},{point.y}"}
     camera_rows = connection.execute(
-        "SELECT id FROM app.devices WHERE home_id = %s AND checks_enabled IS TRUE ORDER BY id",
+        """SELECT id FROM app.devices WHERE home_id = %s AND is_camera IS TRUE
+           AND checks_enabled IS TRUE ORDER BY id""",
         (job.home_id,),
     ).fetchall()
     for (device_id,) in camera_rows:

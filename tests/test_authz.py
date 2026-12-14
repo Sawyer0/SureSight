@@ -16,7 +16,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fastmcp import FastMCP
-from psycopg import connect
+from psycopg import Connection, connect
+from psycopg.errors import CheckViolation
 from pydantic import SecretStr, ValidationError
 from services.mcp.authentication import SessionAuthMiddleware
 from services.mcp.database import ToolDatabasePools
@@ -58,33 +59,28 @@ class JsonHttpResponse(Protocol):
 
 @pytest.fixture
 def member_session() -> Iterator[MemberSession]:
-    """Create a real accepted manager membership and matching token claims."""
+    """Create one real accepted holder membership and matching token claims."""
     dsn = DatabaseSettings.load().database_url
-    user_id, holder_user_id = uuid4(), uuid4()
+    user_id = uuid4()
     home_id = uuid4()
-    member_id, holder_member_id = uuid4(), uuid4()
+    member_id = uuid4()
     with connect(dsn) as connection:
         connection.execute(
-            "INSERT INTO app.users (id, display_name) VALUES (%s, %s), (%s, %s)",
-            (user_id, "Auth manager", holder_user_id, "Auth holder"),
+            "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
+            (user_id, "Auth holder"),
         )
         connection.execute(
             "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
-            (home_id, holder_user_id, "Auth test home"),
+            (home_id, user_id, "Auth test home"),
         )
         connection.execute(
             """
             INSERT INTO app.members (
                 id, home_id, user_id, short_ref, display_name, role, invite_status,
                 can_look_in
-            ) VALUES (%s, %s, %s, %s, 'Auth holder', 'holder', 'accepted', FALSE),
-                     (%s, %s, %s, %s, 'Auth manager', 'manager', 'accepted', TRUE)
+            ) VALUES (%s, %s, %s, %s, 'Auth holder', 'holder', 'accepted', TRUE)
             """,
             (
-                holder_member_id,
-                home_id,
-                holder_user_id,
-                f"h-{uuid4().hex[:8]}",
                 member_id,
                 home_id,
                 user_id,
@@ -100,7 +96,7 @@ def member_session() -> Iterator[MemberSession]:
         user_id=user_id,
         member_id=member_id,
         home_id=home_id,
-        role="manager",
+        role="holder",
         is_person_at_home=False,
         can_look_in=True,
         channel="app",
@@ -109,7 +105,7 @@ def member_session() -> Iterator[MemberSession]:
     yield MemberSession(user_id=user_id, home_id=home_id, member_id=member_id, claims=claims)
     with connect(dsn) as connection:
         connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
-        connection.execute("DELETE FROM app.users WHERE id IN (%s, %s)", (user_id, holder_user_id))
+        connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
 
 
 def _token(claims: SessionClaims, signing_key: bytes) -> str:
@@ -334,9 +330,23 @@ def test_signed_session_token_checks_signature_issuer_audience_and_expiry(
 def test_membership_matches_role_and_rejects_revoked_or_downgraded_member(
     member_session: MemberSession,
 ) -> None:
-    """Real database state overrides stale signed role and revoked membership."""
+    """Holder invariants reject role/revocation changes and stale permission claims."""
     with connect(DatabaseSettings.load().database_url) as connection:
         assert verify_membership(connection, member_session.claims) == member_session.claims
+
+        with pytest.raises(CheckViolation), connection.transaction():
+            connection.execute(
+                "UPDATE app.members SET role = 'circle_member' WHERE id = %s",
+                (member_session.member_id,),
+            )
+            connection.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        with pytest.raises(CheckViolation), connection.transaction():
+            connection.execute(
+                "UPDATE app.members SET invite_status = 'revoked' WHERE id = %s",
+                (member_session.member_id,),
+            )
+            connection.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
         connection.execute(
             "UPDATE app.members SET is_person_at_home = TRUE WHERE id = %s",
             (member_session.member_id,),
@@ -348,17 +358,44 @@ def test_membership_matches_role_and_rejects_revoked_or_downgraded_member(
             (member_session.member_id,),
         )
         connection.execute(
-            "UPDATE app.members SET role = 'circle_member' WHERE id = %s",
+            "UPDATE app.members SET can_look_in = FALSE WHERE id = %s",
             (member_session.member_id,),
         )
         with pytest.raises(SessionIdentityError):
             verify_membership(connection, member_session.claims)
-        connection.execute(
-            "UPDATE app.members SET role = 'manager', invite_status = 'revoked' WHERE id = %s",
-            (member_session.member_id,),
-        )
-        with pytest.raises(SessionIdentityError):
-            verify_membership(connection, member_session.claims)
+        updated_claims = member_session.claims.model_copy(update={"can_look_in": False})
+        assert verify_membership(connection, updated_claims) == updated_claims
+
+
+@pytest.mark.parametrize("legacy_role", ["manager", "circle_member"])
+def test_membership_rejects_legacy_roles_even_when_database_membership_is_accepted(
+    member_session: MemberSession,
+    legacy_role: str,
+) -> None:
+    """Legacy signed V1 role claims are rejected before any DB lookup or dispatch."""
+    legacy_claims = member_session.claims.model_copy(update={"role": legacy_role})
+    with pytest.raises(SessionIdentityError, match="Only the account holder"):
+        verify_membership(cast(Connection[tuple[object, ...]], None), legacy_claims)
+
+
+def test_membership_preserves_internal_system_agent_sessions() -> None:
+    """Internal system-agent sessions do not require a holder membership row."""
+    now = int(datetime.now(UTC).timestamp())
+    claims = SessionClaims(
+        iss=_ISSUER,
+        aud=_AUDIENCE,
+        jti=new_ulid(),
+        iat=now,
+        exp=now + 120,
+        user_id=None,
+        member_id=None,
+        home_id=None,
+        role="system_agent",
+        is_person_at_home=False,
+        can_look_in=False,
+        channel="system",
+    )
+    assert verify_membership(cast(Connection[tuple[object, ...]], None), claims) == claims
 
 
 def test_streamable_http_rejects_missing_and_expired_tokens_before_tool(
@@ -406,11 +443,11 @@ def test_streamable_http_rejects_spoofed_identity_arguments(
         assert calls == []
 
 
-def test_streamable_http_rechecks_role_after_tool_call(
+def test_streamable_http_rechecks_access_after_tool_call(
     member_session: MemberSession,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
-    """A role downgrade between a paused call and resume rejects the resumed call."""
+    """A changed look-in permission between calls rejects the stale signed session."""
     signing_key = suresight_test_keys.text("mcp-session-auth").encode("ascii")
     client, calls = _test_client(member_session, signing_key)
     with client:
@@ -423,7 +460,7 @@ def test_streamable_http_rechecks_role_after_tool_call(
         _assert_mcp_tool_success(started)
         with connect(DatabaseSettings.load().database_url) as connection:
             connection.execute(
-                "UPDATE app.members SET role = 'circle_member' WHERE id = %s",
+                "UPDATE app.members SET can_look_in = FALSE WHERE id = %s",
                 (member_session.member_id,),
             )
         response = client.post(
@@ -445,13 +482,9 @@ def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
     settings = Settings(
         database_url=DatabaseSettings.load().database_url,
         write_database_url=DatabaseSettings.load().database_url,
-        app_alembic_head="020_camera_consent_read_access",
+        app_alembic_head="041_condition_alert_outbox",
         app_origin="https://app.example.test",
         session_signing_key=SecretStr(suresight_test_keys.text("mcp-session-auth")),
-        invitation_token_encryption_keys={
-            1: SecretStr(suresight_test_keys.base64("mcp-invitation-auth"))
-        },
-        invitation_current_key_version=1,
     )
     with TestClient(create_app(settings)) as client:
         initialized = client.post(
@@ -474,10 +507,6 @@ def test_mcp_service_mounts_streamable_http_with_configured_lifespan(
         assert [tool["name"] for tool in listed_tools] == [
             "home_read",
             "media_get",
-            "change",
-            "message_send",
-            "check_in_act",
-            "emergency_act",
             "camera_check",
         ]
         response = client.post(

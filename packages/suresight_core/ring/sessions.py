@@ -29,7 +29,8 @@ def register_ring_media_session(
         SELECT %s, link.home_id, link.id, device.id, 'active', %s, %s
         FROM app.ring_links AS link
         JOIN app.devices AS device ON device.home_id = link.home_id
-        WHERE link.id = %s AND device.id = %s AND link.status = 'active'
+        WHERE link.id = %s AND device.id = %s AND device.is_camera IS TRUE
+          AND link.status = 'active'
         ON CONFLICT (id) DO UPDATE
         SET expires_at = EXCLUDED.expires_at
         WHERE app.ring_media_sessions.ring_link_id = EXCLUDED.ring_link_id

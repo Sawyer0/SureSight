@@ -13,14 +13,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StrictInt, ValidationError
 
-from suresight_core.authz.session_tokens import MemberAccessRole
 from suresight_core.domain.errors import SureSightError
 from suresight_core.jobs.ids import new_ulid, require_ulid
 
 LIVE_VIEW_TICKET_TTL_SECONDS = 180
 _HEADER = b'{"alg":"HS256","typ":"JWT"}'
 _ALLOWED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
-LiveViewRole = MemberAccessRole
+LiveViewRole = Literal["holder"]
 
 
 class LiveViewClaims(BaseModel):

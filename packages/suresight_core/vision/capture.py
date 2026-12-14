@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from typing import Protocol, cast
 
 from suresight_core.domain.errors import SureSightError
 from suresight_core.vision.capture_contracts import (
@@ -21,6 +22,16 @@ MAX_CONCURRENT_CAPTURES = 3
 _CAPTURE_SEMAPHORE = asyncio.Semaphore(MAX_CONCURRENT_CAPTURES)
 
 
+class _TimestampedImageSource(Protocol):
+    async def latest_in_range_with_timestamp(
+        self, device_id: str, start: datetime, end: datetime
+    ) -> tuple[bytes | None, int | None]: ...
+
+    async def at_timestamp_with_timestamp(
+        self, device_id: str, timestamp_ms: int
+    ) -> tuple[bytes | None, int | None]: ...
+
+
 async def capture_frames(source: FrameSource, request: CaptureRequest) -> CapturedFrames:
     """Try recent Ring media before a bounded live stream capture.
 
@@ -31,9 +42,16 @@ async def capture_frames(source: FrameSource, request: CaptureRequest) -> Captur
     async with _CAPTURE_SEMAPHORE:
         current_time = datetime.now(UTC)
         start = max(request.since.astimezone(UTC), current_time - MAX_IMAGE_RANGE)
-        latest = await _try_latest_image(source, request.device_id, start, current_time)
+        timestamp_ms: int | None = None
+        timestamped_method = getattr(source, "latest_in_range_with_timestamp", None)
+        if callable(timestamped_method):
+            latest, timestamp_ms = await cast(
+                _TimestampedImageSource, source
+            ).latest_in_range_with_timestamp(request.device_id, start, current_time)
+        else:
+            latest = await _try_latest_image(source, request.device_id, start, current_time)
         if latest is not None:
-            return CapturedFrames((latest,), "latest_in_range")
+            return CapturedFrames((latest,), "latest_in_range", timestamp_ms)
         event_frame = await _try_event_image(source, request.device_id, start)
         if event_frame is not None:
             image, timestamp_ms = event_frame
@@ -80,6 +98,18 @@ async def capture_frames(source: FrameSource, request: CaptureRequest) -> Captur
         return CapturedFrames(frames, "live_stream")
 
 
+async def image_at_timestamp_with_metadata(
+    source: FrameSource, device_id: str, timestamp_ms: int
+) -> tuple[bytes | None, int | None]:
+    """Fetch one image and return only a timestamp reported by Ring itself."""
+    timestamped_method = getattr(source, "at_timestamp_with_timestamp", None)
+    if callable(timestamped_method):
+        return await cast(_TimestampedImageSource, source).at_timestamp_with_timestamp(
+            device_id, timestamp_ms
+        )
+    return await source.at_timestamp(device_id, timestamp_ms), None
+
+
 async def _try_latest_image(
     source: FrameSource, device_id: str, start: datetime, end: datetime
 ) -> bytes | None:
@@ -94,7 +124,7 @@ async def _try_latest_image(
 
 async def _try_event_image(
     source: FrameSource, device_id: str, start: datetime
-) -> tuple[bytes, int] | None:
+) -> tuple[bytes, int | None] | None:
     """Use the newest authorized event timestamp to find a decodeable frame."""
     try:
         event_times = await source.event_history(device_id, start)
@@ -104,13 +134,15 @@ async def _try_event_image(
         raise
     for timestamp_ms in sorted(event_times, reverse=True):
         try:
-            image = await source.at_timestamp(device_id, timestamp_ms)
+            image, captured_timestamp_ms = await image_at_timestamp_with_metadata(
+                source, device_id, timestamp_ms
+            )
         except SureSightError as error:
             if error.code not in {"MEDIA_NOT_FOUND", "TIME_RANGE_NOT_AUTHORIZED"}:
                 raise
             continue
         if image is not None:
-            return image, timestamp_ms
+            return image, captured_timestamp_ms
     return None
 
 

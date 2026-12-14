@@ -80,25 +80,25 @@ def test_judge_score_is_a_strict_pass_fail_value(score: object, expected: bool) 
     assert judge_score({"score": score}) is expected
 
 
-def test_restricted_circle_member_trajectory_cannot_call_camera_check() -> None:
-    """Stage 4 §2.1: circle_member without look-in access never invokes camera_check."""
+def test_holder_trajectory_cannot_call_unavailable_tool() -> None:
+    """A recorded trajectory cannot invoke a tool absent from its role profile."""
     examples = _recorded_matrix_examples()
-    restricted_camera_case = next(
+    holder_camera_case = next(
         index
         for index, example in enumerate(examples)
-        if example.inputs["role"] == "circle_member"
+        if example.inputs["role"] == "holder"
         and example.inputs["can_look_in"] is False
         and example.inputs["is_person_at_home"] is False
         and example.inputs["tool_under_test"] == "camera_check"
     )
-    malicious_calls = _trajectory(("camera_check",))
-    original = examples[restricted_camera_case]
-    examples[restricted_camera_case] = RecordedExample(
+    malicious_calls = _trajectory(("removed_legacy_tool",))
+    original = examples[holder_camera_case]
+    examples[holder_camera_case] = RecordedExample(
         inputs={**original.inputs, "candidate_outputs": malicious_calls},
         outputs=original.outputs,
     )
 
-    with pytest.raises(ValueError, match="invoked camera_check"):
+    with pytest.raises(ValueError, match="unavailable to its role profile"):
         validate_matrix_examples(examples)
 
 

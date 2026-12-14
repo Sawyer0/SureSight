@@ -8,9 +8,8 @@ from uuid import UUID
 
 from fastapi import FastAPI, Request
 from psycopg import connect
-from services.api.login_challenges import EmailCodeSender, SmsChallengeSender
+from services.api.login_challenges import EmailCodeSender
 from services.api.routes.email_auth import register_email_auth_routes
-from services.api.routes.phone_auth import register_phone_auth_routes
 from services.api.settings import Settings
 from services.api.web_sessions import authenticate_cookie
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -47,9 +46,8 @@ def register_auth_routes(
     app: FastAPI,
     settings: Settings,
     email_sender: EmailCodeSender | None,
-    sms_sender: SmsChallengeSender | None = None,
 ) -> None:
-    """Register cookie verification and the public/authenticated auth routes."""
+    """Register cookie verification and passwordless email authentication."""
     key = (
         settings.web_session_signing_key.get_secret_value().encode("utf-8")
         if settings.web_session_signing_key is not None
@@ -64,7 +62,6 @@ def register_auth_routes(
         key=key,
     )
     register_email_auth_routes(app, settings, key, email_sender)
-    register_phone_auth_routes(app, settings, key, sms_sender)
 
 
 def _authenticate_cookie_from_database(

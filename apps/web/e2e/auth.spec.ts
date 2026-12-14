@@ -10,7 +10,8 @@ test("email code sign-in and sign-out work at phone and desktop sizes", async ({
   } }));
   await page.route("http://127.0.0.1:8001/auth/logout", async (route) => route.fulfill({ status: 204 }));
   await page.route("http://127.0.0.1:8001/home/status", async (route) => route.fulfill({ json: {
-    timezone: "America/New_York", checkin: { status: "none", scheduledFor: null }, emergency: { active: false }, ring: { status: "unlinked" },
+    homeId: memberId, timezone: "America/New_York", ring: { status: "unlinked" },
+    packageWaiting: { enabled: false, status: "disabled" },
   } }));
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(viewport);

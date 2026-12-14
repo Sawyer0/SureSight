@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import Literal, cast
 from urllib.parse import quote
@@ -10,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
+
+logger = logging.getLogger(__name__)
 
 
 class RingDeviceAttributes(BaseModel):
@@ -133,27 +136,151 @@ class DiscoveredCamera(BaseModel):
     power_source: str
     is_online: bool
     is_take: bool
+    is_camera: bool = True
+
+
+class RingCameraCandidate(BaseModel):
+    """A camera confirmed by the replaceable Ring capability classifier."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ring_device_id: str
+    location_id: str
+    name: str
+
+
+def is_ring_camera(capabilities: object) -> bool:
+    """Classify cameras using the configured replaceable capability predicate."""
+    if not isinstance(capabilities, Mapping):
+        logger.warning("ring_device_camera_classification_ambiguous")
+        return False
+    capability_fields = cast(Mapping[str, object], capabilities)
+    video = capability_fields.get("video")
+    if not isinstance(video, Mapping):
+        logger.warning("ring_device_camera_classification_ambiguous")
+        return False
+    video_fields = cast(Mapping[str, object], video)
+    resolution = video_fields.get("max_resolution")
+    codecs = video_fields.get("codecs")
+    if type(resolution) is not int or resolution <= 0:
+        logger.warning("ring_device_camera_classification_ambiguous")
+        return False
+    if not isinstance(codecs, list) or not codecs:
+        logger.warning("ring_device_camera_classification_ambiguous")
+        return False
+    codec_values = cast(list[object], codecs)
+    if any(not isinstance(codec, str) or not codec.strip() for codec in codec_values):
+        logger.warning("ring_device_camera_classification_ambiguous")
+        return False
+    return True
+
+
+def discover_camera_candidates(client: RingClient) -> tuple[RingCameraCandidate, ...]:
+    """Fetch Ring inventory and keep only devices accepted by the classifier."""
+    payload = client.request_json("GET", "/v1/devices?include=capabilities,status")
+    raw_data, included = _inventory_parts(payload)
+    capabilities_by_id = _capability_index(included)
+    candidates: list[RingCameraCandidate] = []
+    seen: set[str] = set()
+    for item in raw_data:
+        candidate = _camera_candidate(item, capabilities_by_id, seen)
+        if candidate is not None:
+            candidates.append(candidate)
+    return tuple(candidates)
+
+
+def _inventory_parts(payload: object) -> tuple[list[object], list[object]]:
+    """Validate the top-level arrays of a Ring compound document."""
+    if not isinstance(payload, Mapping):
+        raise SureSightError("RING_INVALID_RESPONSE", "Ring returned an invalid device inventory")
+    fields = cast(Mapping[str, object], payload)
+    raw_data = fields.get("data")
+    included = fields.get("included", [])
+    if not isinstance(raw_data, list) or not isinstance(included, list):
+        raise SureSightError("RING_INVALID_RESPONSE", "Ring returned an invalid device inventory")
+    return cast(list[object], raw_data), cast(list[object], included)
+
+
+def _capability_index(included: list[object]) -> dict[str, object]:
+    """Index capability resources by their JSON:API IDs."""
+    capabilities_by_id: dict[str, object] = {}
+    for item in included:
+        if isinstance(item, Mapping):
+            fields = cast(Mapping[str, object], item)
+            if fields.get("type") != "device-capabilities":
+                continue
+            item_id, attrs = fields.get("id"), fields.get("attributes")
+            if isinstance(item_id, str) and isinstance(attrs, Mapping):
+                capabilities_by_id[item_id] = attrs
+    return capabilities_by_id
+
+
+def _camera_candidate(
+    item: object, capabilities_by_id: Mapping[str, object], seen: set[str]
+) -> RingCameraCandidate | None:
+    """Validate and classify one inventory row."""
+    if not isinstance(item, Mapping):
+        raise SureSightError("RING_INVALID_RESPONSE", "Ring returned an invalid device inventory")
+    fields = cast(Mapping[str, object], item)
+    if fields.get("type") != "devices":
+        raise SureSightError("RING_INVALID_RESPONSE", "Ring returned an invalid device inventory")
+    device_id, attrs, relationships = (
+        fields.get("id"),
+        fields.get("attributes"),
+        fields.get("relationships"),
+    )
+    if (
+        not isinstance(device_id, str)
+        or not isinstance(attrs, Mapping)
+        or not isinstance(relationships, Mapping)
+    ):
+        raise SureSightError("RING_INVALID_RESPONSE", "Ring returned an invalid device inventory")
+    attribute_fields = cast(Mapping[str, object], attrs)
+    relationship_fields = cast(Mapping[str, object], relationships)
+    if device_id in seen:
+        raise SureSightError("RING_INVALID_RESPONSE", "Ring returned duplicate device IDs")
+    seen.add(device_id)
+    location = relationship_fields.get("location")
+    location_data = (
+        cast(Mapping[str, object], location).get("data") if isinstance(location, Mapping) else None
+    )
+    location_id = (
+        cast(Mapping[str, object], location_data).get("id")
+        if isinstance(location_data, Mapping)
+        else None
+    )
+    cap_rel = relationship_fields.get("capabilities")
+    cap_data = (
+        cast(Mapping[str, object], cap_rel).get("data") if isinstance(cap_rel, Mapping) else None
+    )
+    cap_id = (
+        cast(Mapping[str, object], cap_data).get("id") if isinstance(cap_data, Mapping) else None
+    )
+    capabilities = capabilities_by_id.get(cap_id) if isinstance(cap_id, str) else None
+    if not is_ring_camera(capabilities):
+        return None
+    name = attribute_fields.get("name")
+    if not isinstance(name, str) or not name or not isinstance(location_id, str) or not location_id:
+        raise SureSightError("RING_INVALID_RESPONSE", "Ring returned an invalid camera resource")
+    return RingCameraCandidate(ring_device_id=device_id, location_id=location_id, name=name)
 
 
 def discover_cameras(
-    client: RingClient, camera_ids: frozenset[str]
+    client: RingClient,
+    camera_ids: frozenset[str],
+    *,
+    candidates: tuple[RingCameraCandidate, ...] | None = None,
 ) -> tuple[DiscoveredCamera, ...]:
     """Load selected devices and details with no open local database connection."""
-    inventory = _validate(
-        RingDeviceCollection,
-        client.request_json("GET", "/v1/devices"),
-        "Ring returned an invalid device inventory",
-    )
-    devices = {device.id: device for device in inventory.data}
-    if len(devices) != len(inventory.data):
-        raise SureSightError("RING_INVALID_RESPONSE", "Ring returned duplicate device IDs")
+    inventory = discover_camera_candidates(client) if candidates is None else candidates
+    devices = {camera.ring_device_id: camera for camera in inventory}
     if camera_ids.difference(devices):
         raise SureSightError(
             "RING_DEVICE_NOT_AVAILABLE",
             "A selected camera is not available in the linked Ring account",
         )
     selected = [devices[device_id] for device_id in sorted(camera_ids)]
-    if len({device.relationships.location.data.id for device in selected}) != 1:
+    if len({device.location_id for device in selected}) != 1:
         raise SureSightError("VALIDATION", "Selected Ring cameras must belong to one location")
     return tuple(_load_camera(client, device) for device in selected)
 
@@ -178,9 +305,9 @@ def validate_ring_account(payload: object) -> str:
         raise SureSightError("RING_INVALID_RESPONSE", "Ring user response is invalid") from error
 
 
-def _load_camera(client: RingClient, device: RingDevice) -> DiscoveredCamera:
+def _load_camera(client: RingClient, device: RingCameraCandidate) -> DiscoveredCamera:
     """Read status and configuration only for a selected, explicitly mapped camera."""
-    escaped_id = quote(device.id, safe="")
+    escaped_id = quote(device.ring_device_id, safe="")
     status = _validate(
         RingStatusResponse,
         client.request_json("GET", f"/v1/devices/{escaped_id}/status"),
@@ -194,12 +321,13 @@ def _load_camera(client: RingClient, device: RingDevice) -> DiscoveredCamera:
     power_source = status.data.attributes.power_source
     encryption = configuration.data.attributes.e2e_encryption
     return DiscoveredCamera(
-        ring_device_id=device.id,
-        location_id=device.relationships.location.data.id,
-        name=device.attributes.name,
+        ring_device_id=device.ring_device_id,
+        location_id=device.location_id,
+        name=device.name,
         power_source=power_source if power_source in {"battery", "wired"} else "battery",
         is_online=status.data.attributes.online is True,
         is_take=encryption.enabled if encryption is not None else False,
+        is_camera=True,
     )
 
 

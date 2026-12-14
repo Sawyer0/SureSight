@@ -24,6 +24,53 @@ class LinkRequest(BaseModel):
     camera_device_ids: list[str] = Field(min_length=1)
 
 
+class CameraCandidatesRequest(BaseModel):
+    """Authenticated home and Ring nonce used to load eligible cameras."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    time: int = Field(ge=0)
+    nonce: str
+    home_id: UUID
+
+
+class CameraCandidate(BaseModel):
+    """One selectable, covered Ring camera."""
+
+    model_config = ConfigDict(frozen=True)
+
+    device_id: str
+    name: str
+    location_id: str
+
+
+class CameraCandidatesResponse(BaseModel):
+    """Camera candidates exposed to the verified account holder."""
+
+    cameras: list[CameraCandidate]
+
+
+class ManagedCameraCandidate(CameraCandidate):
+    """One discovered camera, current Ring coverage, and SureSight mapping state."""
+
+    added_to_suresight: bool
+    subscription_covered: bool
+
+
+class ManagedCameraCandidatesResponse(BaseModel):
+    """Discovered cameras for an active Ring link, including uncovered devices."""
+
+    cameras: list[ManagedCameraCandidate]
+
+
+class AddCameraRequest(BaseModel):
+    """One holder-selected camera to add to an existing Ring link."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    device_id: str = Field(min_length=1)
+
+
 def validate_link_request(body: LinkRequest, now: datetime) -> None:
     """Reject expired nonce timestamps and duplicate explicit camera mappings."""
     if abs(int(now.timestamp() * 1000) - body.time) > NONCE_WINDOW_MS:

@@ -21,6 +21,7 @@ DeliveryKind = Literal[
     "message",
     "confirmation",
     "ring_link_lapsed",
+    "condition_alert",
 ]
 ProviderState = Literal["sent", "failed", "pending"]
 DeliveryState = Literal["sent", "failed", "sending", "deferred"]

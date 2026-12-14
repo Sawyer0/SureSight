@@ -15,7 +15,10 @@ from services.worker.camera_executor import RingCameraLookExecutor, _encode_pack
 
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.ring.settings import RingSettings
+from suresight_core.vision.bedrock_vision import VisionAnswer
+from suresight_core.vision.capture_contracts import CapturedFrames
 from suresight_core.vision.package_detection import package_change_qualifies
+from suresight_core.vision.ring_watermark_mask import mask_ring_watermark_corners
 from suresight_core.vision.settings import VisionSettings
 
 
@@ -112,6 +115,43 @@ def test_automated_look_keeps_first_frame_as_normalized_baseline_only() -> None:
     assert len(result.baseline_signature) == 64 * 64
     assert result.crop_digest is not None
     assert result.first_frame_bbox == (0.0, 0.0, 1.0, 1.0)
+
+
+@ring_behavior_suite(RingVerificationTag.ASSUMED)
+def test_automated_vision_receives_masked_frame_while_source_bytes_stay_unchanged() -> None:
+    """Camera checks protect captured frames (`camera-health-monitoring`)."""
+    """Assumed: Ring's display stamp is excluded from in-memory camera analysis."""
+
+    class FakeVision:
+        frame: bytes | None = None
+
+        async def answer(self, frame: bytes, question: str) -> VisionAnswer:
+            self.frame = frame
+            return VisionAnswer(answer="The view is clear.")
+
+    pixels = np.random.default_rng(31).integers(0, 255, size=(240, 320, 3), dtype=np.uint8)
+    cv2.putText(pixels, "RING", (2, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+    encoded, buffer = cv2.imencode(".jpg", pixels)
+    assert encoded
+    original = buffer.tobytes()
+    source_frame = original
+    vision = FakeVision()
+    executor = RingCameraLookExecutor(
+        "postgresql://test.invalid/suresight",
+        _ring_settings(),
+        VisionSettings(bedrock_enabled=True, bedrock_model_id="test-model", aws_region="us-east-1"),
+        bedrock=vision,  # type: ignore[arg-type]
+    )
+
+    result = executor._analyze(
+        CapturedFrames((source_frame,), "latest_in_range"),
+        _request(question="What changed?"),
+    )
+
+    assert result.outcome == "completed"
+    assert vision.frame == mask_ring_watermark_corners(original)
+    assert vision.frame != original
+    assert source_frame == original
 
 
 @ring_behavior_suite(RingVerificationTag.ASSUMED)

@@ -34,8 +34,9 @@ def _active_home_id(conn: Connection[tuple[object, ...]], user_id: UUID) -> UUID
         SELECT home.id
         FROM app.members AS member
         JOIN app.homes AS home ON home.id = member.home_id
-        WHERE member.user_id = %s AND member.invite_status = 'accepted'
-        ORDER BY member.is_person_at_home DESC, home.created_at, home.id
+        WHERE member.user_id = %s AND member.role = 'holder'
+          AND home.holder_user_id = member.user_id AND member.invite_status = 'accepted'
+        ORDER BY home.created_at, home.id
         LIMIT 1
         """,
         (user_id,),
@@ -53,31 +54,12 @@ def _home_status_payload(
     home = conn.execute("SELECT timezone FROM app.homes WHERE id = %s", (home_id,)).fetchone()
     if home is None or not isinstance(home[0], str):
         raise HTTPException(status_code=404, detail="Home was not found")
-    check_in = conn.execute(
-        """SELECT status, scheduled_for FROM app.check_ins
-           WHERE home_id = %s AND kind = 'daily'
-           ORDER BY scheduled_for DESC LIMIT 1""",
-        (home_id,),
-    ).fetchone()
-    emergency = conn.execute(
-        """SELECT EXISTS (
-               SELECT 1 FROM app.emergencies
-               WHERE home_id = %s AND status IN ('open', 'claimed')
-           )""",
-        (home_id,),
-    ).fetchone()
     ring = conn.execute(
         "SELECT status FROM app.ring_links WHERE home_id = %s", (home_id,)
     ).fetchone()
-    checkin_status, scheduled_for = _checkin_summary(check_in, now)
     return {
         "homeId": str(home_id),
         "timezone": home[0],
-        "checkin": {
-            "status": checkin_status,
-            "scheduledFor": scheduled_for.isoformat() if scheduled_for else None,
-        },
-        "emergency": {"active": emergency is not None and emergency[0] is True},
         "ring": {"status": _ring_status(ring)},
         "packageWaiting": package_waiting_summary(conn, home_id, now),
     }
@@ -98,7 +80,8 @@ def package_waiting_summary(
     rows = conn.execute(
         """SELECT package_crop_bbox IS NOT NULL, package_last_confirmed_at,
                   package_watch_enabled_at, package_last_look_outcome
-           FROM app.devices WHERE home_id = %s AND package_watch_enabled IS TRUE
+           FROM app.devices WHERE home_id = %s AND is_camera IS TRUE
+             AND package_watch_enabled IS TRUE
            ORDER BY id""",
         (home_id,),
     ).fetchall()
@@ -141,20 +124,6 @@ def _configured_package_status(rows: Sequence[tuple[object, ...]], now: datetime
             raise RuntimeError("Enabled package watch has no confirmation time anchor")
         stale = stale or last_outcome == "CANT_CONFIRM" or now >= anchor + timedelta(hours=24)
     return "cant_confirm" if stale else "ready"
-
-
-def _checkin_summary(row: tuple[object, ...] | None, now: datetime) -> tuple[str, datetime | None]:
-    if row is None:
-        return "none", None
-    status, raw_scheduled_for = row
-    scheduled_for = raw_scheduled_for if isinstance(raw_scheduled_for, datetime) else None
-    if status == "confirmed":
-        return "okay", scheduled_for
-    if status == "missed":
-        return "missed", scheduled_for
-    if status in {"scheduled", "prompted"} and (scheduled_for is None or scheduled_for <= now):
-        return "due", scheduled_for
-    return "none", scheduled_for
 
 
 def _ring_status(row: tuple[object, ...] | None) -> str:

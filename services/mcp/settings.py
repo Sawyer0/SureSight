@@ -8,8 +8,6 @@ from pydantic import AliasChoices, Field, SecretStr, field_validator, model_vali
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from suresight_core.billing.settings import validate_billing_staging_override
-from suresight_core.ring.crypto import TokenKeyring
-from suresight_core.ring.keyrings import keyring_from_base64
 from suresight_core.telemetry import validate_telemetry_configuration
 
 
@@ -37,18 +35,6 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices(
             "SURESIGHT_MCP_LIVE_VIEW_SIGNING_KEY", "SURESIGHT_LIVE_VIEW_SIGNING_KEY"
         ),
-    )
-    invitation_token_encryption_keys: dict[int, SecretStr] = Field(
-        validation_alias=AliasChoices(
-            "SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS",
-            "SURESIGHT_MCP_INVITATION_TOKEN_ENCRYPTION_KEYS",
-        )
-    )
-    invitation_current_key_version: int = Field(
-        validation_alias=AliasChoices(
-            "SURESIGHT_RING_CURRENT_KEY_VERSION",
-            "SURESIGHT_MCP_INVITATION_CURRENT_KEY_VERSION",
-        )
     )
     token_issuer: str = "suresight-host"
     token_audience: str = "suresight-mcp"
@@ -81,17 +67,6 @@ class Settings(BaseSettings):
         )
         validate_telemetry_configuration(self.app_env, self.otlp_endpoint)
         return self
-
-    @property
-    def invitation_keyring(self) -> TokenKeyring:
-        """Build the invitation envelope keyring from the configured Ring keys."""
-        return keyring_from_base64(
-            self.invitation_current_key_version,
-            {
-                version: secret.get_secret_value()
-                for version, secret in self.invitation_token_encryption_keys.items()
-            },
-        )
 
     @classmethod
     def load(cls) -> Settings:

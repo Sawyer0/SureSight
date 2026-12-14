@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID, uuid4
 
 from psycopg import Connection
 
-from suresight_core.ring.webhook_events import RingWebhookEvent
+from suresight_core.ring.webhook_events import RingWebhookEvent, ring_webhook_event_source_time
 
 KNOWN_RING_MOTION_SUBTYPES = (
     "human",
@@ -69,12 +68,7 @@ def project_ring_home_activity_event(
         "Ring provider device ID",
     )
     provider_timestamp = _provider_timestamp(attributes)
-    if provider_timestamp is None:
-        occurred_at = event.received_at
-    else:
-        occurred_at = _parse_provider_timestamp(provider_timestamp)
-        if occurred_at is None:
-            raise ValueError("Ring provider timestamp is invalid when present")
+    occurred_at = ring_webhook_event_source_time(event)
 
     home_id: UUID | None = None
     device_id: UUID | None = None
@@ -92,7 +86,7 @@ def project_ring_home_activity_event(
             if provider_device_id is not None:
                 device = connection.execute(
                     """SELECT id FROM app.devices
-                       WHERE home_id = %s AND ring_device_id = %s
+                       WHERE home_id = %s AND ring_device_id = %s AND is_camera IS TRUE
                        ORDER BY id LIMIT 1""",
                     (home_id, provider_device_id),
                 ).fetchone()
@@ -162,15 +156,3 @@ def _provider_timestamp(attributes: Mapping[str, object] | None) -> str | None:
     if not isinstance(value, str):
         raise ValueError("Ring provider timestamp must be a string when present")
     return value
-
-
-def _parse_provider_timestamp(value: str | None) -> datetime | None:
-    if value is None:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None or parsed.utcoffset() != UTC.utcoffset(parsed):
-        return None
-    return parsed

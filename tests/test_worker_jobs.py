@@ -53,7 +53,7 @@ def _enqueue(
     with connect(_dsn()) as connection:
         job_id = enqueue_worker_job(
             connection,
-            kind="check_in_due",
+            kind="camera_look",
             payload={"test": True},
             run_at=run_at,
             idempotency_key=idempotency_key,
@@ -101,7 +101,7 @@ def test_duplicate_idempotency_key_is_rejected(created_job_ids: list[int]) -> No
     with connect(_dsn()) as connection, pytest.raises(UniqueViolation):
         enqueue_worker_job(
             connection,
-            kind="check_in_due",
+            kind="camera_look",
             payload={},
             run_at=now,
             idempotency_key=idempotency_key,

@@ -9,9 +9,10 @@ from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from psycopg import connect
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from services.api.account_media import S3AccountMediaPurger, S3PurgeClient
 from services.api.authentication import trusted_user_id
+from services.api.login_challenges import AccountDeletionEmailSender
 from services.api.metrics import ApiMetrics
 from services.api.routes.auth import COOKIE_NAME
 from services.api.settings import Settings
@@ -30,11 +31,11 @@ _APPSTORE_INSTRUCTIONS = (
 
 
 class AccountDeletionRequest(BaseModel):
-    """Approved home deletion confirmation; identity comes from the session."""
+    """Explicit single-holder deletion request; identity comes from the session."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     home_id: UUID
-    confirmation_id: UUID
+    confirmation_phrase: str = Field(pattern=r"^DELETE MY DATA$")
 
 
 def register_account_routes(
@@ -42,11 +43,12 @@ def register_account_routes(
     settings: Settings,
     ring_settings: RingSettings | None = None,
     s3_client: S3PurgeClient | None = None,
+    email_sender: AccountDeletionEmailSender | None = None,
 ) -> None:
     """Register an account purge endpoint with explicit storage configuration."""
     app.add_api_route(
         "/account",
-        _delete_account_endpoint(settings, ring_settings, s3_client, app),
+        _delete_account_endpoint(settings, ring_settings, s3_client, email_sender, app),
         methods=["DELETE"],
         status_code=200,
     )
@@ -56,15 +58,16 @@ def _delete_account_endpoint(
     settings: Settings,
     ring_settings: RingSettings | None,
     s3_client: S3PurgeClient | None,
+    email_sender: AccountDeletionEmailSender | None,
     app: FastAPI,
 ):
     def delete_account(
         body: AccountDeletionRequest, request: Request, response: Response
     ) -> dict[str, object]:
         user_id = trusted_user_id(request)
-        _require_purge_configuration(settings)
-        thread_ids, ring_link_id = _approved_holder_context(
-            settings, body.home_id, body.confirmation_id, user_id
+        _require_purge_configuration(settings, email_sender)
+        thread_ids, ring_link_id, owner_email = _account_holder_context(
+            settings, body.home_id, user_id
         )
         if ring_link_id is not None and ring_settings is None:
             raise HTTPException(status_code=503, detail="Ring unlink is not configured")
@@ -93,7 +96,7 @@ def _delete_account_endpoint(
                 s3_client,
             ).purge_home(body.home_id)
             _delete_checkpoints(settings, thread_ids)
-            _purge_app_home(settings, body.home_id, body.confirmation_id)
+            _purge_app_home(settings, body.home_id, user_id)
         except Exception as error:
             logger.exception(
                 "account_purge_failed",
@@ -103,6 +106,20 @@ def _delete_account_endpoint(
                 status_code=503,
                 detail="SureSight could not confirm that all account data was deleted",
             ) from error
+        email_sent = False
+        if email_sender is not None:
+            with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
+                receipt = email_sender.send_account_deletion_confirmation(owner_email, conn)
+            email_sent = receipt.state == "sent"
+            if not email_sent:
+                logger.error(
+                    "account_purge_confirmation_email_failed",
+                    extra={
+                        "home_id": str(body.home_id),
+                        "request_id": request_id,
+                        "error_code": receipt.error_code,
+                    },
+                )
         with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
             conn.execute(
                 """UPDATE app.web_sessions SET revoked_at = %s
@@ -126,13 +143,16 @@ def _delete_account_endpoint(
             "status": "deleted",
             "deleted_media_objects": media_count,
             "ring_appstore_unlink_required": appstore_unlink_required,
+            "confirmation_email_sent": email_sent,
             "message": _APPSTORE_INSTRUCTIONS,
         }
 
     return delete_account
 
 
-def _require_purge_configuration(settings: Settings) -> None:
+def _require_purge_configuration(
+    settings: Settings, email_sender: AccountDeletionEmailSender | None
+) -> None:
     required = (
         settings.account_purge_database_url,
         settings.langgraph_database_url,
@@ -141,31 +161,35 @@ def _require_purge_configuration(settings: Settings) -> None:
     )
     if any(value is None or not value for value in required):
         raise HTTPException(status_code=503, detail="Account deletion is not configured")
+    if email_sender is None:
+        raise HTTPException(status_code=503, detail="Account deletion email is not configured")
 
 
-def _approved_holder_context(
-    settings: Settings, home_id: UUID, confirmation_id: UUID, user_id: UUID
-) -> tuple[tuple[str, ...], UUID | None]:
+def _account_holder_context(
+    settings: Settings, home_id: UUID, user_id: UUID
+) -> tuple[tuple[str, ...], UUID | None, str]:
     with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
         row = conn.execute(
-            """SELECT member.id, link.id, confirmation.changes
+            """SELECT member.id, link.id, lower(user_row.email)
                FROM app.homes home
                JOIN app.members member ON member.home_id = home.id
-               JOIN app.pending_confirmations confirmation
-                 ON confirmation.home_id = home.id AND confirmation.id = %s
+               JOIN app.users user_row ON user_row.id = member.user_id
                LEFT JOIN app.ring_links link ON link.home_id = home.id
                WHERE home.id = %s AND home.holder_user_id = %s
                  AND member.user_id = %s AND member.role = 'holder'
                  AND member.invite_status = 'accepted'
-                 AND member.id = ANY(confirmation.approved_by_ids)
-                 AND confirmation.status = 'approved'
-                 AND confirmation.changes @> '[{"type":"delete_all_data"}]'::jsonb""",
-            (confirmation_id, home_id, user_id, user_id),
+               """,
+            (home_id, user_id, user_id),
         ).fetchone()
-        if row is None or not isinstance(row[0], UUID):
+        if (
+            row is None
+            or not isinstance(row[0], UUID)
+            or not isinstance(row[2], str)
+            or "@" not in row[2]
+        ):
             raise HTTPException(
                 status_code=403,
-                detail="An approved holder confirmation is required to delete this home",
+                detail="The signed-in account holder is required to delete this home",
             )
         if row[1] is not None and not isinstance(row[1], UUID):
             raise RuntimeError("Postgres returned an invalid Ring link identifier")
@@ -174,7 +198,7 @@ def _approved_holder_context(
             (home_id,),
         ).fetchall()
     thread_ids = tuple(value[0] for value in thread_rows if isinstance(value[0], str))
-    return thread_ids, row[1]
+    return thread_ids, row[1], row[2]
 
 
 def _delete_checkpoints(settings: Settings, thread_ids: tuple[str, ...]) -> None:
@@ -193,7 +217,7 @@ def _delete_checkpoints(settings: Settings, thread_ids: tuple[str, ...]) -> None
             )
 
 
-def _purge_app_home(settings: Settings, home_id: UUID, confirmation_id: UUID) -> None:
+def _purge_app_home(settings: Settings, home_id: UUID, user_id: UUID) -> None:
     if settings.account_purge_database_url is None:
         raise RuntimeError("Account purge connection is not configured")
     with (
@@ -202,7 +226,7 @@ def _purge_app_home(settings: Settings, home_id: UUID, confirmation_id: UUID) ->
         ) as conn,
         conn.transaction(),
     ):
-        conn.execute("SELECT app.purge_home_account(%s, %s)", (home_id, confirmation_id))
+        conn.execute("SELECT app.purge_home_account(%s, %s)", (home_id, user_id))
 
 
 def _unlink_ring(

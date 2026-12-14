@@ -1,4 +1,4 @@
-"""Durable schedule reconciliation and check-in/emergency job execution."""
+"""Durable schedule reconciliation and V1 worker job execution."""
 
 from __future__ import annotations
 
@@ -40,10 +40,6 @@ from suresight_core.vision.package_detection import PackageDetector
 
 logger = logging.getLogger(__name__)
 _JOB_KINDS = (
-    "check_in_due",
-    "check_in_missed",
-    "slo_evaluation",
-    "emergency_wave",
     "ring_link_lapsed",
     "nightly_sweep",
     "sweep_aggregate",
@@ -57,9 +53,6 @@ _JOB_KINDS = (
 )
 _SCHEDULED_JOB_KINDS = frozenset(
     {
-        "check_in_due",
-        "check_in_missed",
-        "slo_evaluation",
         "nightly_sweep",
         "storm_check",
         "watch",
@@ -211,7 +204,7 @@ def _record_job_failure(
 
 
 def _critical_job(kind: str) -> bool:
-    return kind in {"check_in_due", "check_in_missed", "emergency_wave", "ring_link_lapsed"}
+    return kind == "ring_link_lapsed"
 
 
 async def run_job_loop(

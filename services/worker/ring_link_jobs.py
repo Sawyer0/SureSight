@@ -7,11 +7,7 @@ from datetime import datetime
 from uuid import UUID
 
 from psycopg import Connection
-from services.worker.checkin_jobs import (
-    enqueue_delivery_retry,
-    job_home_id,
-    text_delivery_enabled,
-)
+from services.worker.job_helpers import enqueue_delivery_retry, job_home_id, text_delivery_enabled
 from services.worker.settings import Settings
 from services.worker.worker_metrics import WorkerMetrics
 

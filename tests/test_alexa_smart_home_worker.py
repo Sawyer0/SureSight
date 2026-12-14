@@ -25,8 +25,6 @@ def _settings(keys: SureSightTestKeys) -> Settings:
         database_url="postgresql://local/test",
         app_alembic_head="026_alexa_smart_home_sensors",
         weather_user_agent="SureSight/test",
-        agent_internal_url="http://agent",
-        agent_internal_token=keys.secret("alexa_worker_agent"),
         alexa_lwa_client_id=SecretStr("client-id"),
         alexa_lwa_client_secret=SecretStr("x" * 32),
         alexa_token_keys={1: SecretStr(keys.base64("alexa-token"))},

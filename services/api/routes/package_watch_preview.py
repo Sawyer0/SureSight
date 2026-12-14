@@ -10,26 +10,17 @@ from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
 from psycopg import Connection, connect
+from services.api.account_access import account_holder_member_id
 from services.api.authentication import trusted_user_id
-from services.api.checkin_access import active_member
 from services.api.settings import Settings
 
 from suresight_core.authz.live_camera_access import live_camera_access_error
 from suresight_core.authz.live_view_tokens import LiveViewRole, mint_live_view_ticket
-from suresight_core.channels.delivery_metrics import DeliveryMetrics
-from suresight_core.channels.delivery_router import deliver_notification
-from suresight_core.channels.delivery_types import Channel, Notification, NotificationProvider
 from suresight_core.checkins.consent import virtual_sensor_consent_active
-from suresight_core.jobs.ids import new_ulid
 
 
-def register_package_watch_preview_route(
-    app: FastAPI,
-    settings: Settings,
-    providers: Mapping[Channel, NotificationProvider] | None = None,
-    metrics: DeliveryMetrics | None = None,
-) -> None:
-    """Register the consented, role-checked package setup preview ticket endpoint."""
+def register_package_watch_preview_route(app: FastAPI, settings: Settings) -> None:
+    """Register account-holder package camera listing and preview endpoints."""
     app.add_api_route(
         "/homes/{home_id}/package-watch/cameras",
         package_camera_list_endpoint(settings),
@@ -37,7 +28,7 @@ def register_package_watch_preview_route(
     )
     app.add_api_route(
         "/homes/{home_id}/package-watch/cameras/{device_id}/preview",
-        package_watch_preview_endpoint(settings, providers, metrics),
+        package_watch_preview_endpoint(settings),
         methods=["POST"],
     )
 
@@ -57,7 +48,8 @@ def package_camera_list_endpoint(
                 """SELECT device.id, device.name, device.is_online, device.power_source,
                           device.is_solar, device.package_watch_enabled, device.package_crop_bbox
                    FROM app.devices AS device
-                   WHERE device.home_id = %s ORDER BY device.name, device.id""",
+                   WHERE device.home_id = %s AND device.is_camera IS TRUE
+                   ORDER BY device.name, device.id""",
                 (home_id,),
             ).fetchall()
         cameras: list[dict[str, object]] = []
@@ -90,14 +82,10 @@ def package_camera_list_endpoint(
 
 def package_watch_preview_endpoint(
     settings: Settings,
-    providers: Mapping[Channel, NotificationProvider] | None = None,
-    metrics: DeliveryMetrics | None = None,
 ) -> Callable[[UUID, UUID, Request], dict[str, str]]:
     def create_preview(home_id: UUID, device_id: UUID, request: Request) -> dict[str, str]:
         user_id = trusted_user_id(request)
         now = datetime.now(UTC)
-        active_providers = providers or {}
-        active_metrics = metrics or DeliveryMetrics()
         signing_key = settings.live_view_signing_key
         app_origin = settings.app_origin
         if signing_key is None or app_origin is None:
@@ -123,20 +111,12 @@ def package_watch_preview_endpoint(
             )
             if access_error is not None:
                 raise HTTPException(status_code=403, detail=access_error)
-            _notify_preview_owner(
-                connection,
-                settings,
-                providers=active_providers,
-                metrics=active_metrics,
-                home_id=home_id,
-                user_id=user_id,
-                now=now,
-            )
             camera = connection.execute(
                 """SELECT device.name, device.is_online, device.encryption_mode
                    FROM app.devices AS device
                    JOIN app.ring_links AS link ON link.home_id = device.home_id
-                   WHERE device.id = %s AND device.home_id = %s AND link.status = 'active'
+                   WHERE device.id = %s AND device.home_id = %s
+                     AND device.is_camera IS TRUE AND link.status = 'active'
                    ORDER BY link.id LIMIT 1""",
                 (device_id, home_id),
             ).fetchone()
@@ -180,57 +160,10 @@ def package_watch_preview_endpoint(
     return create_preview
 
 
-def _notify_preview_owner(
-    connection: Connection[tuple[object, ...]],
-    settings: Settings,
-    *,
-    providers: Mapping[Channel, NotificationProvider],
-    metrics: DeliveryMetrics,
-    home_id: UUID,
-    user_id: UUID,
-    now: datetime,
-) -> None:
-    owner = connection.execute(
-        """SELECT member.id, member.user_id FROM app.members AS member
-           JOIN app.homes AS home ON home.id = member.home_id
-           WHERE member.home_id = %s AND member.role = 'holder'
-             AND member.invite_status = 'accepted' AND member.user_id = home.holder_user_id""",
-        (home_id,),
-    ).fetchone()
-    if owner is None:
-        raise HTTPException(status_code=409, detail="The home owner cannot be notified")
-    owner_member_id, owner_user_id = owner
-    if not isinstance(owner_member_id, UUID) or not isinstance(owner_user_id, UUID):
-        raise RuntimeError("Postgres returned invalid package preview owner data")
-    if owner_user_id == user_id:
-        return
-    result = deliver_notification(
-        connection,
-        Notification(
-            home_id=home_id,
-            member_id=owner_member_id,
-            kind="camera_check",
-            request_id=new_ulid(),
-            body="A home member started live camera viewing.",
-        ),
-        providers,
-        metrics,
-        now,
-        text_enabled="text" in providers,
-        app_env=settings.app_env,
-        staging_override=settings.billing_staging_override,
-    )
-    if result.status != "sent":
-        raise HTTPException(
-            status_code=409,
-            detail="A live camera preview is unavailable until the home owner is notified",
-        )
-
-
 def _authorized_settings_member(
     connection: Connection[tuple[object, ...]], home_id: UUID, user_id: UUID
 ) -> tuple[UUID, str, bool]:
-    member_id, role = active_member(connection, home_id, user_id)
+    member_id = account_holder_member_id(connection, home_id, user_id)
     resident_row = connection.execute(
         """SELECT is_person_at_home FROM app.members
            WHERE id = %s AND home_id = %s AND user_id = %s AND invite_status = 'accepted'""",
@@ -238,12 +171,7 @@ def _authorized_settings_member(
     ).fetchone()
     if resident_row is None or type(resident_row[0]) is not bool:
         raise HTTPException(status_code=403, detail="Active home membership is required")
-    if role not in {"holder", "manager"}:
-        raise HTTPException(
-            status_code=403,
-            detail="Only a holder or manager can set up package monitoring",
-        )
-    return member_id, role, resident_row[0]
+    return member_id, "holder", resident_row[0]
 
 
 def _package_bbox(value: object) -> list[float] | None:

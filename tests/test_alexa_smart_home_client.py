@@ -1,4 +1,6 @@
-"""OpenSpec requirement: alexa-smart-home-virtual-sensors, ChangeReport."""
+"""OpenSpec:
+specs/alexa-home-sensors-and-voice/spec.md and specs/single-holder-home-account/spec.md.
+"""
 
 from __future__ import annotations
 
@@ -73,6 +75,7 @@ def test_virtual_sensor_listing_orders_home_wide_endpoints_first() -> None:
     connection = QueryCapture()
     assert list_virtual_sensors(cast(Connection[tuple[object, ...]], connection), uuid4()) == ()
     assert "ORDER BY device_id NULLS FIRST, sensor_kind, endpoint_id" in connection.query
+    assert "sensor.sensor_kind <> 'check_in_trigger'" in connection.query
 
 
 def test_lwa_authorization_exchange_and_profile_lookup_are_validated() -> None:
@@ -247,12 +250,12 @@ def test_locked_smart_home_link_uses_row_lock_before_decrypting(
     assert link.refresh_token == "refresh-value"
 
 
-def test_sensor_transition_queues_change_report_after_debounce_window(
+def test_sensor_transition_queues_change_report_after_three_second_debounce(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A transition inside ten seconds queues delivery no earlier than the boundary."""
+    """A transition inside three seconds queues delivery no earlier than the boundary."""
     changed_at = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
-    last_reported_at = changed_at - timedelta(seconds=4)
+    last_reported_at = changed_at - timedelta(seconds=1)
     home_id = uuid4()
     connection = _SensorConnection(last_reported_at)
     ensured_homes: list[UUID] = []
@@ -276,8 +279,116 @@ def test_sensor_transition_queues_change_report_after_debounce_window(
     )
 
     assert changed is True
-    assert connection.enqueued_run_at == last_reported_at + timedelta(seconds=10)
+    assert connection.enqueued_run_at == last_reported_at + timedelta(seconds=3)
     assert ensured_homes == [home_id]
+
+
+def test_change_report_dispatch_observes_three_second_debounce_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pending report is deferred until three seconds after the prior report."""
+    home_id = uuid4()
+    sensor_id = uuid4()
+    last_reported_at = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    now = last_reported_at + timedelta(seconds=2)
+    sensor = VirtualSensor(
+        uuid4(),
+        home_id,
+        None,
+        "package_waiting",
+        "suresight-package-waiting",
+        "Package Waiting",
+        "DETECTED",
+        now,
+        last_reported_at,
+    )
+    connection = _TransactionConnection()
+    deferred: list[datetime] = []
+
+    def load_sensor(_connection: Connection[tuple[object, ...]], _sensor_id: UUID) -> VirtualSensor:
+        return sensor
+
+    def find_link(_connection: Connection[tuple[object, ...]], _home_id: UUID) -> UUID:
+        return uuid4()
+
+    def defer_report(
+        _connection: Connection[tuple[object, ...]],
+        _sensor: VirtualSensor,
+        run_at: datetime,
+    ) -> None:
+        deferred.append(run_at)
+
+    monkeypatch.setattr(smart_home_module, "sensor_for_change_report", load_sensor)
+    monkeypatch.setattr(smart_home_module, "virtual_sensor_consent_active", _active_consent)
+    monkeypatch.setattr(smart_home_module, "smart_home_link_id_for_home", find_link)
+    monkeypatch.setattr(smart_home_module, "_defer_change_report", defer_report)
+
+    result = dispatch_change_report(
+        cast(Connection[tuple[object, ...]], connection),
+        sensor_id,
+        AlexaSmartHomeClient("client", "secret", http_request=_constant_401),
+        TokenKeyring(current_version=1, keys={1: bytes(32)}),
+        now,
+    )
+
+    assert result == {"status": "deferred_debounce"}
+    assert deferred == [last_reported_at + timedelta(seconds=3)]
+
+
+def test_change_report_dispatch_allows_delivery_at_three_second_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A report can be delivered once the three-second minimum has elapsed."""
+    home_id = uuid4()
+    sensor_id = uuid4()
+    last_reported_at = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    now = last_reported_at + timedelta(seconds=3)
+    sensor = VirtualSensor(
+        uuid4(),
+        home_id,
+        None,
+        "package_waiting",
+        "suresight-package-waiting",
+        "Package Waiting",
+        "DETECTED",
+        now,
+        last_reported_at,
+    )
+    connection = _TransactionConnection()
+    deliveries: list[UUID] = []
+
+    def load_sensor(_connection: Connection[tuple[object, ...]], _sensor_id: UUID) -> VirtualSensor:
+        return sensor
+
+    def find_link(_connection: Connection[tuple[object, ...]], _home_id: UUID) -> UUID:
+        return uuid4()
+
+    def deliver_report(
+        _connection: Connection[tuple[object, ...]],
+        selected_sensor: VirtualSensor,
+        _link_id: UUID,
+        _client: AlexaSmartHomeClient,
+        _keyring: TokenKeyring,
+        _now: datetime,
+    ) -> str:
+        deliveries.append(selected_sensor.id)
+        return "sent"
+
+    monkeypatch.setattr(smart_home_module, "sensor_for_change_report", load_sensor)
+    monkeypatch.setattr(smart_home_module, "virtual_sensor_consent_active", _active_consent)
+    monkeypatch.setattr(smart_home_module, "smart_home_link_id_for_home", find_link)
+    monkeypatch.setattr(smart_home_module, "_deliver_change_report", deliver_report)
+
+    result = dispatch_change_report(
+        cast(Connection[tuple[object, ...]], connection),
+        sensor_id,
+        AlexaSmartHomeClient("client", "secret", http_request=_constant_401),
+        TokenKeyring(current_version=1, keys={1: bytes(32)}),
+        now,
+    )
+
+    assert result == {"status": "sent"}
+    assert deliveries == [sensor.id]
 
 
 def test_sensor_transition_without_consent_does_not_register_or_update(
@@ -392,9 +503,9 @@ def test_change_report_401_refreshes_once_then_retries(
         sensor_id,
         home_id,
         None,
-        "check_in_trigger",
-        "suresight-check-in",
-        "SureSight Check-In",
+        "all_cameras_watching",
+        "suresight-all-cameras-watching",
+        "All Cameras Watching",
         "NOT_DETECTED",
         datetime(2026, 12, 1, tzinfo=UTC),
         None,
@@ -469,9 +580,9 @@ def test_invalid_grant_commits_broken_link_before_error_reaches_worker(
         uuid4(),
         home_id,
         None,
-        "check_in_trigger",
-        "suresight-check-in",
-        "SureSight Check-In",
+        "all_cameras_watching",
+        "suresight-all-cameras-watching",
+        "All Cameras Watching",
         "NOT_DETECTED",
         datetime(2026, 12, 1, tzinfo=UTC),
         None,
@@ -526,9 +637,9 @@ def test_removed_smart_home_link_returns_terminal_result(
         uuid4(),
         home_id,
         None,
-        "check_in_trigger",
-        "suresight-check-in",
-        "SureSight Check-In",
+        "all_cameras_watching",
+        "suresight-all-cameras-watching",
+        "All Cameras Watching",
         "NOT_DETECTED",
         datetime(2026, 12, 1, tzinfo=UTC),
         None,
@@ -568,9 +679,9 @@ def test_broken_smart_home_link_returns_terminal_result_without_send(
         uuid4(),
         home_id,
         None,
-        "check_in_trigger",
-        "suresight-check-in",
-        "SureSight Check-In",
+        "all_cameras_watching",
+        "suresight-all-cameras-watching",
+        "All Cameras Watching",
         "NOT_DETECTED",
         datetime(2026, 12, 1, tzinfo=UTC),
         None,

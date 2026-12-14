@@ -13,10 +13,6 @@ _CONTRACT_PATH = Path(__file__).with_name("suresight-mcp-tools.json")
 _TOOL_NAMES = (
     "home_read",
     "media_get",
-    "change",
-    "message_send",
-    "check_in_act",
-    "emergency_act",
     "camera_check",
 )
 

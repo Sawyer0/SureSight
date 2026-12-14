@@ -180,7 +180,6 @@ async def test_mcp_http_auth_failure_uses_shared_error_boundary(
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
     """MCP HTTP boundary requirement: missing tokens use the shared envelope."""
-    from pydantic import SecretStr
     from services.mcp.main import create_app as create_mcp_app
     from services.mcp.settings import Settings as McpSettings
 
@@ -191,10 +190,6 @@ async def test_mcp_http_auth_failure_uses_shared_error_boundary(
             "app_alembic_head": "024_worker_job_traceparent",
             "app_origin": "https://app.example.invalid",
             "session_signing_key": suresight_test_keys.secret("http-error-boundary-session"),
-            "invitation_token_encryption_keys": {
-                1: SecretStr(suresight_test_keys.base64("http-error-boundary-invitation"))
-            },
-            "invitation_current_key_version": 1,
         }
     )
     app = create_mcp_app(settings, notification_providers={})

@@ -15,6 +15,7 @@ from services.worker.settings import Settings
 from services.worker.storm_notifications import notify_members
 from services.worker.worker_metrics import WorkerMetrics
 
+from suresight_core.billing.coverage import load_device_coverage
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
 from suresight_core.checkins.consent import look_in_consent_active
 from suresight_core.jobs.job_records import WorkerJob
@@ -61,6 +62,8 @@ def dispatch_camera_event_check(
         camera = _load_enabled_camera(connection, job, feature)
         if camera is None:
             return {"status": "skipped_event_check_disabled"}
+        if not load_device_coverage(connection, camera.device_id, now).covered:
+            return {"status": "skipped_coverage_unavailable"}
         if not look_in_consent_active(connection, job.home_id):
             return {"status": "skipped_look_in_unavailable"}
         if metadata_only_media_status(camera.encryption_mode) is not None:
@@ -140,6 +143,7 @@ def _load_enabled_camera(
                    device.{}
             FROM app.devices AS device
             WHERE device.id = %s AND device.home_id = %s
+              AND device.is_camera IS TRUE
               AND device.{} IS TRUE AND device.is_online IS TRUE
             FOR SHARE""").format(sql.Identifier(recipients_column), sql.Identifier(enabled_column)),
         (device_id, job.home_id),
