@@ -5,7 +5,7 @@ description: Explains how verified sessions shape the private MCP tool surface a
 tags: [mcp, agent, authorization, tools]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T02:36:22.277Z
 sources:
   - id: openwiki-source-7e98f065f8af558b9f6f4fa5
     resource: repo://services/agent/graph.py
@@ -25,7 +25,7 @@ sources:
     resource: repo://tests/test_agent_graph.py
   - id: openwiki-source-f951c531fdf6a2453046b311
     resource: repo://tests/test_agent_mcp_tools.py
-generated: { by: "codex", at: "2026-12-14T00:34:45.898Z" }
+generated: { by: "codex", at: "2026-12-14T02:36:22.277Z" }
 ---
 
 # MCP Tools and Agent
@@ -75,9 +75,10 @@ to use verified tools and prevents it from claiming emergency dispatch,
 identifying people, or bypassing the explicit change approval flow.
 
 The chat route streams structured events to the API client. When a tool
-requires confirmation, the graph can interrupt and checkpoint its thread. The
-The agent resumes only the supported V1 read flows; this pivot does not expose
-the former staged-change confirmation tool through MCP.
+requires holder confirmation, the graph can interrupt and checkpoint its
+thread. The API or worker resumes the checkpoint after persisted confirmation
+state changes. MCP remains read-only; changes use the app's explicit
+confirmation flow.
 
 ## Tests and contract
 

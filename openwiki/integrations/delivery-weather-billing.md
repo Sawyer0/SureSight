@@ -5,7 +5,7 @@ description: Explains durable notification routing, National Weather Service ale
 tags: [notifications, weather, billing, integrations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T02:36:22.277Z
 sources:
   - id: openwiki-source-759e789a9f45747d7d126ab4
     resource: repo://packages/suresight_core/billing/coverage.py
@@ -17,7 +17,7 @@ sources:
     resource: repo://packages/suresight_core/channels/delivery_router.py
   - id: openwiki-source-28af00e2c820827dcfcf1e1b
     resource: repo://packages/suresight_core/weather/nws_alerts.py
-generated: { by: "codex", at: "2026-12-14T00:34:45.898Z" }
+generated: { by: "codex", at: "2026-12-14T02:36:22.277Z" }
 ---
 
 # Delivery, Weather, and Billing
@@ -28,20 +28,17 @@ results are recorded so retries can reconcile prior work.
 
 ## Notification delivery
 
-`packages/suresight_core/channels/` contains provider adapters for email, SMS,
-and web push, along with recipient preferences, routing, and delivery records.
-The router orders configured recipient channels according to a fixed product
-order, respects quiet hours for non-emergency notices, and applies subscription
-gating to configured non-emergency text delivery. Emergency delivery follows
-its own path and is not suppressed by quiet hours or the paid-text gate.
+`packages/suresight_core/channels/` contains provider adapters for email and
+web push, along with recipient preferences, routing, and delivery records. The
+router orders configured recipient channels according to a fixed product order
+and respects recipient quiet hours for notifications.
 
 Before provider I/O, routing writes a durable `sending` delivery row with a
-deduplication key for the request, recipient, kind, channel, and emergency
-reference where applicable. It then records sent, failed, or pending outcomes.
-An uncertain in-progress send is reconciled with provider status when
-available; it is not blindly resent. API routes receive provider webhooks and
-subscription registration, while workers invoke the same core delivery
-contracts for queued notifications.
+deduplication key for the request, recipient, kind, and channel. It then records
+sent, failed, or pending outcomes. An uncertain in-progress send is reconciled
+with provider status when available; it is not blindly resent. API routes
+receive Resend webhooks, and workers invoke the same core delivery contracts
+for queued notifications.
 
 ## Weather alerts
 

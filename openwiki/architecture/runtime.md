@@ -5,7 +5,7 @@ description: Maps SureSight's web companion and four Python services, their runt
 tags: [architecture, runtime, services, boundaries]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T02:36:22.277Z
 sources:
   - id: openwiki-source-329c272a40970e5f7f1d520c
     resource: repo://docker-compose.web-e2e.yml
@@ -33,7 +33,7 @@ sources:
     resource: repo://services/worker/runner.py
   - id: openwiki-source-c72fe7666b876fb3c467bbc6
     resource: repo://tests/test_mcp_camera_tool_units.py
-generated: { by: "codex", at: "2026-12-12T16:36:57.048Z" }
+generated: { by: "codex", at: "2026-12-14T02:36:22.277Z" }
 ---
 
 # Runtime Architecture
@@ -59,7 +59,7 @@ services or the web application.
 - **Worker (`services/worker`)** claims durable jobs, reconciles schedules,
   expires pending confirmations, and runs delivery and camera-related work.
 - **Core (`packages/suresight_core`)** owns reusable authorization, database,
-  Ring, camera/vision, delivery, check-in, change-application, and job behavior.
+  Ring, camera/vision, delivery, change-application, and job behavior.
 
 The primary path for conversational actions is web or another client to the
 API, then the agent, then the signed MCP boundary, then core behavior and

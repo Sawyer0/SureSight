@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:ed603c85a91f4c4a8f03e6d90d823c88b114aa2a2356a0b19a955cfa756a6bb4",
+  "pageVersion": "sha256:ff225e5bd7459f5a644d0261f914ad71ad202c5acb781a681e77a960929d01e1",
   "claims": [
     {
       "id": "claim_5d3e97e513854e22bf7fc36d88851eeb",
@@ -26,7 +26,7 @@
         },
         {
           "resource": "repo://services/api/main.py",
-          "version": "repo-file-v1:sha256:414b3262dbdd3bf105faee3b49a08b220cbb66e568cd93063b6beda2cb44fabb"
+          "version": "repo-file-v1:sha256:91ac756712483b67b6eb61cb6ff055ce449af09ef64e44fd3eac3c0e9dfaf1fb"
         },
         {
           "resource": "repo://services/mcp/main.py",
@@ -58,7 +58,7 @@
       "evidence": [
         {
           "resource": "repo://services/worker/job_dispatch.py",
-          "version": "repo-file-v1:sha256:412e7bc98c7aedd8b029293ca3f85de7822fd4f27b420365ebcd032424e707ce"
+          "version": "repo-file-v1:sha256:0107cb1efc7c0bf53195a12bf058d65aa25240a58fbf43d042600446544c775b"
         },
         {
           "resource": "repo://services/worker/runner.py",
@@ -76,7 +76,7 @@
         },
         {
           "resource": "repo://services/mcp/camera_check_tool.py",
-          "version": "repo-file-v1:sha256:3542d6a0395a3a18f5ef7063c3569822909233c87c29d2859746d9fb87a32729"
+          "version": "repo-file-v1:sha256:fc91eaa8d9d788f2d3b4de88617d38a15e7e879898d8620156fb1aaca21cb0be"
         },
         {
           "resource": "repo://services/worker/camera_dark.py",
@@ -90,17 +90,17 @@
       "evidence": [
         {
           "resource": "repo://services/mcp/camera_check_tool.py",
-          "version": "repo-file-v1:sha256:3542d6a0395a3a18f5ef7063c3569822909233c87c29d2859746d9fb87a32729"
+          "version": "repo-file-v1:sha256:fc91eaa8d9d788f2d3b4de88617d38a15e7e879898d8620156fb1aaca21cb0be"
         },
         {
           "resource": "repo://tests/test_mcp_camera_tool_units.py",
-          "version": "repo-file-v1:sha256:343066c235525e03dfc6c8f90157aa5ebed31041842db5b5e423133dfb206e1a"
+          "version": "repo-file-v1:sha256:602690fc85775a27e9a241ba0e866f94162267dfc3810123195260814ca67d04"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T00:34:45.898Z"
+    "at": "2026-12-14T02:36:22.277Z"
   }
 }

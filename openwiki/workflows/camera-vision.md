@@ -5,7 +5,7 @@ description: Traces camera authorization through recent-media capture, quality c
 tags: [camera, vision, privacy, live-view]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T02:36:22.277Z
 sources:
   - id: openwiki-source-0e22f423f45eed93212d3bae
     resource: repo://apps/web/src/components/HomeView.tsx
@@ -33,7 +33,7 @@ sources:
     resource: repo://services/worker/package_watch_jobs.py
   - id: openwiki-source-4e22c07c013a0c9fef7bd799
     resource: repo://tests/test_vision_delivery.py
-generated: { by: "codex", at: "2026-12-14T00:34:45.898Z" }
+generated: { by: "codex", at: "2026-12-14T02:36:22.277Z" }
 ---
 
 # Camera and Vision Workflows
@@ -67,13 +67,17 @@ For Ring `motion_detected` events, the worker preserves the provider's exact
 `package_delivery` opens Package Waiting directly. `other_motion` and `vehicle`
 are skipped; `human`, plain motion, and unknown subtypes continue through the
 normal gated doorstep look. Unknown subtype values are logged for later
-mapping. Motion-triggered looks have a 60-second per-camera cooldown and the
-battery daily look cap. A look must pass image-quality checks and show a
+mapping. Motion-triggered looks have a 60-second per-camera cooldown. A look
+must pass image-quality checks and show a
 localized, object-sized change in the configured crop after global light
 compensation before Nova Lite classifies it. Unchanged crops do not call the
 model, and unclear or low-quality results do not clear a waiting package. Two
 consecutive definite `NO_PACKAGE` classifications are required to close
-Package Waiting.
+Package Waiting. While a package is waiting, each motion-ended event can
+reserve one of at most three follow-up pairs for that incident: one look at
+motion end and a second look about 30 seconds later. Each look outcome is
+recorded on its durable worker job. Battery-specific monitoring remains off by
+default; the daily battery look cap applies if that capability is enabled.
 
 Per-camera human and vehicle visual checks remain behind flags. At dispatch,
 the worker rechecks the feature setting, active look-in consent, media

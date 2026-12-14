@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4bf61410f8f33385beedfc887d3bfd20a5a645f7c0e824a4750ff621f8bc3097",
+  "pageVersion": "sha256:7705e9b4e9a1d08a0d8bfb8e67cfe01cc6229e3eafd185a0cd07ce294f57b408",
   "claims": [
     {
       "id": "claim_2f91d0e170cf49d38d2435bf1054feb0",
@@ -9,16 +9,6 @@
         {
           "resource": "repo://packages/suresight_core/alembic/versions/029_household_role_model.sql",
           "version": "repo-file-v1:sha256:acbd6cbb10de6f4a8281c058a735af5665e2e2b5a336b91f0edff6b58e642fef"
-        }
-      ]
-    },
-    {
-      "id": "claim_7a37c8fb5e804ce4841d4c0f40c34f2f",
-      "statement": "Manager change permissions exclude assigning managers, changing look-in access or pause, and deleting all data; person-at-home permissions can be layered on any access level.",
-      "evidence": [
-        {
-          "resource": "repo://packages/suresight_core/changes/contracts.py",
-          "version": "repo-file-v1:sha256:22a4e021b34ea3da35a3b70c67ff606cf9dfeeb9b07cf519f4b537ac6a22e1ba"
         }
       ]
     },
@@ -32,7 +22,7 @@
         },
         {
           "resource": "repo://services/worker/package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:299b5f2a01a09ad335b363f08fe0355a679579f2733db6f5a082054afd617e78"
+          "version": "repo-file-v1:sha256:b703d5d2f0a415fa98d3f8aba28a51e89116e5ff595b2cad3dd31483032162b6"
         }
       ]
     },
@@ -42,7 +32,7 @@
       "evidence": [
         {
           "resource": "repo://services/worker/event_visual_checks.py",
-          "version": "repo-file-v1:sha256:44ab88be0c77ea6d2900bfc39e6b46176feab70f26791c51a2a58f23e1ba4fb9"
+          "version": "repo-file-v1:sha256:48cc66fa98b67304e496c8e149a5afb47adb7f198352d99f7969ddaceb0e0839"
         }
       ]
     },
@@ -56,13 +46,13 @@
         },
         {
           "resource": "repo://tests/test_mcp_home_read.py",
-          "version": "repo-file-v1:sha256:6c266790b555d50dc04c8ad459c7873d38006e9465e073528a0bc9f5ff9df6af"
+          "version": "repo-file-v1:sha256:e022961c6bb4afd5932fcbaaf0550a6742b82d3e1100ab5e6aaba5b5667dbe81"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T00:34:45.898Z"
+    "at": "2026-12-14T02:36:22.277Z"
   }
 }

@@ -5,7 +5,7 @@ description: Explains how SureSight separates application state from agent check
 tags: [persistence, authorization, postgres, security]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T02:36:22.277Z
 sources:
   - id: openwiki-source-b79fbbd921df689b4bbdc82f
     resource: repo://docker-compose.yml

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a7bad98a0b900db88012b31fa81bf7fdb08fb7680c1a3c4d5c37068d0717a349",
+  "pageVersion": "sha256:592f2a40501dee41cb943f22526e69999e4a63f9f72622e48f711ea48e46d398",
   "claims": [
     {
       "id": "claim_624cedd7af424e14bd4aa981f665ac45",
@@ -62,7 +62,7 @@
       "evidence": [
         {
           "resource": "repo://services/worker/event_visual_checks.py",
-          "version": "repo-file-v1:sha256:44ab88be0c77ea6d2900bfc39e6b46176feab70f26791c51a2a58f23e1ba4fb9"
+          "version": "repo-file-v1:sha256:48cc66fa98b67304e496c8e149a5afb47adb7f198352d99f7969ddaceb0e0839"
         }
       ]
     },
@@ -72,7 +72,7 @@
       "evidence": [
         {
           "resource": "repo://services/worker/event_visual_checks.py",
-          "version": "repo-file-v1:sha256:44ab88be0c77ea6d2900bfc39e6b46176feab70f26791c51a2a58f23e1ba4fb9"
+          "version": "repo-file-v1:sha256:48cc66fa98b67304e496c8e149a5afb47adb7f198352d99f7969ddaceb0e0839"
         }
       ]
     },
@@ -86,7 +86,7 @@
         },
         {
           "resource": "repo://services/worker/package_watch_jobs.py",
-          "version": "repo-file-v1:sha256:299b5f2a01a09ad335b363f08fe0355a679579f2733db6f5a082054afd617e78"
+          "version": "repo-file-v1:sha256:b703d5d2f0a415fa98d3f8aba28a51e89116e5ff595b2cad3dd31483032162b6"
         }
       ]
     },
@@ -96,11 +96,11 @@
       "evidence": [
         {
           "resource": "repo://services/mcp/camera_check_tool.py",
-          "version": "repo-file-v1:sha256:3542d6a0395a3a18f5ef7063c3569822909233c87c29d2859746d9fb87a32729"
+          "version": "repo-file-v1:sha256:fc91eaa8d9d788f2d3b4de88617d38a15e7e879898d8620156fb1aaca21cb0be"
         },
         {
           "resource": "repo://services/worker/event_visual_checks.py",
-          "version": "repo-file-v1:sha256:44ab88be0c77ea6d2900bfc39e6b46176feab70f26791c51a2a58f23e1ba4fb9"
+          "version": "repo-file-v1:sha256:48cc66fa98b67304e496c8e149a5afb47adb7f198352d99f7969ddaceb0e0839"
         }
       ]
     },
@@ -124,11 +124,11 @@
       "evidence": [
         {
           "resource": "repo://apps/web/src/components/HomeView.tsx",
-          "version": "repo-file-v1:sha256:8aaa86a1332101344ee4636ffc263321f37fc7e3eb8b4c916d3a6126955b646a"
+          "version": "repo-file-v1:sha256:7647bd5e3fcb708a28afe0e68c3de05eb05c89f57674681b3a484bceec5a9993"
         },
         {
           "resource": "repo://services/api/routes/camera_dashboard.py",
-          "version": "repo-file-v1:sha256:d63fa09652404d21b82a4943c523813f84157ba0a56253b62655a036397f6fc0"
+          "version": "repo-file-v1:sha256:37cc82e90dc77a86809085901666b24ea48ffac456ef19043f3fea380591f820"
         },
         {
           "resource": "repo://services/worker/camera_dark.py",
@@ -139,6 +139,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T00:34:45.898Z"
+    "at": "2026-12-14T02:36:22.277Z"
   }
 }

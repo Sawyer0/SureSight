@@ -1,14 +1,12 @@
 ---
 type: integration
 title: Alexa Integrations
-description: Covers the custom Alexa skill and Smart Home relay paths, consent-gated virtual sensor discovery and reporting, and check-in reminder and trigger behavior.
-tags: [alexa, integration, check-ins, virtual-sensors]
+description: Covers the custom Alexa skill and Smart Home relay paths, consent-gated virtual sensor discovery and reporting, and current camera health and Package Waiting answers.
+tags: [alexa, integration, virtual-sensors, camera-health, package-waiting]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T02:36:22.277Z
 sources:
-  - id: openwiki-source-e6b3b56e5b1251e492e7de7a
-    resource: repo://packages/suresight_core/alexa/reminders.py
   - id: openwiki-source-3e1854aeff5322618d913af7
     resource: repo://packages/suresight_core/alexa/smart_home_store.py
   - id: openwiki-source-1afae1904c1f7e41788ac1fc

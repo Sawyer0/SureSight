@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:23e2da9bf796ed47edbd92927809530345c1cda4612b6548538bce42a8fe0075",
+  "pageVersion": "sha256:da4471a34e29bdd9ead68442ce5995ac944558d191f860101445b435b05204fe",
   "claims": [
     {
       "id": "claim_079ebfb09c984cb397a19d9e14844e8d",
-      "statement": "Notification delivery orders recipient channels, applies quiet hours to non-emergency notifications, and persists a sending audit row before provider I/O so retries can reconcile prior outcomes.",
+      "statement": "Notification delivery orders configured email and web-push channels, applies recipient quiet hours, and persists a sending audit row before provider I/O so retries can reconcile prior outcomes.",
       "evidence": [
         {
-          "resource": "repo://packages/suresight_core/channels/delivery_records.py#L100-L160",
-          "version": "repo-lines-v1:sha256:314aee9821b32d30acc4ad2fd9b0eb6d61ca2be81b97412d45b334c7e73e0edd:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0OWYwZjRmM2M2M2MxZTQwNmYzNDM0NmRlNzE1M2Q5MjFhMGZkOGU4MTdkMTJjZjRlYTBmMzBhYWYxMDE1MzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3NjQ1Y2YzNjk2OTZiNmJkMzEzZWZiYjRjMTRiYzNhZTBiNmU4N2UzM2I1OGI4NmQ0MzVkNGYwZWY5YTQ3OWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVmYzE0YzM2ZDYwMjgxMDI5OWZmNDdkZjc5M2VhZTEwNjVkMWIwMDcyMGRhYWU3Yjk1NTZmMzYzZGM0ZGRlNzUifQ"
+          "resource": "repo://packages/suresight_core/channels/delivery_records.py",
+          "version": "repo-file-v1:sha256:8a96c121e60025c5a469e65945018025ad39431f32b401011da22c20fd4eae6d"
         },
         {
-          "resource": "repo://packages/suresight_core/channels/delivery_router.py#L1-L120",
-          "version": "repo-lines-v1:sha256:6a1fba68ef7c31db793e14cc175b7ed324bc265e18708f79023bf6bf2b95f982:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5MDlhMTNkZDRiMmExNzQ0ZGNlNWJlNjM4NmRkZTkzNTUyOGEwYzM1NDY0MjM4NTBmODM0Mzg1NTg3ZTliYzg3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkOWUwMGQ1YzE3YTI4MGVlMTJmZjI4ZGY2MTYxODYxODkxMTlkNGZlNDNhMWRhOGI0ZDE5N2I4ZDBhZmZhMTI2IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1MjAyYTEyNDA5YzY4NzU2OTZlMWMxYWY0ODU1ZjA3ZDMxNzgxMGJkNTMxNWRmZWJhNDA0ZjcwZTcyZDM0MzgwIn0"
+          "resource": "repo://packages/suresight_core/channels/delivery_router.py",
+          "version": "repo-file-v1:sha256:3f3108f124794f9ea7531e133ddc8d4ebe1911c125fcf06a293832bc977a262f"
         }
       ]
     },
@@ -43,6 +43,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T00:34:45.898Z"
+    "at": "2026-12-14T02:36:22.277Z"
   }
 }

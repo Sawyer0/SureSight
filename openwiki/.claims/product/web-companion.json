@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:00e1a2691d0fdf49003a88ca7b9655c001d2cc21aa1c2f16a5350bcb14fcf5a6",
+  "pageVersion": "sha256:1a75f1542da2ec066c0dafedde896d949a964fbabe3055e31073c113701ecca1",
   "claims": [
     {
       "id": "claim_192895d227a846afb2148f943692feff",
@@ -9,16 +9,6 @@
         {
           "resource": "repo://apps/web/src/lib/api.ts#L1-L117",
           "version": "repo-lines-v1:sha256:ea0e75c73d583b58c900023441a93289dfd18d2a8899c9c6abf2ce293dc294b9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4MTQ1Mjg2NGIwZDk2ZWZlODY5MTZmZjc0NWEwZjc3YWM3MGIzMjY1ODVjMGVhZjVjMzRmOWU0YTRmNmZiZjYxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI2ODA3MGQ5YzhjNmFmNTJmYTA3OTgzMGNkNGU1YjA3YmZiYWUzZGY3Y2E4NGQ0NTE2ZjQ1NWM1YzA0NzJhMWNiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4NGM1NGZkYTQzOGI4NDQ4NzYzMDc5MDhjOGExYWFjYzg1MGEyNTk3ODEyNDBhNDExYTY1N2MwZWViZmJjZDg5In0"
-        }
-      ]
-    },
-    {
-      "id": "claim_bae1f09f948b4842899b4a5354315e31",
-      "statement": "The API chat route derives the caller user from the verified session and resolves accepted home membership before forwarding a chat turn to the agent.",
-      "evidence": [
-        {
-          "resource": "repo://services/api/routes/chat.py#L1-L106",
-          "version": "repo-lines-v1:sha256:3ff88a22e9219a6c49bbc6cd6ed5fbffb7be3396a6b7d0218b6b162b054c9104:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlZDFiODYxZTY1YTkzZGFkNWVmY2IxMzdjYTA0OGVhOTRiMzE3OGM3MGQ5ZWIyZGFjOWQ2MzgyYmE1OTgyNzM4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0NGNkNGQ5NDg4OWQ5NTYzZjE2OTNkNjk4YTkyZjJhOGQyODhiMjExZjhmYmNmZGQ1OGI2ZDViODBiZTE4NGMzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhOTg5OGE1NjdlNzc4YjE3NGZkMjk3M2MyZmNmZjgzMzliNTYxNGU3ODFmZDM2OTU4YzcxNmIzZDUzOTc2ZDU3In0"
         }
       ]
     },
@@ -38,7 +28,7 @@
       "evidence": [
         {
           "resource": "repo://apps/web/src/components/HomeView.tsx",
-          "version": "repo-file-v1:sha256:8aaa86a1332101344ee4636ffc263321f37fc7e3eb8b4c916d3a6126955b646a"
+          "version": "repo-file-v1:sha256:7647bd5e3fcb708a28afe0e68c3de05eb05c89f57674681b3a484bceec5a9993"
         },
         {
           "resource": "repo://apps/web/src/components/LiveCameraView.tsx",
@@ -49,6 +39,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T00:34:45.898Z"
+    "at": "2026-12-14T02:36:22.277Z"
   }
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:907997e9e1a99f130d547d8457086a831b75c57fd6e772aabdcebc9dcbf7eab1",
+  "pageVersion": "sha256:621097c96ae172debcce0aa90ddc57f9230b94e61585f989ea8930f570be5fce",
   "claims": [
     {
       "id": "claim_a6165df3c950475c950e02f128161846",
@@ -22,7 +22,7 @@
         },
         {
           "resource": "repo://services/mcp/camera_tool_access.py",
-          "version": "repo-file-v1:sha256:485231e5e036342eb8b4e297acb4a6b105c68ea0193dc1f098384c9f5cdbbbe8"
+          "version": "repo-file-v1:sha256:d3879af46cdc72a4cb4fbdd1e61d049f4833b35cbb595a84c629e6c0462421d7"
         },
         {
           "resource": "repo://services/mcp/tool_catalog.py",
@@ -36,7 +36,7 @@
       "evidence": [
         {
           "resource": "repo://services/agent/graph.py#L1-L191",
-          "version": "repo-lines-v1:sha256:78ae3c1375551749e953360dfba831342b4a54c41b1069aed2dc0943970cc747:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzNTE2OGVjMTFkYzNjOWE2NWIwMGU2ZTY4ZTQ0M2ZhOWZlNTkyNTU1YmE1N2E5Mzc2Zjk3OWMyOWViZjRhODM2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwNGZmYjRkMDZiNTA0ZjAzM2ZkMTlmYTQwMjVmZjQyMDUyZGRjZmVlYjI3MWQ1OWIyMjNlM2QwNTcyYmIyYjJlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+          "version": "repo-lines-v1:sha256:ec9fe98cc48a57b76e669396f5325b5a0e0c0d10ab98680cce11589ceab68624:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzNTE2OGVjMTFkYzNjOWE2NWIwMGU2ZTY4ZTQ0M2ZhOWZlNTkyNTU1YmE1N2E5Mzc2Zjk3OWMyOWViZjRhODM2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwNGZmYjRkMDZiNTA0ZjAzM2ZkMTlmYTQwMjVmZjQyMDUyZGRjZmVlYjI3MWQ1OWIyMjNlM2QwNTcyYmIyYjJlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
         }
       ]
     },
@@ -45,8 +45,8 @@
       "statement": "The private resume route validates confirmation status against the requested action, requires an internal credential, mints a fresh session token, and resumes the checkpointed graph.",
       "evidence": [
         {
-          "resource": "repo://services/agent/resume.py#L1-L192",
-          "version": "repo-lines-v1:sha256:428e7ea19ece0046171f048d52025a9d9cd18c9fad1f73657a34b469591e6343:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0ZDA1OTUwODVmOGVhMzlhMGU5Zjk4MTQ2NTM3MTEzOTY4YWJkMWI0OWE4YjQ0NmY3MGExNmViNGFiYjU4YjAyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIxMjIxNjFjMzhjOTM4ZDE3YTFmMjQzY2U1NDNhNGZhYTAzMzc5YjRkNDIzMTBjMWFkZTFhNjQxY2I4ODY2MWQxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+          "resource": "repo://services/agent/resume.py#L1-L190",
+          "version": "repo-lines-v1:sha256:137d00f70a2608832818b601d7507def795c8d730c0e7ed91de3d48d3e282a65:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0ZDA1OTUwODVmOGVhMzlhMGU5Zjk4MTQ2NTM3MTEzOTY4YWJkMWI0OWE4YjQ0NmY3MGExNmViNGFiYjU4YjAyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIxMjIxNjFjMzhjOTM4ZDE3YTFmMjQzY2U1NDNhNGZhYTAzMzc5YjRkNDIzMTBjMWFkZTFhNjQxY2I4ODY2MWQxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
         }
       ]
     },
@@ -66,11 +66,11 @@
       "evidence": [
         {
           "resource": "repo://services/agent/graph.py",
-          "version": "repo-file-v1:sha256:78ae3c1375551749e953360dfba831342b4a54c41b1069aed2dc0943970cc747"
+          "version": "repo-file-v1:sha256:ec9fe98cc48a57b76e669396f5325b5a0e0c0d10ab98680cce11589ceab68624"
         },
         {
           "resource": "repo://tests/test_agent_graph.py",
-          "version": "repo-file-v1:sha256:85a57597a84ca86fc8449df3194d9534a770dcc5fcd1efbc2723ba1e25244dc2"
+          "version": "repo-file-v1:sha256:a2f1501dbc17792f536ca5b9e5f243a51dfaebe3955f6d8eb43fbe141b29a043"
         }
       ]
     },
@@ -80,11 +80,11 @@
       "evidence": [
         {
           "resource": "repo://services/agent/graph.py",
-          "version": "repo-file-v1:sha256:78ae3c1375551749e953360dfba831342b4a54c41b1069aed2dc0943970cc747"
+          "version": "repo-file-v1:sha256:ec9fe98cc48a57b76e669396f5325b5a0e0c0d10ab98680cce11589ceab68624"
         },
         {
           "resource": "repo://tests/test_agent_chat.py",
-          "version": "repo-file-v1:sha256:76c6a578fae88751e5d3db1e3ae0ae2978f30dea310d93cc477b8b1c89ddfc45"
+          "version": "repo-file-v1:sha256:3b96589073b994f313e05d3578b152a81ffade7d0595adc84bdf292e13c18729"
         },
         {
           "resource": "repo://tests/test_agent_mcp_tools.py",
@@ -95,6 +95,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-14T00:34:45.898Z"
+    "at": "2026-12-14T02:36:22.277Z"
   }
 }

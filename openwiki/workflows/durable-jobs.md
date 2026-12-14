@@ -5,7 +5,7 @@ description: Explains PostgreSQL-backed worker jobs, lease-fenced claiming, retr
 tags: [jobs, worker, scheduling, reliability]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T02:36:22.277Z
 sources:
   - id: openwiki-source-3e1854aeff5322618d913af7
     resource: repo://packages/suresight_core/alexa/smart_home_store.py
@@ -25,7 +25,7 @@ sources:
     resource: repo://tests/test_worker_ring_webhook_followups.py
   - id: openwiki-source-ad7ba2299bc89307ab93c17c
     resource: repo://tests/test_worker_supervision.py
-generated: { by: "codex", at: "2026-12-14T00:34:45.898Z" }
+generated: { by: "codex", at: "2026-12-14T02:36:22.277Z" }
 ---
 
 # Durable Jobs and Scheduling
@@ -49,8 +49,8 @@ attempt.
 Failures are retried with exponential backoff and jitter, capped at one hour.
 After the configured attempt limit, a job becomes dead; expired final leases
 also move to dead. Successful jobs are retained for 30 days and dead jobs for
-90 days before pruning. The worker emits critical-job errors for terminal
-check-in, emergency, and Ring-link notification failures.
+90 days before pruning. A terminal Ring-link notification failure is logged as
+a critical job error.
 
 ## Dispatch and reconciliation
 
@@ -73,9 +73,12 @@ event type and subtype into camera feature routing; missing and unfamiliar
 subtypes are preserved instead of being replaced with a guessed category.
 Ring `button_press` events are recorded as distinct doorbell activity and
 acknowledged without creating a motion camera follow-up. Package-delivery motion
-opens Package Waiting without capture or model analysis. Later follow-up looks
-are queued in pairs and capped at three pairs per incident; eligible motion
-checks also apply the per-camera cooldown and battery look limit before capture.
+opens Package Waiting without capture or model analysis. Each motion-ended event
+can reserve a follow-up pair: one look immediately and one about 30 seconds
+later, with at most three pairs per incident. Every look outcome is recorded on
+its durable worker job. Eligible motion checks apply the per-camera cooldown;
+the battery look limit applies when battery support is enabled, which remains
+off by default.
 Alexa virtual-sensor transitions also use request-scoped idempotency when a
 single state update is retried.
 

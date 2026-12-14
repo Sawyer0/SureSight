@@ -5,7 +5,7 @@ description: Routes developers and maintainers to SureSight's architecture, safe
 tags: [navigation, quickstart, repository]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T00:34:45.898Z
+    at: 2026-12-14T02:36:22.277Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
