@@ -584,7 +584,6 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
-                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )
@@ -601,7 +600,6 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
-                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )
@@ -621,7 +619,6 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
-                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )
@@ -641,7 +638,6 @@ def test_live_camera_access_rechecks_current_consent_and_pause(
                 claims.member_id,
                 fixture.home_id,
                 claims.role,
-                claims.is_person_at_home,
                 app_env="test",
                 staging_override=False,
             )

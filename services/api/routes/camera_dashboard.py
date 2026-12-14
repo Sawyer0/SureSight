@@ -283,7 +283,6 @@ def camera_snapshot_endpoint(  # noqa: C901
                 member_id,
                 home_id,
                 "holder",
-                member[0],
                 app_env=settings.app_env,
                 staging_override=settings.billing_staging_override,
             )
@@ -353,7 +352,6 @@ def camera_snapshot_endpoint(  # noqa: C901
                 member_id,
                 home_id,
                 "holder",
-                member[0],
                 app_env=settings.app_env,
                 staging_override=settings.billing_staging_override,
             )
@@ -497,7 +495,7 @@ def _authorized_view_capture(
             raise HTTPException(status_code=503, detail="This camera is offline")
         if encryption_mode != "none":
             raise HTTPException(status_code=409, detail="Camera view cannot be analyzed")
-        _require_live_camera_access(connection, settings, user_id, member_id, home_id, member[0])
+        _require_live_camera_access(connection, settings, user_id, member_id, home_id)
         token = get_ring_token(connection, link_id, ring_settings, new_ulid())
     return power, ring_device_id, link_id, token
 
@@ -508,7 +506,6 @@ def _require_live_camera_access(
     user_id: UUID,
     member_id: UUID,
     home_id: UUID,
-    is_person_at_home: bool,
 ) -> None:
     access_error = live_camera_access_error(
         connection,
@@ -516,7 +513,6 @@ def _require_live_camera_access(
         member_id,
         home_id,
         "holder",
-        is_person_at_home,
         app_env=settings.app_env,
         staging_override=settings.billing_staging_override,
     )
@@ -608,7 +604,7 @@ def _save_accepted_view(
         ).fetchone()
         if member is None or type(member[0]) is not bool:
             raise HTTPException(status_code=403, detail="Active home membership is required")
-        _require_live_camera_access(connection, settings, user_id, member_id, home_id, member[0])
+        _require_live_camera_access(connection, settings, user_id, member_id, home_id)
         with connection.transaction():
             updated = connection.execute(
                 """UPDATE app.devices AS device
@@ -702,7 +698,6 @@ def camera_live_ticket_endpoint(
                 member_id,
                 home_id,
                 "holder",
-                member[0],
                 app_env=settings.app_env,
                 staging_override=settings.billing_staging_override,
             )

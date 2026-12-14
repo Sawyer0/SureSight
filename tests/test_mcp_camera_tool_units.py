@@ -18,6 +18,7 @@ from services.mcp.camera_tool_access import (
     consume_camera_check,
     media_delivery_access_error,
     media_get_access_error,
+    notify_person_at_home,
 )
 from services.mcp.camera_tool_queries import CameraRecord
 from services.mcp.media_get_tool import parse_media_timestamp
@@ -109,6 +110,20 @@ def test_stage4_task_1_2_camera_access_blocks_unpaid_home() -> None:
     result = camera_access_error(cast(Connection[tuple[object, ...]], connection), _claims())
 
     assert result == "SUBSCRIPTION_INACTIVE: paid camera features require an active subscription"
+
+
+def test_holder_camera_notice_does_not_depend_on_presence_flag() -> None:
+    connection = FakeCursor(None)
+    result = notify_person_at_home(
+        cast(Connection[tuple[object, ...]], connection),
+        _claims("holder", is_person_at_home=False),
+        "unused-request-id",
+        {},
+        cast(Any, object()),
+        datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    assert result == "not_required"
+    assert connection.sql == ""
 
 
 @pytest.mark.parametrize("role", ["manager", "circle_member"])

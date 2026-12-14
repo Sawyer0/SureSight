@@ -15,23 +15,21 @@ def live_camera_access_error(
     member_id: UUID,
     home_id: UUID,
     role: str,
-    is_person_at_home: bool,
     *,
     app_env: str,
     staging_override: bool,
 ) -> str | None:
-    """Recheck holder membership, subscription, resident consent, and pause state."""
+    """Recheck holder membership, subscription, camera consent, and pause state."""
     if role != "holder":
         return "LIVE_VIEW_UNAUTHORIZED"
     row = connection.execute(
-        """SELECT member.role, member.can_look_in, member.is_person_at_home,
-                  home.subscription_status,
+        """SELECT member.role, home.subscription_status,
                   (home.look_in_paused IS FALSE),
                   EXISTS (
                       SELECT 1 FROM app.home_consents AS consent
                       JOIN app.members AS resident ON resident.id = consent.member_id
                       WHERE consent.home_id = home.id AND consent.purpose = 'look_in'
-                        AND consent.revoked_at IS NULL AND resident.is_person_at_home IS TRUE
+                        AND consent.revoked_at IS NULL AND resident.role = 'holder'
                         AND resident.invite_status = 'accepted'
                   )
            FROM app.members AS member
@@ -42,21 +40,8 @@ def live_camera_access_error(
     ).fetchone()
     if row is None:
         return "LIVE_VIEW_UNAUTHORIZED"
-    (
-        current_role,
-        current_can_look_in,
-        current_is_person_at_home,
-        subscription_status,
-        unpaused,
-        consented,
-    ) = row
-    if (
-        current_role != "holder"
-        or current_role != role
-        or not isinstance(current_can_look_in, bool)
-        or type(current_is_person_at_home) is not bool
-        or current_is_person_at_home != is_person_at_home
-    ):
+    current_role, subscription_status, unpaused, consented = row
+    if current_role != "holder" or current_role != role:
         return "LIVE_VIEW_UNAUTHORIZED"
     if not isinstance(subscription_status, str):
         raise RuntimeError("Postgres returned an invalid live-camera subscription state")

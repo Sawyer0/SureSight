@@ -8,10 +8,10 @@ vi.mock("@/lib/api", () => ({ api: apiMocks }));
 describe("VirtualSensorConsent", () => {
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-  it("lets the holder at home grant and withdraw Alexa sensor consent", async () => {
+  it("lets the verified holder grant and withdraw Alexa sensor consent", async () => {
     apiMocks.me.mockResolvedValue({
       user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "holder@example.test",
-      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder", is_person_at_home: true }],
+      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder", is_person_at_home: false }],
     });
     apiMocks.virtualSensorConsent.mockResolvedValue({ accepted: false });
     apiMocks.setVirtualSensorConsent.mockImplementation(async (_home: string, accepted: boolean) => ({ accepted }));
@@ -28,10 +28,10 @@ describe("VirtualSensorConsent", () => {
     expect(await screen.findByText("Alexa sensor consent is off.")).toBeInTheDocument();
   });
 
-  it("does not expose consent to a holder who is not at home", async () => {
+  it("does not expose consent to a non-holder", async () => {
     apiMocks.me.mockResolvedValue({
       user_id: "2c0e73c9-d714-4cca-8179-d4df8c039338", email: "holder@example.test",
-      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "holder", is_person_at_home: false }],
+      memberships: [{ home_id: "4c0e73c9-d714-4cca-8179-d4df8c039338", member_id: "6c0e73c9-d714-4cca-8179-d4df8c039338", role: "circle_member", is_person_at_home: false }],
     });
     render(<VirtualSensorConsent homeId="4c0e73c9-d714-4cca-8179-d4df8c039338" />);
     await waitFor(() => expect(apiMocks.me).toHaveBeenCalledOnce());
@@ -53,6 +53,6 @@ describe("VirtualSensorConsent", () => {
     apiMocks.me.mockRejectedValue(new Error("session unavailable"));
     render(<VirtualSensorConsent homeId="4c0e73c9-d714-4cca-8179-d4df8c039338" />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn’t update/i);
-    expect(screen.queryByText("Only the person at home can manage this consent.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Only the account holder can manage this consent.")).not.toBeInTheDocument();
   });
 });

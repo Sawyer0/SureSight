@@ -94,7 +94,7 @@ def test_consent_endpoint_uses_verified_holder_identity_and_records_explicit_cho
 
     monkeypatch.setattr(route, "connect", _Connect)
     monkeypatch.setattr(route, "account_holder_member_id", holder_member)
-    monkeypatch.setattr(route, "record_person_at_home_consent", record)
+    monkeypatch.setattr(route, "record_account_holder_consent", record)
     endpoint = route.set_consent_endpoint(_settings(suresight_test_keys))
 
     assert endpoint(home_id, route.VirtualSensorConsentInput(accepted=True), _request(user_id)) == {
@@ -138,11 +138,11 @@ def test_consent_route_requires_verified_session_before_database_access(
     assert failure.value.status_code == 401
 
 
-def test_consent_route_requires_holder_to_be_at_home(
+def test_consent_route_allows_verified_holder_when_not_at_home(
     monkeypatch: pytest.MonkeyPatch,
     suresight_test_keys: SureSightTestKeys,
 ) -> None:
-    connection = _Connection()
+    connection = _Connection(is_person_at_home=False)
 
     class _Connect:
         def __init__(self, *_args: object, **_kwargs: object) -> None:
@@ -159,16 +159,17 @@ def test_consent_route_requires_holder_to_be_at_home(
     def holder_member(*_args: object) -> UUID:
         return uuid4()
 
-    def reject_mutation(*_args: object, **_kwargs: object) -> None:
-        pytest.fail("consent mutation must not run when the holder is not at home")
+    decisions: list[dict[str, object]] = []
+
+    def record(_conn: object, **kwargs: object) -> None:
+        decisions.append(kwargs)
 
     monkeypatch.setattr(route, "account_holder_member_id", holder_member)
-    monkeypatch.setattr(route, "record_person_at_home_consent", reject_mutation)
-    with pytest.raises(HTTPException) as failure:
-        route.set_consent_endpoint(_settings(suresight_test_keys))(
-            uuid4(), route.VirtualSensorConsentInput(accepted=True), _request(uuid4())
-        )
-    assert failure.value.status_code == 403
+    monkeypatch.setattr(route, "record_account_holder_consent", record)
+    assert route.set_consent_endpoint(_settings(suresight_test_keys))(
+        uuid4(), route.VirtualSensorConsentInput(accepted=True), _request(uuid4())
+    ) == {"accepted": True}
+    assert decisions[0]["accepted"] is True
 
 
 def test_consent_status_reads_only_verified_holders_record(
@@ -197,4 +198,4 @@ def test_consent_status_reads_only_verified_holders_record(
     monkeypatch.setattr(route, "account_holder_member_id", holder_member)
     result = route.get_consent_endpoint(_settings(suresight_test_keys))(home_id, _request(user_id))
     assert result == {"accepted": True}
-    assert connection.executions[1][1] == (home_id, member_id)
+    assert connection.executions[0][1] == (home_id, member_id)

@@ -67,8 +67,8 @@ class FakeConnection:
             return Result((False,))
         if "SELECT device.name, device.is_online" in query:
             return Result(self.live_camera)
-        if "SELECT member.role, member.can_look_in" in query:
-            return Result(("holder", False, False, "active", True, True))
+        if "SELECT member.role, home.subscription_status" in query:
+            return Result(("holder", "active", True, True))
         return Result()
 
 
@@ -404,8 +404,8 @@ def _snapshot_connection(
                     needs_light,
                 )
             )
-        if "SELECT member.role, member.can_look_in" in query:
-            return Result(("holder", False, False, "active", True, True))
+        if "SELECT member.role, home.subscription_status" in query:
+            return Result(("holder", "active", True, True))
         if "UPDATE app.devices AS device" in query:
             return Result((uuid4(),))
         return Result()
@@ -572,8 +572,8 @@ def _new_view_connection(
             return Result(
                 (True, "battery", "ring-device-1", "none", uuid4(), outcome, lens_strikes)
             )
-        if "SELECT member.role, member.can_look_in" in query:
-            return Result(("holder", False, False, "active", True, True))
+        if "SELECT member.role, home.subscription_status" in query:
+            return Result(("holder", "active", True, True))
         if "UPDATE app.devices AS device" in query:
             if not isinstance(params, tuple):
                 raise AssertionError("baseline update arguments must be a tuple")
