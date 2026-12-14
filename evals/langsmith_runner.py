@@ -15,9 +15,7 @@ from agentevals.trajectory.match import create_async_trajectory_match_evaluator
 from evals.mcp_tool_matrix import matrix_cases
 from evals.token_budget import EvaluationTokenBudget, estimated_usd_cost
 from langchain_aws import ChatBedrockConverse
-from langchain_aws.utils import count_tokens_api_supported_for_model
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import BaseMessage
 from langsmith import Client
 from openevals.llm import create_llm_as_judge
 from openevals.prompts import CORRECTNESS_PROMPT
@@ -80,24 +78,15 @@ def evaluators(judge_model: BaseChatModel) -> list[Any]:
 def build_capped_judge(
     settings: EvaluationSettings,
 ) -> tuple[ChatBedrockConverse, EvaluationTokenBudget]:
-    if not count_tokens_api_supported_for_model(settings.judge_model):
-        raise ValueError(
-            "The configured judge model has no exact Bedrock CountTokens support; "
-            "refusing to start an uncapped evaluation"
-        )
     model = ChatBedrockConverse(
         model=settings.judge_model,
         region_name=settings.aws_region,
         max_tokens=settings.eval_max_output_tokens_per_judge,
     )
-    token_counter = cast(
-        Callable[[list[BaseMessage]], int],
-        cast(Any, model).get_num_tokens_from_messages,
-    )
     budget = EvaluationTokenBudget(
         token_cap=settings.eval_max_tokens_per_run,
         max_output_tokens_per_request=settings.eval_max_output_tokens_per_judge,
-        count_input_tokens=token_counter,
+        model_name=settings.judge_model,
     )
     model.callbacks = [budget]
     return model, budget
@@ -247,7 +236,7 @@ async def evaluate_recorded_outputs(
     judge_model, token_budget = build_capped_judge(settings)
 
     async def recorded_output_target(inputs: dict[str, Any]) -> dict[str, Any]:
-        token_budget.assert_within_budget()
+        await token_budget.assert_within_budget()
         if "candidate_outputs" not in inputs:
             raise ValueError("LangSmith example is missing required candidate_outputs")
         candidate_outputs = inputs["candidate_outputs"]
@@ -277,8 +266,8 @@ async def evaluate_recorded_outputs(
         raise RuntimeError(
             f"LangSmith evaluated {completed} matrix examples; expected {expected_count}"
         )
-    token_budget.assert_within_budget()
-    token_usage = token_budget.snapshot()
+    await token_budget.assert_within_budget()
+    token_usage = await token_budget.snapshot()
     estimated_cost = estimated_usd_cost(
         input_tokens=token_usage.input_tokens,
         output_tokens=token_usage.output_tokens,
