@@ -26,8 +26,8 @@ references: [EC2 M7i pricing](https://comparecloudservices.com/providers/aws/ser
 [EBS pricing](https://aws.amazon.com/ebs/pricing/).
 
 Attach a security group with inbound TCP 80 and 443 from `0.0.0.0/0` and
-`::/0` only. Do not open SSH. Use Systems Manager Session Manager or EC2
-Instance Connect Endpoint for administration. Give the instance an Elastic IP
+`::/0` only. Do not open SSH. Use Systems Manager Session Manager for
+administration. Give the instance an Elastic IP
 and have J'Lynn add the Name.com A record `api.suresight.app` pointing to that
 address. Do not expose port 8000, 8001, 8002, or 8003.
 
