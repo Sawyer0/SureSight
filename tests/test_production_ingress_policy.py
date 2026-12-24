@@ -65,6 +65,4 @@ def test_callback_authentication_remains_in_the_api() -> None:
     source_root = ROOT / "services" / "api" / "routes"
     assert "verify_ring_signature" in (source_root / "ring_webhooks.py").read_text()
     assert "_verify_request" in (source_root / "alexa.py").read_text()
-    assert "verify_bridge_authentication" in (
-        source_root / "alexa_smart_home.py"
-    ).read_text()
+    assert "verify_bridge_authentication" in (source_root / "alexa_smart_home.py").read_text()

@@ -10,8 +10,9 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 REQUIRED_PARAMETERS = frozenset(
     {
@@ -78,30 +79,22 @@ PARAMETER_KEY_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 
 def _parse_parameters(payload: Any, parameter_path: str) -> dict[str, str]:
-    parameters = payload.get("Parameters") if isinstance(payload, dict) else None
+    parameters = (
+        cast(dict[str, object], payload).get("Parameters") if isinstance(payload, dict) else None
+    )
     if not isinstance(parameters, list):
         raise ValueError("SSM response did not contain a Parameters list")
 
     prefix = parameter_path.rstrip("/") + "/"
     result: dict[str, str] = {}
     unknown: set[str] = set()
-    for parameter in parameters:
-        if not isinstance(parameter, dict):
-            raise ValueError("SSM response contained an invalid parameter entry")
-        name = parameter.get("Name")
-        value = parameter.get("Value")
-        if not isinstance(name, str) or not name.startswith(prefix):
-            raise ValueError("SSM returned a parameter outside the requested path")
-        key = name[len(prefix) :]
-        if not PARAMETER_KEY_PATTERN.fullmatch(key):
-            raise ValueError("SSM parameter names must end with a single environment variable name")
+    for parameter in cast(list[object], parameters):
+        key, value = _parse_parameter(parameter, prefix)
         if key not in ALLOWED_PARAMETERS:
             unknown.add(key)
             continue
         if key in result:
             raise ValueError("SSM returned duplicate parameter names")
-        if not isinstance(value, str) or "\0" in value:
-            raise ValueError("SSM returned an invalid environment value")
         result[key] = value
 
     if unknown:
@@ -110,6 +103,22 @@ def _parse_parameters(payload: Any, parameter_path: str) -> dict[str, str]:
     if missing:
         raise ValueError("SSM path is missing required parameters: " + ", ".join(sorted(missing)))
     return result
+
+
+def _parse_parameter(parameter: object, prefix: str) -> tuple[str, str]:
+    if not isinstance(parameter, Mapping):
+        raise ValueError("SSM response contained an invalid parameter entry")
+    typed_parameter = cast(Mapping[str, object], parameter)
+    name = typed_parameter.get("Name")
+    value = typed_parameter.get("Value")
+    if not isinstance(name, str) or not name.startswith(prefix):
+        raise ValueError("SSM returned a parameter outside the requested path")
+    key = name[len(prefix) :]
+    if not PARAMETER_KEY_PATTERN.fullmatch(key):
+        raise ValueError("SSM parameter names must end with a single environment variable name")
+    if not isinstance(value, str) or "\0" in value:
+        raise ValueError("SSM returned an invalid environment value")
+    return key, value
 
 
 def _dotenv_value(value: str) -> str:
@@ -163,7 +172,10 @@ def main() -> int:
     ]
     result = subprocess.run(command, check=False, capture_output=True, text=True)
     if result.returncode != 0:
-        print(f"SSM parameter retrieval failed (aws exit code {result.returncode})", file=sys.stderr)
+        print(
+            f"SSM parameter retrieval failed (aws exit code {result.returncode})",
+            file=sys.stderr,
+        )
         return result.returncode or 1
 
     try:
