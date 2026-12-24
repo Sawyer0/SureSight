@@ -15,6 +15,7 @@ def main() -> None:
         create_app(settings, ring_settings=ring_settings),
         host=settings.health_host,
         port=settings.health_port,
+        workers=1,
     )
 
 

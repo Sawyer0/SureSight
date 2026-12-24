@@ -1,10 +1,7 @@
 name: suresight
 
 x-app-image: &app-image
-  image: suresight-backend:local
-  build:
-    context: .
-    dockerfile: Dockerfile
+  image: ghcr.io/sawyer0/suresight-backend:${SURESIGHT_IMAGE_TAG:?SURESIGHT_IMAGE_TAG must be a published sha tag}
 
 x-service-healthcheck: &service-healthcheck
   test:
@@ -82,6 +79,7 @@ services:
     profiles: [ops]
     init: true
     restart: "no"
+    mem_limit: 256m
     command: [uv, run, alembic, upgrade, head]
     environment:
       DATABASE_URL_DIRECT: ${DATABASE_URL_DIRECT:?DATABASE_URL_DIRECT must be set to the Neon migration-role URL}
@@ -90,6 +88,7 @@ services:
   api:
     <<: *runtime-service
     command: [uv, run, python, -m, services.api]
+    mem_limit: 448m
     environment:
       <<: [*common-env, *ring-env, *alexa-env, *notification-env]
       SURESIGHT_API_DATABASE_URL: ${SURESIGHT_API_DATABASE_URL:?SURESIGHT_API_DATABASE_URL must be set}
@@ -109,6 +108,7 @@ services:
   mcp:
     <<: *runtime-service
     command: [uv, run, python, -m, services.mcp]
+    mem_limit: 256m
     environment:
       <<: [*common-env, *ring-env, *notification-env, *vision-env]
       SURESIGHT_MCP_DATABASE_URL: ${SURESIGHT_MCP_DATABASE_URL:?SURESIGHT_MCP_DATABASE_URL must be set}
@@ -123,6 +123,7 @@ services:
   agent:
     <<: *runtime-service
     command: [uv, run, python, -m, services.agent]
+    mem_limit: 320m
     environment:
       <<: *common-env
       SURESIGHT_AGENT_DATABASE_URL: ${SURESIGHT_AGENT_DATABASE_URL:?SURESIGHT_AGENT_DATABASE_URL must be set}
@@ -142,6 +143,7 @@ services:
   worker:
     <<: *runtime-service
     command: [uv, run, python, -m, services.worker]
+    mem_limit: 192m
     environment:
       <<: [*common-env, *ring-env, *alexa-env, *notification-env, *vision-env]
       SURESIGHT_WORKER_DATABASE_URL: ${SURESIGHT_WORKER_DATABASE_URL:?SURESIGHT_WORKER_DATABASE_URL must be set}
@@ -161,6 +163,7 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
+    mem_limit: 96m
     depends_on:
       api:
         condition: service_healthy

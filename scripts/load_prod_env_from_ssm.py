@@ -29,6 +29,7 @@ REQUIRED_PARAMETERS = frozenset(
         "SURESIGHT_API_WEB_SESSION_SIGNING_KEY",
         "SURESIGHT_APP_ALEMBIC_HEAD",
         "SURESIGHT_EMAIL_PROVIDER",
+        "SURESIGHT_IMAGE_TAG",
         "SURESIGHT_LIVE_VIEW_SIGNING_KEY",
         "SURESIGHT_MEDIA_S3_BUCKET",
         "SURESIGHT_MCP_DATABASE_URL",
@@ -118,6 +119,8 @@ def _parse_parameter(parameter: object, prefix: str) -> tuple[str, str]:
         raise ValueError("SSM parameter names must end with a single environment variable name")
     if not isinstance(value, str) or "\0" in value:
         raise ValueError("SSM returned an invalid environment value")
+    if key == "SURESIGHT_IMAGE_TAG" and not re.fullmatch(r"sha-[0-9a-f]{40}", value):
+        raise ValueError("SURESIGHT_IMAGE_TAG must be an immutable full commit SHA tag")
     return key, value
 
 

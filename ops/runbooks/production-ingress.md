@@ -9,21 +9,32 @@ host-published ports.
 
 ## Instance and network
 
-Reuse stopped `suresight-test` (`i-093d1e1735d343ee1`, `m7i-flex.large`,
-`us-east-1c`) for the first deployment. It has 2 vCPUs and 8 GiB RAM, a
-reasonable starting point for four service containers plus Caddy. It is an
-Intel x86_64 instance, so build and run the repository's amd64 image; arm64 is
-not required. Review its attached disk size and contents before reuse. Do not
-put secrets or customer data on an instance whose contents have not been
-reviewed.
+Reuse stopped `suresight-test` (`i-093d1e1735d343ee1`, `us-east-1c`) and change
+its instance type to **t3.small while it is stopped**, after reviewing the
+attached disk size, contents, and backup needs. Do not launch a replacement
+instance. T3.small has 2 vCPUs and 2 GiB RAM and is x86_64, so the backend image
+must remain `linux/amd64`; no arm64 build is needed.
 
-At the public On-Demand Linux rate of about $0.09576/hour, the instance is
-about $69.90/month at 730 hours. One public IPv4 address adds about $3.65/month;
-a 30 GiB gp3 disk adds about $2.40/month. Baseline estimate: **about $76/month**,
-before data transfer, snapshots, taxes, or existing disk charges. Pricing
-references: [EC2 M7i pricing](https://comparecloudservices.com/providers/aws/services/amazon-ec2/pricing/m7i-flex-large),
+AWS currently lists t3.small as Free Tier eligible. That does not make every
+resource free: eligibility is subject to the account's remaining Free plan
+credits and six-month limit, and this runbook cannot inspect the account's
+current plan state. Check the Billing Free Tier page before changing the
+instance. [AWS EC2 Free Tier eligibility](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html)
+lists t3.small among the eligible types.
+
+At AWS's Linux us-east-1 On-Demand rate of about $0.0209/hour, t3.small is
+about **$15.26/month** at 730 hours. One public IPv4 address adds about
+$3.65/month; an example 30 GiB gp3 disk adds about $2.40/month. Baseline total:
+**about $21/month**, before data transfer, snapshots, taxes, or charges for
+the instance's existing disk. [AWS T3 pricing and specifications](https://aws.amazon.com/ec2/instance-types/t3/),
 [public IPv4 pricing](https://aws.amazon.com/vpc/pricing/), and
 [EBS pricing](https://aws.amazon.com/ebs/pricing/).
+
+The Compose memory caps total 1,568 MiB across all six services (including the
+one-off migration), leaving about 480 MiB of the 2 GiB for Ubuntu, Docker, and
+the SSM agent. A 2 GiB swap file adds emergency headroom; it does not replace
+RAM. Use one API Uvicorn worker. This is a constrained starting size and needs
+the monitoring and scale-up triggers below.
 
 Attach a security group with inbound TCP 80 and 443 from `0.0.0.0/0` and
 `::/0` only. Do not open SSH. Use Systems Manager Session Manager for
@@ -32,15 +43,23 @@ and have J'Lynn add the Name.com A record `api.suresight.app` pointing to that
 address. Do not expose port 8000, 8001, 8002, or 8003.
 
 Attach an instance profile with SSM Parameter Store read access to
-`/suresight/production/*` and KMS decrypt access for those SecureStrings. Add
-only the AWS permissions the selected features require: Bedrock model access
-for agent/vision, and S3 access for media. Keep deployment credentials out of
-the instance environment and shell history.
+`/suresight/production/*` and `/suresight/registry/*`, plus KMS decrypt access
+for SecureStrings. Add only the AWS permissions the selected features require:
+Bedrock model access for agent/vision, and S3 access for media. Keep registry
+credentials out of the instance environment and shell history.
+
+The GitHub Actions workflow builds and pushes a `linux/amd64` image to GHCR on
+every push to `main`. It tags each image with the full commit SHA as
+`sha-<commit>`. Keep the package private and use a read-only GHCR package token
+for instance pulls. Store that token as SecureString
+`/suresight/registry/GHCR_READ_TOKEN` and its machine-account username as String
+`/suresight/registry/GHCR_USERNAME`. The token needs only `read:packages`.
 
 ## Production environment
 
-Store each value as an SSM SecureString below `/suresight/production/` using
-the environment variable name as the final path component. The loader rejects
+Store secret values as SSM SecureStrings below `/suresight/production/` using
+the environment variable name as the final path component. Store the
+nonsecret `SURESIGHT_IMAGE_TAG` there as an SSM String. The loader rejects
 missing required values and unknown names, does not print values, and writes
 the generated `.env` with mode 0600. The Ring developer access token from
 `.env.example` is development-only and must not be added.
@@ -78,6 +97,8 @@ Required values from `.env.example`:
 Additional production values required by the services or Compose:
 
 - `AWS_REGION`, `SURESIGHT_APP_ALEMBIC_HEAD`, and `SURESIGHT_MEDIA_S3_BUCKET`.
+- `SURESIGHT_IMAGE_TAG`, set to the immutable `sha-<full-main-commit>` tag for
+  the release. Update this SSM String parameter for each deployment.
 - Neon URLs: `DATABASE_URL_DIRECT` (migration role),
   `SURESIGHT_API_DATABASE_URL`, `SURESIGHT_API_ACCOUNT_PURGE_DATABASE_URL`,
   `SURESIGHT_API_LANGGRAPH_DATABASE_URL`, `SURESIGHT_MCP_DATABASE_URL`,
@@ -103,7 +124,23 @@ After the PR is merged and the instance is approved and prepared:
 
 1. Install Docker Engine and the Compose plugin on Ubuntu 24.04. Check out the
    approved commit under an operator-owned directory.
-2. In a Session Manager shell, fetch parameters without displaying them:
+2. Review the existing disk first. After approval, stop the instance and
+   change `suresight-test` to `t3.small`, then start it. Do not replace or
+   reformat the reviewed disk.
+3. Create and enable a 2 GiB swap file. Run this once; if `/swapfile` already
+   exists, or the disk does not have 2 GiB free, stop and inspect before
+   changing it:
+
+   ```sh
+   sudo fallocate -l 2G /swapfile
+   sudo chmod 0600 /swapfile
+   sudo mkswap /swapfile
+   sudo swapon /swapfile
+   grep -Fxq '/swapfile none swap sw 0 0' /etc/fstab || \
+     echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   ```
+
+4. Fetch parameters without displaying values:
 
    ```sh
    sudo install -d -m 0750 /etc/suresight
@@ -115,38 +152,75 @@ After the PR is merged and the instance is approved and prepared:
    sudo chmod 0600 /etc/suresight/.env
    ```
 
-3. From the checkout, use the generated file and make sure the current
-   migration head is set in SSM. Run the migration once, then start services:
+5. From the checkout, make sure `SURESIGHT_IMAGE_TAG` is the SHA tag produced
+   by the successful main-branch image workflow and the current migration head
+   is set in SSM. Log in and pull using a temporary Docker config directory,
+   then run the migration once and start services:
 
    ```sh
+   auth_dir="$(sudo mktemp -d /run/suresight-docker-auth.XXXXXX)"
+   trap 'sudo rm -rf "$auth_dir"' EXIT
+   aws ssm get-parameter --name /suresight/registry/GHCR_READ_TOKEN \
+     --with-decryption --query Parameter.Value --output text --region us-east-1 |
+     sudo env DOCKER_CONFIG="$auth_dir" docker login ghcr.io \
+       --username "$(aws ssm get-parameter \
+         --name /suresight/registry/GHCR_USERNAME \
+         --query Parameter.Value --output text --region us-east-1)" \
+       --password-stdin
+   sudo env DOCKER_CONFIG="$auth_dir" docker compose \
+     --env-file /etc/suresight/.env -f docker-compose.prod.yml pull
+   sudo rm -rf "$auth_dir"
+   trap - EXIT
    sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
-     --profile ops run --rm migrate
-   sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml up -d --build
+     --profile ops run --rm --pull never migrate
+   sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
+     up -d --no-build --pull never
    ```
 
-4. Confirm `api`, `mcp`, `agent`, and `worker` report healthy; check
+6. Confirm `api`, `mcp`, `agent`, and `worker` report healthy; check
    `https://api.suresight.app/healthz` and `/readyz`. Exercise valid and invalid
    signed `POST /ring/token-exchange` and `POST /webhooks/ring` calls and verify
    application authentication rejects invalid signatures.
-5. Set the Vercel production variable
+7. Set the Vercel production variable
    `NEXT_PUBLIC_SURESIGHT_API_URL=https://api.suresight.app`, deploy the app at
    `app.suresight.app`, and verify the web app uses the API. Keep the landing
    page at `suresight.app`.
 
 ## Update and rollback
 
-For each approved update, fetch the new SSM values, check out the intended
-commit, and rebuild the image. Run the one-off migration before restarting
-services when the release includes a schema change. Then run
-`sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml up
--d --build` and verify both public health endpoints and signed callbacks.
+For each approved update, merge code to `main` and wait for the image workflow
+to publish `sha-<full-main-commit>`. Update the SSM String
+`SURESIGHT_IMAGE_TAG`, reload `.env`, and repeat the temporary GHCR login and
+pull sequence from the first-deploy step. Run the one-off migration before
+restarting services when the release includes a schema change. Start the
+pinned image and verify both public health endpoints and signed callbacks:
 
-To roll back an application release, check out the previous known-good commit,
-regenerate `.env` if that release needs different parameter names, rebuild,
-and restart using the same sudo Compose command. Apply a database downgrade only
+```sh
+sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml pull
+sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
+  --profile ops run --rm --pull never migrate
+sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
+  up -d --no-build --pull never
+```
+
+To roll back an application release, set `SURESIGHT_IMAGE_TAG` to the previous
+known-good `sha-<commit>` tag, reload `.env`, and repeat the temporary registry
+login and pull steps. Restart using the same sudo Compose command. Apply a
+database downgrade only
 when the migration explicitly supports it and the rollback plan has been
 reviewed; otherwise restore a compatible database backup before starting the
 old application. Never downgrade by guesswork.
+
+## Resource monitoring and scale-up
+
+Watch EC2 `CPUCreditBalance` and `CPUSurplusCreditsCharged`; t3.small earns
+24 CPU credits per hour with a 20% baseline per vCPU. A balance that repeatedly
+approaches zero or sustained surplus-credit charges means CPU demand exceeds
+the low-cost baseline. Also watch `docker stats`, host available memory, swap
+use, and container restarts/OOM events. Step up to at least t3.medium (4 GiB)
+if a service repeatedly hits its memory cap, the host remains under memory
+pressure or swaps during normal traffic, or CPU credit exhaustion coincides
+with sustained latency. [AWS T3 specifications and credit rates](https://aws.amazon.com/ec2/instance-types/t3/).
 
 ## Logs and operations
 
@@ -175,7 +249,8 @@ changing connection limits.
 ## Approval before anything goes live
 
 Review and merge this PR, then separately approve the EC2 reuse/start and disk
-review, security group and Elastic IP changes, instance profile permissions,
-SSM SecureString population, Neon migration, DNS A record, and Vercel
+review, changing the stopped instance to t3.small, security group and Elastic IP
+changes, instance profile permissions, private GHCR package and read-only pull
+token, SSM SecureString population, Neon migration, DNS A record, and Vercel
 production environment/deployment. No AWS resource has been started, changed,
 or deleted as part of preparing this configuration.
