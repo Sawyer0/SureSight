@@ -37,9 +37,7 @@ def _run_as_role(variable: str, expected_role: str, statements: tuple[str, ...])
     with connect(dsn, autocommit=True) as connection:
         actual_role = connection.execute("SELECT current_user").fetchone()[0]
         if actual_role != expected_role:
-            raise ValueError(
-                f"{variable} connected as {actual_role!r}; expected {expected_role!r}"
-            )
+            raise ValueError(f"{variable} connected as {actual_role!r}; expected {expected_role!r}")
         for statement in statements:
             connection.execute(statement)
             if statement.startswith("CREATE SCHEMA IF NOT EXISTS "):
@@ -50,17 +48,14 @@ def _run_as_role(variable: str, expected_role: str, statements: tuple[str, ...])
                 ).fetchone()[0]
                 if owner != expected_role:
                     raise ValueError(
-                        f"Schema {schema_name!r} is owned by {owner!r}; "
-                        f"expected {expected_role!r}"
+                        f"Schema {schema_name!r} is owned by {owner!r}; expected {expected_role!r}"
                     )
 
 
 def main() -> int:
     try:
         _run_as_role("DATABASE_URL_DIRECT", "suresight_migrator", APP_STATEMENTS)
-        _run_as_role(
-            "SURESIGHT_AGENT_DATABASE_URL_DIRECT", "langgraph_rw", LANGGRAPH_STATEMENTS
-        )
+        _run_as_role("SURESIGHT_AGENT_DATABASE_URL_DIRECT", "langgraph_rw", LANGGRAPH_STATEMENTS)
     except Exception as error:
         print(f"Production database bootstrap failed: {error}", file=sys.stderr)
         return 1
