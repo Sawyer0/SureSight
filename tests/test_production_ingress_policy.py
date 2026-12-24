@@ -38,6 +38,22 @@ def test_production_services_are_private_except_caddy_and_have_health_checks() -
     assert services["agent"]["networks"] == ["backend"]
     assert services["worker"]["networks"] == ["backend"]
 
+    memory_limits = {name: services[name]["mem_limit"] for name in services}
+    assert memory_limits == {
+        "migrate": "256m",
+        "api": "448m",
+        "mcp": "256m",
+        "agent": "320m",
+        "worker": "192m",
+        "caddy": "96m",
+    }
+    memory_mib = sum(int(limit.removesuffix("m")) for limit in memory_limits.values())
+    assert memory_mib <= 1600
+
+    for name in ("migrate", "api", "mcp", "agent", "worker"):
+        assert services[name]["image"].startswith("ghcr.io/sawyer0/suresight-backend:")
+        assert "build" not in services[name]
+
     caddy_ports = services["caddy"]["ports"]
     assert {(port["published"], port["protocol"]) for port in caddy_ports} == {
         ("80", "tcp"),
@@ -66,3 +82,17 @@ def test_callback_authentication_remains_in_the_api() -> None:
     assert "verify_ring_signature" in (source_root / "ring_webhooks.py").read_text()
     assert "_verify_request" in (source_root / "alexa.py").read_text()
     assert "verify_bridge_authentication" in (source_root / "alexa_smart_home.py").read_text()
+
+
+def test_api_uses_one_uvicorn_worker() -> None:
+    source = (ROOT / "services" / "api" / "__main__.py").read_text(encoding="utf-8")
+    assert "workers=1" in source
+
+
+def test_backend_image_is_published_to_ghcr_from_main_by_commit_sha() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "backend-image.yml").read_text(encoding="utf-8")
+    assert "branches: [main]" in workflow
+    assert "packages: write" in workflow
+    assert "type=sha,format=long,prefix=sha-" in workflow
+    assert "platforms: linux/amd64" in workflow
+    assert "push: true" in workflow
