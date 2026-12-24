@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Write the production Compose environment from Parameter Store without printing values."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+REQUIRED_PARAMETERS = frozenset(
+    {
+        "AWS_REGION",
+        "DATABASE_URL_DIRECT",
+        "SURESIGHT_AGENT_BEDROCK_MODEL_ID",
+        "SURESIGHT_AGENT_DATABASE_URL",
+        "SURESIGHT_AGENT_DATABASE_URL_DIRECT",
+        "SURESIGHT_AGENT_INTERNAL_TOKEN",
+        "SURESIGHT_API_ACCOUNT_PURGE_DATABASE_URL",
+        "SURESIGHT_API_APP_ORIGIN",
+        "SURESIGHT_API_DATABASE_URL",
+        "SURESIGHT_API_LANGGRAPH_DATABASE_URL",
+        "SURESIGHT_API_WEB_SESSION_SIGNING_KEY",
+        "SURESIGHT_APP_ALEMBIC_HEAD",
+        "SURESIGHT_EMAIL_PROVIDER",
+        "SURESIGHT_LIVE_VIEW_SIGNING_KEY",
+        "SURESIGHT_MEDIA_S3_BUCKET",
+        "SURESIGHT_MCP_DATABASE_URL",
+        "SURESIGHT_MCP_SESSION_SIGNING_KEY",
+        "SURESIGHT_MCP_WRITE_DATABASE_URL",
+        "SURESIGHT_OTLP_ENDPOINT",
+        "SURESIGHT_OTLP_HEADERS",
+        "SURESIGHT_RESEND_API_KEY",
+        "SURESIGHT_RESEND_FROM",
+        "SURESIGHT_RESEND_WEBHOOK_SECRET",
+        "SURESIGHT_RING_APP_NAME",
+        "SURESIGHT_RING_APP_VERSION",
+        "SURESIGHT_RING_APPSTORE_HMAC_KEY",
+        "SURESIGHT_RING_CURRENT_KEY_VERSION",
+        "SURESIGHT_RING_HARDWARE_ID",
+        "SURESIGHT_RING_OAUTH_CLIENT_ID",
+        "SURESIGHT_RING_OAUTH_CLIENT_SECRET",
+        "SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS",
+        "SURESIGHT_RING_WEBHOOK_SIGNING_KEY",
+        "SURESIGHT_TEXT_ENABLED",
+        "SURESIGHT_VAPID_PRIVATE_KEY_PEM",
+        "SURESIGHT_VAPID_PUBLIC_KEY",
+        "SURESIGHT_VAPID_SUBJECT",
+        "SURESIGHT_WEATHER_USER_AGENT",
+        "SURESIGHT_VISION_BEDROCK_ENABLED",
+        "SURESIGHT_VISION_LIVE_TRANSPORT_VERIFIED",
+        "SURESIGHT_WORKER_DATABASE_URL",
+        "SURESIGHT_WORKER_ADMIN_OPERATOR_TOKEN",
+    }
+)
+
+OPTIONAL_PARAMETERS = frozenset(
+    {
+        "SURESIGHT_ALEXA_EVENT_GATEWAY_URL",
+        "SURESIGHT_ALEXA_LWA_CLIENT_ID",
+        "SURESIGHT_ALEXA_LWA_CLIENT_SECRET",
+        "SURESIGHT_ALEXA_SMART_HOME_BRIDGE_SECRET",
+        "SURESIGHT_ALEXA_SMART_HOME_SKILL_ID",
+        "SURESIGHT_ALEXA_TOKEN_KEYS",
+        "SURESIGHT_AGENT_BEDROCK_FALLBACK_MODEL_ID",
+        "SURESIGHT_RING_STATIC_EGRESS_PROXY_URL",
+        "SURESIGHT_VISION_BEDROCK_MODEL_ID",
+        "SURESIGHT_VISION_STREAM_PROTOCOL",
+    }
+)
+ALLOWED_PARAMETERS = REQUIRED_PARAMETERS | OPTIONAL_PARAMETERS
+PARAMETER_KEY_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+def _parse_parameters(payload: Any, parameter_path: str) -> dict[str, str]:
+    parameters = payload.get("Parameters") if isinstance(payload, dict) else None
+    if not isinstance(parameters, list):
+        raise ValueError("SSM response did not contain a Parameters list")
+
+    prefix = parameter_path.rstrip("/") + "/"
+    result: dict[str, str] = {}
+    unknown: set[str] = set()
+    for parameter in parameters:
+        if not isinstance(parameter, dict):
+            raise ValueError("SSM response contained an invalid parameter entry")
+        name = parameter.get("Name")
+        value = parameter.get("Value")
+        if not isinstance(name, str) or not name.startswith(prefix):
+            raise ValueError("SSM returned a parameter outside the requested path")
+        key = name[len(prefix) :]
+        if not PARAMETER_KEY_PATTERN.fullmatch(key):
+            raise ValueError("SSM parameter names must end with a single environment variable name")
+        if key not in ALLOWED_PARAMETERS:
+            unknown.add(key)
+            continue
+        if key in result:
+            raise ValueError("SSM returned duplicate parameter names")
+        if not isinstance(value, str) or "\0" in value:
+            raise ValueError("SSM returned an invalid environment value")
+        result[key] = value
+
+    if unknown:
+        raise ValueError("SSM path contains unsupported parameters: " + ", ".join(sorted(unknown)))
+    missing = REQUIRED_PARAMETERS - result.keys()
+    if missing:
+        raise ValueError("SSM path is missing required parameters: " + ", ".join(sorted(missing)))
+    return result
+
+
+def _dotenv_value(value: str) -> str:
+    if "\0" in value:
+        raise ValueError("environment values cannot contain NUL bytes")
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def _write_private_env_file(values: dict[str, str], output: Path) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+    contents = "".join(f"{key}={_dotenv_value(value)}\n" for key, value in sorted(values.items()))
+    file_descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{output.name}.", suffix=".tmp", dir=output.parent
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        os.fchmod(file_descriptor, 0o600)
+        with os.fdopen(file_descriptor, "w", encoding="utf-8", newline="") as env_file:
+            env_file.write(contents)
+            env_file.flush()
+            os.fsync(env_file.fileno())
+        os.replace(temporary_path, output)
+        os.chmod(output, 0o600)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--path", required=True, help="SSM Parameter Store path")
+    parser.add_argument("--region", required=True, help="AWS region containing the parameters")
+    parser.add_argument("--output", required=True, type=Path, help="Destination .env file")
+    args = parser.parse_args()
+    if not args.path.startswith("/") or args.path == "/":
+        parser.error("--path must be a non-root absolute Parameter Store path")
+
+    command = [
+        "aws",
+        "ssm",
+        "get-parameters-by-path",
+        "--path",
+        args.path,
+        "--recursive",
+        "--with-decryption",
+        "--region",
+        args.region,
+        "--output",
+        "json",
+        "--no-cli-pager",
+    ]
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    if result.returncode != 0:
+        print(f"SSM parameter retrieval failed (aws exit code {result.returncode})", file=sys.stderr)
+        return result.returncode or 1
+
+    try:
+        values = _parse_parameters(json.loads(result.stdout), args.path)
+        _write_private_env_file(values, args.output)
+    except (json.JSONDecodeError, OSError, ValueError) as error:
+        print(f"Could not write production environment file: {error}", file=sys.stderr)
+        return 1
+
+    print(f"Wrote {len(values)} parameter values to {args.output} with mode 0600")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

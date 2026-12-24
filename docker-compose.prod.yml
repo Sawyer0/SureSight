@@ -1,0 +1,198 @@
+name: suresight
+
+x-app-image: &app-image
+  image: suresight-backend:local
+  build:
+    context: .
+    dockerfile: Dockerfile
+
+x-service-healthcheck: &service-healthcheck
+  test:
+    - CMD
+    - python
+    - -c
+    - >-
+      import urllib.request;
+      [urllib.request.urlopen('http://127.0.0.1:8080/' + path, timeout=5).close()
+      for path in ('healthz', 'readyz')]
+  interval: 30s
+  timeout: 8s
+  retries: 3
+  start_period: 30s
+
+x-runtime-service: &runtime-service
+  <<: *app-image
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 30s
+  healthcheck: *service-healthcheck
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+
+x-common-env: &common-env
+  APP_ENV: production
+  SURESIGHT_ENVIRONMENT: production
+  AWS_REGION: ${AWS_REGION:?AWS_REGION must be set}
+  SURESIGHT_OTLP_ENDPOINT: ${SURESIGHT_OTLP_ENDPOINT:?SURESIGHT_OTLP_ENDPOINT must be set in production}
+  SURESIGHT_OTLP_HEADERS: ${SURESIGHT_OTLP_HEADERS:?SURESIGHT_OTLP_HEADERS must contain the configured OTLP authorization header}
+
+x-ring-env: &ring-env
+  SURESIGHT_RING_OAUTH_CLIENT_ID: ${SURESIGHT_RING_OAUTH_CLIENT_ID:?SURESIGHT_RING_OAUTH_CLIENT_ID must be set}
+  SURESIGHT_RING_OAUTH_CLIENT_SECRET: ${SURESIGHT_RING_OAUTH_CLIENT_SECRET:?SURESIGHT_RING_OAUTH_CLIENT_SECRET must be set}
+  SURESIGHT_RING_APPSTORE_HMAC_KEY: ${SURESIGHT_RING_APPSTORE_HMAC_KEY:?SURESIGHT_RING_APPSTORE_HMAC_KEY must be set}
+  SURESIGHT_RING_WEBHOOK_SIGNING_KEY: ${SURESIGHT_RING_WEBHOOK_SIGNING_KEY:?SURESIGHT_RING_WEBHOOK_SIGNING_KEY must be set}
+  SURESIGHT_RING_APP_NAME: ${SURESIGHT_RING_APP_NAME:?SURESIGHT_RING_APP_NAME must be set}
+  SURESIGHT_RING_APP_VERSION: ${SURESIGHT_RING_APP_VERSION:?SURESIGHT_RING_APP_VERSION must be set}
+  SURESIGHT_RING_HARDWARE_ID: ${SURESIGHT_RING_HARDWARE_ID:?SURESIGHT_RING_HARDWARE_ID must be set}
+  SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS: ${SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS:?SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS must be set}
+  SURESIGHT_RING_CURRENT_KEY_VERSION: ${SURESIGHT_RING_CURRENT_KEY_VERSION:?SURESIGHT_RING_CURRENT_KEY_VERSION must be set}
+  SURESIGHT_RING_STATIC_EGRESS_PROXY_URL: ${SURESIGHT_RING_STATIC_EGRESS_PROXY_URL-}
+
+x-alexa-env: &alexa-env
+  SURESIGHT_ALEXA_SMART_HOME_SKILL_ID: ${SURESIGHT_ALEXA_SMART_HOME_SKILL_ID-}
+  SURESIGHT_ALEXA_SMART_HOME_BRIDGE_SECRET: ${SURESIGHT_ALEXA_SMART_HOME_BRIDGE_SECRET-}
+  SURESIGHT_ALEXA_LWA_CLIENT_ID: ${SURESIGHT_ALEXA_LWA_CLIENT_ID-}
+  SURESIGHT_ALEXA_LWA_CLIENT_SECRET: ${SURESIGHT_ALEXA_LWA_CLIENT_SECRET-}
+  SURESIGHT_ALEXA_TOKEN_KEYS: ${SURESIGHT_ALEXA_TOKEN_KEYS-}
+  SURESIGHT_ALEXA_EVENT_GATEWAY_URL: ${SURESIGHT_ALEXA_EVENT_GATEWAY_URL-}
+
+x-notification-env: &notification-env
+  SURESIGHT_EMAIL_PROVIDER: ${SURESIGHT_EMAIL_PROVIDER:?SURESIGHT_EMAIL_PROVIDER must be set to resend}
+  SURESIGHT_RESEND_API_KEY: ${SURESIGHT_RESEND_API_KEY:?SURESIGHT_RESEND_API_KEY must be set}
+  SURESIGHT_RESEND_FROM: ${SURESIGHT_RESEND_FROM:?SURESIGHT_RESEND_FROM must be set}
+  SURESIGHT_RESEND_WEBHOOK_SECRET: ${SURESIGHT_RESEND_WEBHOOK_SECRET:?SURESIGHT_RESEND_WEBHOOK_SECRET must be set}
+  SURESIGHT_VAPID_PUBLIC_KEY: ${SURESIGHT_VAPID_PUBLIC_KEY:?SURESIGHT_VAPID_PUBLIC_KEY must be set}
+  SURESIGHT_VAPID_PRIVATE_KEY_PEM: ${SURESIGHT_VAPID_PRIVATE_KEY_PEM:?SURESIGHT_VAPID_PRIVATE_KEY_PEM must be set}
+  SURESIGHT_VAPID_SUBJECT: ${SURESIGHT_VAPID_SUBJECT:?SURESIGHT_VAPID_SUBJECT must be set}
+
+x-vision-env: &vision-env
+  SURESIGHT_VISION_BEDROCK_ENABLED: ${SURESIGHT_VISION_BEDROCK_ENABLED:?SURESIGHT_VISION_BEDROCK_ENABLED must be set explicitly}
+  SURESIGHT_VISION_BEDROCK_MODEL_ID: ${SURESIGHT_VISION_BEDROCK_MODEL_ID-}
+  SURESIGHT_VISION_AWS_REGION: ${AWS_REGION:?AWS_REGION must be set}
+  SURESIGHT_VISION_MEDIA_S3_BUCKET: ${SURESIGHT_MEDIA_S3_BUCKET:?SURESIGHT_MEDIA_S3_BUCKET must be set}
+  SURESIGHT_VISION_STREAM_PROTOCOL: ${SURESIGHT_VISION_STREAM_PROTOCOL-whep}
+  SURESIGHT_VISION_LIVE_TRANSPORT_VERIFIED: ${SURESIGHT_VISION_LIVE_TRANSPORT_VERIFIED:?SURESIGHT_VISION_LIVE_TRANSPORT_VERIFIED must be set explicitly}
+
+services:
+  migrate:
+    <<: *app-image
+    profiles: [ops]
+    init: true
+    restart: "no"
+    command: [uv, run, alembic, upgrade, head]
+    environment:
+      DATABASE_URL_DIRECT: ${DATABASE_URL_DIRECT:?DATABASE_URL_DIRECT must be set to the Neon migration-role URL}
+    networks: [backend]
+
+  api:
+    <<: *runtime-service
+    command: [uv, run, python, -m, services.api]
+    environment:
+      <<: [*common-env, *ring-env, *alexa-env, *notification-env]
+      SURESIGHT_API_DATABASE_URL: ${SURESIGHT_API_DATABASE_URL:?SURESIGHT_API_DATABASE_URL must be set}
+      SURESIGHT_API_APP_ALEMBIC_HEAD: ${SURESIGHT_APP_ALEMBIC_HEAD:?SURESIGHT_APP_ALEMBIC_HEAD must match the deployed migrations}
+      SURESIGHT_API_APP_ORIGIN: ${SURESIGHT_API_APP_ORIGIN:?SURESIGHT_API_APP_ORIGIN must be https://app.suresight.app}
+      SURESIGHT_API_AGENT_INTERNAL_URL: http://agent:8080
+      SURESIGHT_API_AGENT_INTERNAL_TOKEN: ${SURESIGHT_AGENT_INTERNAL_TOKEN:?SURESIGHT_AGENT_INTERNAL_TOKEN must be set}
+      SURESIGHT_API_WEB_SESSION_SIGNING_KEY: ${SURESIGHT_API_WEB_SESSION_SIGNING_KEY:?SURESIGHT_API_WEB_SESSION_SIGNING_KEY must be set}
+      SURESIGHT_LIVE_VIEW_SIGNING_KEY: ${SURESIGHT_LIVE_VIEW_SIGNING_KEY:?SURESIGHT_LIVE_VIEW_SIGNING_KEY must be set}
+      SURESIGHT_API_RESEND_WEBHOOK_SECRET: ${SURESIGHT_RESEND_WEBHOOK_SECRET:?SURESIGHT_RESEND_WEBHOOK_SECRET must be set}
+      SURESIGHT_API_ACCOUNT_PURGE_DATABASE_URL: ${SURESIGHT_API_ACCOUNT_PURGE_DATABASE_URL:?SURESIGHT_API_ACCOUNT_PURGE_DATABASE_URL must be set}
+      SURESIGHT_API_LANGGRAPH_DATABASE_URL: ${SURESIGHT_API_LANGGRAPH_DATABASE_URL:?SURESIGHT_API_LANGGRAPH_DATABASE_URL must be set}
+      SURESIGHT_API_AWS_REGION: ${AWS_REGION:?AWS_REGION must be set}
+      SURESIGHT_API_MEDIA_S3_BUCKET: ${SURESIGHT_MEDIA_S3_BUCKET:?SURESIGHT_MEDIA_S3_BUCKET must be set}
+    networks: [edge, backend]
+
+  mcp:
+    <<: *runtime-service
+    command: [uv, run, python, -m, services.mcp]
+    environment:
+      <<: [*common-env, *ring-env, *notification-env, *vision-env]
+      SURESIGHT_MCP_DATABASE_URL: ${SURESIGHT_MCP_DATABASE_URL:?SURESIGHT_MCP_DATABASE_URL must be set}
+      SURESIGHT_MCP_WRITE_DATABASE_URL: ${SURESIGHT_MCP_WRITE_DATABASE_URL:?SURESIGHT_MCP_WRITE_DATABASE_URL must be set}
+      SURESIGHT_MCP_APP_ALEMBIC_HEAD: ${SURESIGHT_APP_ALEMBIC_HEAD:?SURESIGHT_APP_ALEMBIC_HEAD must match the deployed migrations}
+      SURESIGHT_MCP_APP_ORIGIN: ${SURESIGHT_API_APP_ORIGIN:?SURESIGHT_API_APP_ORIGIN must be https://app.suresight.app}
+      SURESIGHT_MCP_SESSION_SIGNING_KEY: ${SURESIGHT_MCP_SESSION_SIGNING_KEY:?SURESIGHT_MCP_SESSION_SIGNING_KEY must be set}
+      SURESIGHT_LIVE_VIEW_SIGNING_KEY: ${SURESIGHT_LIVE_VIEW_SIGNING_KEY:?SURESIGHT_LIVE_VIEW_SIGNING_KEY must be set}
+    expose: ["8080"]
+    networks: [backend]
+
+  agent:
+    <<: *runtime-service
+    command: [uv, run, python, -m, services.agent]
+    environment:
+      <<: *common-env
+      SURESIGHT_AGENT_DATABASE_URL: ${SURESIGHT_AGENT_DATABASE_URL:?SURESIGHT_AGENT_DATABASE_URL must be set}
+      SURESIGHT_AGENT_DATABASE_URL_DIRECT: ${SURESIGHT_AGENT_DATABASE_URL_DIRECT:?SURESIGHT_AGENT_DATABASE_URL_DIRECT must be set}
+      SURESIGHT_AGENT_INTERNAL_TOKEN: ${SURESIGHT_AGENT_INTERNAL_TOKEN:?SURESIGHT_AGENT_INTERNAL_TOKEN must be set}
+      SURESIGHT_MCP_SESSION_SIGNING_KEY: ${SURESIGHT_MCP_SESSION_SIGNING_KEY:?SURESIGHT_MCP_SESSION_SIGNING_KEY must be set}
+      SURESIGHT_AGENT_MCP_URL: http://mcp:8080/mcp/
+      SURESIGHT_AGENT_BEDROCK_MODEL_ID: ${SURESIGHT_AGENT_BEDROCK_MODEL_ID:?SURESIGHT_AGENT_BEDROCK_MODEL_ID must be set}
+      SURESIGHT_AGENT_BEDROCK_FALLBACK_MODEL_ID: ${SURESIGHT_AGENT_BEDROCK_FALLBACK_MODEL_ID-}
+      SURESIGHT_AGENT_AWS_REGION: ${AWS_REGION:?AWS_REGION must be set}
+    depends_on:
+      mcp:
+        condition: service_healthy
+    expose: ["8080"]
+    networks: [backend]
+
+  worker:
+    <<: *runtime-service
+    command: [uv, run, python, -m, services.worker]
+    environment:
+      <<: [*common-env, *ring-env, *alexa-env, *notification-env, *vision-env]
+      SURESIGHT_WORKER_DATABASE_URL: ${SURESIGHT_WORKER_DATABASE_URL:?SURESIGHT_WORKER_DATABASE_URL must be set}
+      SURESIGHT_WORKER_APP_ALEMBIC_HEAD: ${SURESIGHT_APP_ALEMBIC_HEAD:?SURESIGHT_APP_ALEMBIC_HEAD must match the deployed migrations}
+      SURESIGHT_WORKER_AGENT_INTERNAL_URL: http://agent:8080
+      SURESIGHT_WORKER_AGENT_INTERNAL_TOKEN: ${SURESIGHT_AGENT_INTERNAL_TOKEN:?SURESIGHT_AGENT_INTERNAL_TOKEN must be set}
+      SURESIGHT_WEATHER_USER_AGENT: ${SURESIGHT_WEATHER_USER_AGENT:?SURESIGHT_WEATHER_USER_AGENT must be set}
+      SURESIGHT_TEXT_ENABLED: ${SURESIGHT_TEXT_ENABLED:?SURESIGHT_TEXT_ENABLED must be set explicitly}
+      SURESIGHT_WORKER_ADMIN_OPERATOR_TOKEN: ${SURESIGHT_WORKER_ADMIN_OPERATOR_TOKEN:?SURESIGHT_WORKER_ADMIN_OPERATOR_TOKEN must be set}
+    depends_on:
+      agent:
+        condition: service_healthy
+    networks: [backend]
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - target: 80
+        published: "80"
+        protocol: tcp
+      - target: 443
+        published: "443"
+        protocol: tcp
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: [CMD, caddy, validate, --config, /etc/caddy/Caddyfile]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    networks: [edge]
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge:
+    driver: bridge
+  backend:
+    driver: bridge

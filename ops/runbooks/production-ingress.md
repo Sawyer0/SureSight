@@ -1,112 +1,181 @@
-# Production ingress deployment
+# Production deployment on EC2
 
-`infra/production-ingress.yml` creates an internet-facing HTTPS ALB, web and API
-IP target groups, path routing to the API, and an associated regional WAF web
-ACL. Deploy it in the same AWS region as the ACM certificate and target IPs.
+The production web app and landing page run on Vercel. The API runs on one
+Ubuntu EC2 instance with Docker Compose and Caddy; Neon remains the database.
+`docker-compose.prod.yml` publishes only Caddy on TCP 80 and 443. Caddy sends
+all HTTPS requests, including `POST /ring/token-exchange` and
+`POST /webhooks/ring`, to the API container. MCP, agent, and worker have no
+host-published ports.
 
-## Inputs
+## Instance and network
 
-Supply the VPC ID, at least two public subnet IDs in distinct Availability
-Zones, the regional ACM certificate ARN, and private IPv4 addresses and ports
-for both the web and API targets. The targets must be reachable from the ALB
-security group on their configured ports. Set `WebHealthCheckPath` and
-`ApiHealthCheckPath` to endpoints that return a successful HTTP status without
-interactive authentication. The defaults are `/healthz` and `/readyz`.
+Reuse stopped `suresight-test` (`i-093d1e1735d343ee1`, `m7i-flex.large`,
+`us-east-1c`) for the first deployment. It has 2 vCPUs and 8 GiB RAM, a
+reasonable starting point for four service containers plus Caddy. It is an
+Intel x86_64 instance, so build and run the repository's amd64 image; arm64 is
+not required. Review its attached disk size and contents before reuse. Do not
+put secrets or customer data on an instance whose contents have not been
+reviewed.
 
-The `ApiPathPatterns` parameters default to the direct API route families in
-this repository. Their path values are split across six parameters because an
-ALB path-pattern condition supports at most three comparison values. Add any
-deployment-specific API patterns to those parameters while keeping each
-parameter at three values or fewer. Ring, Alexa, and Alexa Smart Home callback
-paths route to the API target group and are the only paths excluded from the
-WAF rate rule, and only for POST requests.
+At the public On-Demand Linux rate of about $0.09576/hour, the instance is
+about $69.90/month at 730 hours. One public IPv4 address adds about $3.65/month;
+a 30 GiB gp3 disk adds about $2.40/month. Baseline estimate: **about $76/month**,
+before data transfer, snapshots, taxes, or existing disk charges. Pricing
+references: [EC2 M7i pricing](https://comparecloudservices.com/providers/aws/services/amazon-ec2/pricing/m7i-flex-large),
+[public IPv4 pricing](https://aws.amazon.com/vpc/pricing/), and
+[EBS pricing](https://aws.amazon.com/ebs/pricing/).
 
-Set `RateLimitRequests` explicitly for each deployment; the template has no
-threshold default. It accepts values from 100 through 2,000,000,000 requests
-per source IP in each WAF five-minute evaluation window. `AllowedIngressCidr`
-defaults to all IPv4 clients; provide a narrower CIDR when the deployment has
-a known client range.
+Attach a security group with inbound TCP 80 and 443 from `0.0.0.0/0` and
+`::/0` only. Do not open SSH. Use Systems Manager Session Manager or EC2
+Instance Connect Endpoint for administration. Give the instance an Elastic IP
+and have J'Lynn add the Name.com A record `api.suresight.app` pointing to that
+address. Do not expose port 8000, 8001, 8002, or 8003.
 
-## Staged rollout
+Attach an instance profile with SSM Parameter Store read access to
+`/suresight/production/*` and KMS decrypt access for those SecureStrings. Add
+only the AWS permissions the selected features require: Bedrock model access
+for agent/vision, and S3 access for media. Keep deployment credentials out of
+the instance environment and shell history.
 
-Deploy with `RateRuleAction=COUNT`. Confirm both target groups report healthy,
-HTTPS serves the expected certificate, API path routing reaches the API, and
-the WAF metrics `<stack-name>-ingress` (`AllowedRequests`) and
-`<stack-name>-rate-limit` (`CountedRequests` during observation) are visible in
-CloudWatch under `AWS/WAFV2`. Exercise ordinary paths above and below the
-configured threshold from representative client addresses. Review sampled WAF
-requests and rate metrics for legitimate traffic before switching to
-`RateRuleAction=BLOCK`; in block mode, the rule reports `BlockedRequests`.
+## Production environment
 
-Change the action with a CloudFormation stack update after the observation
-window. Continue watching the WAF metric, ALB target health, and application
-5xx rate after enabling blocks.
+Store each value as an SSM SecureString below `/suresight/production/` using
+the environment variable name as the final path component. The loader rejects
+missing required values and unknown names, does not print values, and writes
+the generated `.env` with mode 0600. The Ring developer access token from
+`.env.example` is development-only and must not be added.
 
-## Callback checks
+Required values from `.env.example`:
 
-Send valid and invalid signed requests to `POST /webhooks/ring`, `POST /alexa`,
-and `POST /alexa/smart-home` through the ALB. Confirm they reach the API and
-that valid requests pass the application's Ring signature verification,
-Alexa request signature and skill checks, or smart-home bridge signature
-check. Invalid authentication must still be rejected by the application.
-Check GET requests to these paths and POST requests to adjacent paths as
-ordinary rate-rule traffic. The WAF exception does not grant application
-access or bypass callback authentication.
+| Variable | Purpose |
+| --- | --- |
+| `SURESIGHT_API_APP_ORIGIN` | Must be `https://app.suresight.app`. |
+| `SURESIGHT_AGENT_INTERNAL_TOKEN` | Authenticates API-to-agent calls. |
+| `SURESIGHT_MCP_SESSION_SIGNING_KEY` | Signs MCP sessions. |
+| `SURESIGHT_LIVE_VIEW_SIGNING_KEY` | Signs live-view access. |
+| `SURESIGHT_RING_APPSTORE_HMAC_KEY` | Verifies Ring Appstore requests. |
+| `SURESIGHT_RING_WEBHOOK_SIGNING_KEY` | Verifies Ring webhook requests. |
+| `SURESIGHT_RING_OAUTH_CLIENT_ID` | Ring OAuth client ID. |
+| `SURESIGHT_RING_OAUTH_CLIENT_SECRET` | Ring OAuth client secret. |
+| `SURESIGHT_RING_APP_NAME` | Registered Ring app name. |
+| `SURESIGHT_RING_APP_VERSION` | Registered Ring app version. |
+| `SURESIGHT_RING_HARDWARE_ID` | Registered Ring hardware ID. |
+| `SURESIGHT_RING_TOKEN_ENCRYPTION_KEYS` | Versioned token encryption key JSON. |
+| `SURESIGHT_RING_CURRENT_KEY_VERSION` | Active token encryption key version. |
+| `SURESIGHT_RING_STATIC_EGRESS_PROXY_URL` | Optional Ring static egress proxy URL. |
+| `SURESIGHT_ALEXA_SMART_HOME_SKILL_ID` | Optional Alexa skill ID. |
+| `SURESIGHT_ALEXA_SMART_HOME_BRIDGE_SECRET` | Optional Alexa bridge secret. |
+| `SURESIGHT_ALEXA_LWA_CLIENT_ID` | Optional Alexa LWA client ID. |
+| `SURESIGHT_ALEXA_LWA_CLIENT_SECRET` | Optional Alexa LWA client secret. |
+| `SURESIGHT_ALEXA_TOKEN_KEYS` | Optional Alexa token keys. |
+| `SURESIGHT_ALEXA_EVENT_GATEWAY_URL` | Optional approved Alexa gateway URL. |
+| `SURESIGHT_WEATHER_USER_AGENT` | Weather.gov product and contact identity. |
+| `SURESIGHT_TEXT_ENABLED` | Explicit production text feature setting. |
+| `SURESIGHT_WORKER_ADMIN_OPERATOR_TOKEN` | Protects worker operator routes. |
+| `SURESIGHT_OTLP_ENDPOINT` | OTLP base endpoint. |
+| `SURESIGHT_OTLP_HEADERS` | OTLP authorization header. |
 
-## Account-holder boundary and deletion
+Additional production values required by the services or Compose:
 
-V1 has one verified account holder for each home. There are no circle
-invitations, manager or resident roles, SMS escalation, or second-person
-approval flows. The holder can request deletion from the web app after typing
-`DELETE MY DATA`; the API derives the holder from the verified session. The
-deletion removes SureSight home records, agent checkpoints, and stored media,
-revokes web sessions, attempts Ring unlinking, and sends a confirmation email.
-It does not delete the holder's Ring account. If unlinking fails, the response
-instructs the holder to remove SureSight from Ring Appstore linked apps.
+- `AWS_REGION`, `SURESIGHT_APP_ALEMBIC_HEAD`, and `SURESIGHT_MEDIA_S3_BUCKET`.
+- Neon URLs: `DATABASE_URL_DIRECT` (migration role),
+  `SURESIGHT_API_DATABASE_URL`, `SURESIGHT_API_ACCOUNT_PURGE_DATABASE_URL`,
+  `SURESIGHT_API_LANGGRAPH_DATABASE_URL`, `SURESIGHT_MCP_DATABASE_URL`,
+  `SURESIGHT_MCP_WRITE_DATABASE_URL`, `SURESIGHT_AGENT_DATABASE_URL`,
+  `SURESIGHT_AGENT_DATABASE_URL_DIRECT`, and `SURESIGHT_WORKER_DATABASE_URL`.
+- `SURESIGHT_API_WEB_SESSION_SIGNING_KEY` and
+  `SURESIGHT_AGENT_BEDROCK_MODEL_ID`.
+- Email and push delivery: `SURESIGHT_EMAIL_PROVIDER=resend`,
+  `SURESIGHT_RESEND_API_KEY`, `SURESIGHT_RESEND_FROM`,
+  `SURESIGHT_RESEND_WEBHOOK_SECRET`, `SURESIGHT_VAPID_PUBLIC_KEY`,
+  `SURESIGHT_VAPID_PRIVATE_KEY_PEM`, and `SURESIGHT_VAPID_SUBJECT`.
+- Explicit vision choices: `SURESIGHT_VISION_BEDROCK_ENABLED`,
+  `SURESIGHT_VISION_LIVE_TRANSPORT_VERIFIED`; optionally set
+  `SURESIGHT_VISION_BEDROCK_MODEL_ID` and `SURESIGHT_VISION_STREAM_PROTOCOL`.
+- Optional `SURESIGHT_AGENT_BEDROCK_FALLBACK_MODEL_ID`.
 
-If deletion reports an incomplete purge, investigate API logs using the
-request ID and home ID. Do not manually mark deletion complete while media,
-checkpoint, or application records remain. If the deletion succeeded but the
-confirmation email failed, the response reports that separately; investigate
-the configured email delivery path without restoring deleted data.
+The SSM loader's allowlist is the authoritative list of accepted names. Review
+it when adding or removing application settings.
 
-## API database connection capacity
+## First deployment
 
-The API database call sites currently use direct Postgres connections and do
-not reuse connections through a shared API pool. A traffic burst can therefore
-create concurrent database connections while API requests wait for synchronous
-work to finish. Check connection headroom before raising ingress traffic or
-API replica counts.
+After the PR is merged and the instance is approved and prepared:
 
-Before rollout, record the database connection limit and reserve capacity for
-the worker, MCP, migrations, and operator access. Calculate the API connection
-budget from the remaining capacity and the planned API process and replica
-counts. Configure the provider connection warning threshold from that budget;
-do not use a threshold copied from another plan.
+1. Install Docker Engine and the Compose plugin on Ubuntu 24.04. Check out the
+   approved commit under an operator-owned directory.
+2. In a Session Manager shell, fetch parameters without displaying them:
 
-During traffic ramps and load exercises, watch the database provider's active
-client connections and connection limit beside API request rate, latency, and
-5xx rate. Use API traces to inspect Postgres spans and check API logs for Ring
-webhook persistence failures. The current telemetry does not expose
-API-specific active connection count, connection setup duration, or
-threadpool saturation, so provider connection metrics are the primary early
-warning signal.
+   ```sh
+   sudo install -d -m 0750 /etc/suresight
+   sudo python3 scripts/load_prod_env_from_ssm.py \
+     --path /suresight/production \
+     --region us-east-1 \
+     --output /etc/suresight/.env
+   sudo chown root:root /etc/suresight/.env
+   sudo chmod 0600 /etc/suresight/.env
+   ```
 
-Introduce a shared API pool when representative peak traffic consumes the
-configured connection headroom, the provider rejects connections, or database
-connection errors and API latency rise together. Size the pool per API process
-so the total across all replicas stays within the API budget. Do not raise the
-database connection limit until you recalculate the full service connection
-budget. After introducing a pool, add dashboard panels and alerts for pool
-wait time, waiting requests, connection failures, and saturation before
-increasing traffic further.
+3. From the checkout, use the generated file and make sure the current
+   migration head is set in SSM. Run the migration once, then start services:
 
-## Rollback
+   ```sh
+   sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
+     --profile ops run --rm migrate
+   sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml up -d --build
+   ```
 
-If blocking affects legitimate requests, update the stack to
-`RateRuleAction=COUNT` immediately and confirm the WAF block responses stop.
-Keep collecting the rate metric and sampled requests while adjusting the
-threshold or investigating traffic. If routing, TLS, or target health regresses,
-restore the previously deployed CloudFormation template and parameter values,
-then verify the previous listener, certificate, target health, and callback
-behavior before closing the rollback.
+4. Confirm `api`, `mcp`, `agent`, and `worker` report healthy; check
+   `https://api.suresight.app/healthz` and `/readyz`. Exercise valid and invalid
+   signed `POST /ring/token-exchange` and `POST /webhooks/ring` calls and verify
+   application authentication rejects invalid signatures.
+5. Set the Vercel production variable
+   `NEXT_PUBLIC_SURESIGHT_API_URL=https://api.suresight.app`, deploy the app at
+   `app.suresight.app`, and verify the web app uses the API. Keep the landing
+   page at `suresight.app`.
+
+## Update and rollback
+
+For each approved update, fetch the new SSM values, check out the intended
+commit, and rebuild the image. Run the one-off migration before restarting
+services when the release includes a schema change. Then run
+`sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml up
+-d --build` and verify both public health endpoints and signed callbacks.
+
+To roll back an application release, check out the previous known-good commit,
+regenerate `.env` if that release needs different parameter names, rebuild,
+and restart using the same sudo Compose command. Apply a database downgrade only
+when the migration explicitly supports it and the rollback plan has been
+reviewed; otherwise restore a compatible database backup before starting the
+old application. Never downgrade by guesswork.
+
+## Logs and operations
+
+Use `sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml
+ps` to inspect health. Follow service logs with
+`sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml logs
+--tail=200 -f api worker agent mcp caddy`. Check Caddy logs for certificate or
+upstream errors, and API/worker logs by request ID for callback persistence,
+email, and job failures. Do not print `.env` or include secret values in
+support reports.
+
+V1 has one verified account holder for each home. The holder can request
+deletion from the web app after typing `DELETE MY DATA`; the API derives the
+holder from the verified session. Deletion removes SureSight home records,
+agent checkpoints, and stored media, revokes web sessions, attempts Ring
+unlinking, and sends a confirmation email. It does not delete the holder's
+Ring account. If a purge is incomplete, investigate by request ID and home ID;
+do not mark it complete while records remain.
+
+The API uses direct Postgres connections. Before increasing API replicas or
+traffic, record Neon connection limits and reserve capacity for worker, MCP,
+migrations, and operator access. Watch Neon active connections alongside API
+latency and 5xx rates. Recalculate the service connection budget before
+changing connection limits.
+
+## Approval before anything goes live
+
+Review and merge this PR, then separately approve the EC2 reuse/start and disk
+review, security group and Elastic IP changes, instance profile permissions,
+SSM SecureString population, Neon migration, DNS A record, and Vercel
+production environment/deployment. No AWS resource has been started, changed,
+or deleted as part of preparing this configuration.
