@@ -5,15 +5,19 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from time import perf_counter
 from typing import Protocol
+from uuid import UUID
 
 from services.worker.settings import Settings
 from services.worker.supervision import LoopHealth
 
 from suresight_core.db.worker_connections import connect_worker_database
+from suresight_core.jobs.ids import new_ulid
 from suresight_core.ring.oauth import delete_expired_unclaimed_ring_tokens
+from suresight_core.ring.settings import RingSettings
+from suresight_core.ring.tokens import RingLinkBrokenError, get_ring_token
 from suresight_core.telemetry import create_histogram
 
 logger = logging.getLogger(__name__)
@@ -39,16 +43,64 @@ class SystemClock:
 TokenExpirySweep = Callable[[Settings, datetime], int]
 
 
-def sweep_expired_ring_tokens(settings: Settings, now: datetime) -> int:
-    """Delete expired OAuth tokens that have not yet been claimed by a Ring link."""
+def sweep_expired_ring_tokens(
+    settings: Settings, now: datetime, ring_settings: RingSettings | None = None
+) -> int:
+    """Clean staged tokens and refresh active links due for their daily rotation."""
     with connect_worker_database(settings.database_url) as connection:
         deleted = delete_expired_unclaimed_ring_tokens(connection, now)
+    refreshed = 0
+    if ring_settings is not None:
+        with connect_worker_database(settings.database_url) as connection:
+            rows = connection.execute(
+                """SELECT id FROM app.ring_links
+                   WHERE status = 'active'
+                     AND (last_refreshed_at IS NULL OR last_refreshed_at <= %s)
+                   ORDER BY last_refreshed_at NULLS FIRST, id""",
+                (now - timedelta(hours=24),),
+            ).fetchall()
+        for row in rows:
+            link_id = row[0]
+            if not isinstance(link_id, UUID):
+                raise RuntimeError("Postgres returned an invalid Ring link ID")
+            try:
+                with connect_worker_database(settings.database_url) as connection:
+                    get_ring_token(
+                        connection,
+                        link_id,
+                        ring_settings,
+                        request_id=new_ulid(),
+                        clock=_FixedClock(now),
+                        force_refresh=True,
+                    )
+            except RingLinkBrokenError:
+                logger.info(
+                    "worker_ring_proactive_refresh_link_broken",
+                    extra={"event": "worker_ring_proactive_refresh_link_broken"},
+                )
+            else:
+                refreshed += 1
     if deleted:
         logger.info(
             "worker_unclaimed_ring_tokens_expired",
             extra={"event": "worker_unclaimed_ring_tokens_expired", "count": deleted},
         )
-    return deleted
+    if refreshed:
+        logger.info(
+            "worker_ring_tokens_proactively_refreshed",
+            extra={"event": "worker_ring_tokens_proactively_refreshed", "count": refreshed},
+        )
+    return deleted + refreshed
+
+
+class _FixedClock:
+    """Supply one sweep timestamp to deterministic Ring token rotation."""
+
+    def __init__(self, now: datetime) -> None:
+        self._now = now
+
+    def now(self) -> datetime:
+        return self._now
 
 
 async def run_ring_token_expiry_loop(

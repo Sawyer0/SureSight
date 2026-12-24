@@ -37,6 +37,7 @@ from suresight_core.ring.tokens import RingLinkBrokenError
 from suresight_core.ring.webhook_events import (
     RingWebhookEvent,
     load_ring_webhook_event,
+    ring_provider_timestamp_text,
     ring_webhook_event_id,
     ring_webhook_event_source,
     ring_webhook_event_source_time,
@@ -59,7 +60,7 @@ _KNOWN_EVENT_TYPES = (
     | _MOTION_ENDED_EVENTS
     | _DOORBELL_EVENTS
     | _SUBSCRIPTION_EVENTS
-    | frozenset({"app_integration_removed"})
+    | frozenset({"app_integration_added", "app_integration_removed"})
 )
 _KNOWN_MOTION_SUBTYPES = frozenset(KNOWN_RING_MOTION_SUBTYPES)
 
@@ -152,21 +153,11 @@ def _dispatch(
             raise ValueError("Ring webhook received_at cannot be later than processing time")
         observe_webhook_age(age_seconds)
     if event.event_type == "app_integration_removed":
-        with (
-            connect_worker_database(database_url) as connection,
-            connection.transaction(),
-        ):
-            unlink_ring_account(connection, worker_id, job, event, now)
+        _process_integration_removed(database_url, worker_id, job, event, now)
         return None
-    if event.event_type in _DOORBELL_EVENTS:
-        logger.info(
-            "worker_ring_webhook_doorbell_event_recorded",
-            extra={
-                "event": "worker_ring_webhook_doorbell_event_recorded",
-                "event_type": event.event_type,
-            },
-        )
-        return {"doorbell_event_recorded": True, "event_type": event.event_type}
+    simple_event_result = _simple_event_result(event.event_type)
+    if simple_event_result is not None:
+        return simple_event_result
     if event.event_type in _MOTION_EVENTS:
         return _enqueue_motion_watch_looks(database_url, job, event, event_id, now)
     if event.event_type in _MOTION_ENDED_EVENTS:
@@ -190,6 +181,38 @@ def _dispatch(
             observe_refresh_failure,
         )
     return {"ignored": True, "event_type": event.event_type}
+
+
+def _simple_event_result(event_type: str) -> Mapping[str, object] | None:
+    """Record supported lifecycle and doorbell events with no further work."""
+    if event_type == "app_integration_added":
+        logger.info(
+            "worker_ring_webhook_integration_added_recorded",
+            extra={"event": "worker_ring_webhook_integration_added_recorded"},
+        )
+        return {"integration_added": True}
+    if event_type in _DOORBELL_EVENTS:
+        logger.info(
+            "worker_ring_webhook_doorbell_event_recorded",
+            extra={
+                "event": "worker_ring_webhook_doorbell_event_recorded",
+                "event_type": event_type,
+            },
+        )
+        return {"doorbell_event_recorded": True, "event_type": event_type}
+    return None
+
+
+def _process_integration_removed(
+    database_url: str,
+    worker_id: str,
+    job: WorkerJob,
+    event: RingWebhookEvent,
+    now: datetime,
+) -> None:
+    """Apply Ring unlink teardown in its database transaction."""
+    with connect_worker_database(database_url) as connection, connection.transaction():
+        unlink_ring_account(connection, worker_id, job, event, now)
 
 
 def observe_unknown_motion_subtype(
@@ -598,9 +621,9 @@ def _ring_provider_timestamp(payload: Mapping[str, object]) -> str | None:
     if not isinstance(attributes_value, Mapping):
         return None
     value = cast(Mapping[str, object], attributes_value).get("timestamp")
-    if value is not None and not isinstance(value, str):
-        raise ValueError("Ring provider timestamp must be a string when present")
-    return value
+    if value is None:
+        return None
+    return ring_provider_timestamp_text(value)
 
 
 def _refresh_device_status(

@@ -73,7 +73,8 @@ class AddCameraRequest(BaseModel):
 
 def validate_link_request(body: LinkRequest, now: datetime) -> None:
     """Reject expired nonce timestamps and duplicate explicit camera mappings."""
-    if abs(int(now.timestamp() * 1000) - body.time) > NONCE_WINDOW_MS:
+    delta_ms = int(now.timestamp() * 1000) - body.time
+    if delta_ms < 0 or delta_ms > NONCE_WINDOW_MS:
         raise HTTPException(status_code=400, detail="Ring link nonce has expired")
     if len(set(body.camera_device_ids)) != len(body.camera_device_ids):
         raise HTTPException(status_code=422, detail="Camera device IDs must be unique")

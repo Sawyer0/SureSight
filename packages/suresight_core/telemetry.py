@@ -127,6 +127,8 @@ class JsonLogFormatter(logging.Formatter):
             "span_id": f"{span_context.span_id:016x}" if span_context.is_valid else None,
             "latency_ms": getattr(record, "latency_ms", None),
         }
+        if record.exc_info is not None:
+            event["exception"] = self.formatException(record.exc_info)
         for field_name, value in record.__dict__.items():
             if field_name not in _STANDARD_LOG_RECORD_FIELDS and not field_name.startswith("_"):
                 event[field_name] = value

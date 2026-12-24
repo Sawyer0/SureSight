@@ -41,6 +41,7 @@ class RingLinkClaimPersistence:
     cameras: tuple[DiscoveredCamera, ...]
     client: RingClient | None
     now: datetime
+    nonce: str
 
 
 def load_ring_link_claim_context(
@@ -101,7 +102,12 @@ def persist_ring_link_claim(
         job_id = enqueue_worker_job(
             connection,
             kind="ring_integration_completion",
-            payload={"ring_link_id": str(claim.context.link_id)},
+            payload={
+                "ring_link_id": str(claim.context.link_id),
+                "account_identifier": mask_account_identifier(claim.context.owner_email),
+                "nonce": claim.nonce,
+                "ring_posted": False,
+            },
             run_at=claim.now,
             home_id=claim.home_id,
             idempotency_key=(
@@ -110,6 +116,14 @@ def persist_ring_link_claim(
             max_attempts=5,
         )
         return synced, job_id
+
+
+def mask_account_identifier(email: str) -> str:
+    """Keep the domain and at most the first local-part character for Ring."""
+    local_part, separator, domain = email.partition("@")
+    if not separator or not local_part or not domain or "@" in domain:
+        raise ValueError("Partner account email is invalid")
+    return f"{local_part[0]}***@{domain}"
 
 
 def _claim_token(

@@ -456,3 +456,27 @@ def test_json_log_formatter_redacts_secrets_and_contact_fields() -> None:
     assert payload["exception"] == "failed with signed url [REDACTED]"
     assert payload["job_id"] == 42
     assert payload["confirmation_id"] == "confirmation-1"
+
+
+def test_json_log_formatter_keeps_redacted_exception_details() -> None:
+    import logging
+    import sys
+
+    try:
+        raise RuntimeError("provider failed for person@example.com")
+    except RuntimeError:
+        record = logging.LogRecord(
+            name="test.worker",
+            level=logging.ERROR,
+            pathname="worker.py",
+            lineno=42,
+            msg="worker_step_failed",
+            args=(),
+            exc_info=sys.exc_info(),
+        )
+
+    payload = json.loads(JsonLogFormatter().format(record))
+
+    assert "RuntimeError: provider failed for [REDACTED]" in payload["exception"]
+    assert "person@example.com" not in payload["exception"]
+    assert "Traceback (most recent call last)" in payload["exception"]

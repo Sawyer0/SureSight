@@ -57,6 +57,7 @@ def get_ring_token(
     request_id: str,
     clock: Clock | None = None,
     observe_refresh_failure: Callable[[], None] | None = None,
+    force_refresh: bool = False,
 ) -> str:
     """Return a valid access token, serializing refreshes on the ring_links row."""
     if not request_id:
@@ -71,7 +72,7 @@ def get_ring_token(
         if link.status != "active":
             raise RingLinkBrokenError("The Ring link is not active")
         now = configured_clock.now()
-        token = _cached_access_token(link, keyring, link_id, now)
+        token = None if force_refresh else _cached_access_token(link, keyring, link_id, now)
         if token is None:
             invalid_grant = _refresh_and_store(
                 connection,

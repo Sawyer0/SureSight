@@ -202,6 +202,26 @@ def complete_worker_job(
     return cursor.rowcount == 1
 
 
+def update_worker_job_payload(
+    connection: Connection[tuple[object, ...]],
+    job_id: int,
+    worker_id: str,
+    payload: Mapping[str, object],
+    now: datetime,
+) -> bool:
+    """Update a running job's recovery payload while fencing its worker lease."""
+    _require_utc(now, "now")
+    cursor = connection.execute(
+        """
+        UPDATE app.worker_jobs
+        SET payload = %s, updated_at = %s
+        WHERE id = %s AND status = 'running' AND locked_by = %s AND lease_until > %s
+        """,
+        (Jsonb(dict(payload)), now, job_id, worker_id, now),
+    )
+    return cursor.rowcount == 1
+
+
 def fail_worker_job(
     connection: Connection[tuple[object, ...]],
     job_id: int,

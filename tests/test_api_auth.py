@@ -46,6 +46,15 @@ class CaptureEmailCode:
         return type("Receipt", (), {"state": "sent"})()
 
 
+class RejectedEmailCode:
+    """Return a generic provider rejection without exposing provider details."""
+
+    def send_code(
+        self, email: str, code: str, connection: Connection[tuple[object, ...]]
+    ) -> object:
+        return type("Receipt", (), {"state": "failed", "error_code": "provider_rejected"})()
+
+
 @pytest.fixture
 def auth_client(
     suresight_test_keys: SureSightTestKeys,
@@ -148,6 +157,29 @@ def test_email_sign_in_hides_legacy_non_holder_roles_and_session_is_revocable(
             (user_id,),
         ).fetchone()
     assert revoked == (True,)
+
+
+def test_email_provider_failure_returns_generic_recoverable_error(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """OpenSpec ring-account-linking: never report a failed code email as sent."""
+    settings = Settings(
+        database_url=DatabaseSettings.load().database_url,
+        app_alembic_head="test-head",
+        web_session_signing_key=SecretStr(suresight_test_keys.text("api-auth-session")),
+    )
+    app = FastAPI()
+    register_auth_routes(app, settings, RejectedEmailCode())
+    client = TestClient(app, base_url="https://testserver")
+    email = f"{uuid4()}@test.invalid"
+    try:
+        response = client.post("/auth/login", json={"email": email})
+        assert response.status_code == 503
+        assert response.json() == {"detail": "Sign-in code could not be sent"}
+    finally:
+        client.close()
+        with connect(settings.database_url) as connection:
+            connection.execute("DELETE FROM app.users WHERE email = %s", (email,))
 
 
 def test_me_query_exposes_only_holder_memberships(monkeypatch: pytest.MonkeyPatch) -> None:

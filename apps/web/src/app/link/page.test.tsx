@@ -6,12 +6,21 @@ const apiMocks = vi.hoisted(() => ({
   homeStatus: vi.fn(), ringCameraCandidates: vi.fn(), completeRingLink: vi.fn(),
   ringManagedCameraCandidates: vi.fn(), addRingCamera: vi.fn(),
 }));
+const routerMocks = vi.hoisted(() => ({ replace: vi.fn() }));
 let params = new URLSearchParams("time=1780000000000&nonce=ring-nonce");
 vi.mock("@/lib/api", () => ({ api: apiMocks }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => params }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => params, useRouter: () => routerMocks }));
 
 describe("Ring camera selection page", () => {
   afterEach(() => { cleanup(); params = new URLSearchParams("time=1780000000000&nonce=ring-nonce"); vi.clearAllMocks(); });
+
+  it("preserves Ring state while redirecting an unauthenticated user to sign in", async () => {
+    apiMocks.homeStatus.mockRejectedValue(Object.assign(new Error("Unauthorized"), { status: 401 }));
+    render(<LinkPage />);
+    await waitFor(() => expect(routerMocks.replace).toHaveBeenCalledWith(
+      "/login?returnTo=%2Flink%3Ftime%3D1780000000000%26nonce%3Dring-nonce",
+    ));
+  });
 
   it("lists covered cameras and submits the holder’s checked selection", async () => {
     apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338" });

@@ -314,6 +314,41 @@ def test_app_integration_removed_wipes_tokens_cancels_jobs_and_ends_sessions(
         _cleanup(database_url, home_id, user_id, event_id, request_id)
 
 
+def test_app_integration_added_is_a_known_completed_event(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """OpenSpec ring-event-ingestion: acknowledge Ring integration-added events."""
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    request_id = f"integration-added-{uuid4()}"
+    account_id = f"account-{uuid4()}"
+    payload: dict[str, object] = {
+        "meta": {"request_id": request_id, "account_id": account_id},
+        "data": {
+            "type": "app_integration_added",
+            "id": f"event-{uuid4()}",
+            "attributes": {"source": account_id, "timestamp": int(now.timestamp() * 1000)},
+        },
+    }
+    event_id = _store_event(database_url, payload, now)
+    settings = _worker_settings(suresight_test_keys, database_url)
+    try:
+        processed = process_one_ring_webhook_followup(
+            settings,
+            _ring_settings(suresight_test_keys, "https://ring.invalid"),
+            "ring-worker-test",
+            now,
+        )
+        assert processed
+        with connect(database_url) as connection:
+            event = connection.execute(
+                "SELECT processed_at FROM app.ring_webhook_events WHERE id = %s", (event_id,)
+            ).fetchone()
+        assert event is not None and event[0] is not None
+    finally:
+        _cleanup(database_url, uuid4(), uuid4(), event_id, request_id)
+
+
 def test_device_online_event_refreshes_camera_status_from_ring(
     suresight_test_keys: SureSightTestKeys,
     ring_api: str,

@@ -244,6 +244,36 @@ def test_concurrent_token_refresh_calls_ring_once(
     )
 
 
+def test_forced_proactive_refresh_rotates_a_still_valid_access_token(
+    suresight_test_keys: SureSightTestKeys,
+    ring_link: RingFixture,
+    oauth_server: tuple[str, OAuthServerState],
+) -> None:
+    """OpenSpec ring-account-linking: daily refresh rotates tokens before expiry."""
+    endpoint, state = oauth_server
+    settings = _settings(suresight_test_keys, endpoint, ring_link.keyring)
+    now = datetime.now(UTC)
+    _, access_envelope = encrypt_token(
+        ring_link.keyring, ring_link.link_id, "access", "still-valid"
+    )
+    with connect(DatabaseSettings.load().database_url) as connection:
+        connection.execute(
+            """UPDATE app.ring_links SET access_token_enc = %s,
+                   access_expires_at = %s, last_refreshed_at = %s WHERE id = %s""",
+            (access_envelope, now + timedelta(hours=1), now, ring_link.link_id),
+        )
+        token = get_ring_token(
+            connection,
+            ring_link.link_id,
+            settings,
+            new_ulid(),
+            force_refresh=True,
+        )
+
+    assert token == "access-rotated"
+    assert state.calls == 1
+
+
 def test_invalid_grant_breaks_link_and_enqueues_one_job(
     suresight_test_keys: SureSightTestKeys,
     ring_link: RingFixture,

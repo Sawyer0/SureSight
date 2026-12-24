@@ -35,8 +35,18 @@ def ring_webhook_event_source_time(event: RingWebhookEvent) -> datetime:
     raw_timestamp = cast(Mapping[str, object], attributes).get("timestamp")
     if raw_timestamp is None:
         return event.received_at
+    return parse_ring_provider_timestamp(raw_timestamp)
+
+
+def parse_ring_provider_timestamp(raw_timestamp: object) -> datetime:
+    """Parse Ring's documented epoch milliseconds or an existing UTC ISO value."""
+    if isinstance(raw_timestamp, int) and not isinstance(raw_timestamp, bool):
+        try:
+            return datetime.fromtimestamp(raw_timestamp / 1000, UTC)
+        except (OverflowError, OSError, ValueError) as error:
+            raise ValueError("Ring provider timestamp is invalid when present") from error
     if not isinstance(raw_timestamp, str):
-        raise ValueError("Ring provider timestamp must be a string when present")
+        raise ValueError("Ring provider timestamp is invalid when present")
     try:
         parsed = datetime.fromisoformat(raw_timestamp.replace("Z", "+00:00"))
     except ValueError as error:
@@ -44,6 +54,17 @@ def ring_webhook_event_source_time(event: RingWebhookEvent) -> datetime:
     if parsed.tzinfo is None or parsed.utcoffset() != UTC.utcoffset(parsed):
         raise ValueError("Ring provider timestamp is invalid when present")
     return parsed
+
+
+def ring_provider_timestamp_text(raw_timestamp: object) -> str:
+    """Preserve supported timestamp values as text for durable event records."""
+    if isinstance(raw_timestamp, int) and not isinstance(raw_timestamp, bool):
+        parse_ring_provider_timestamp(raw_timestamp)
+        return str(raw_timestamp)
+    if isinstance(raw_timestamp, str):
+        parse_ring_provider_timestamp(raw_timestamp)
+        return raw_timestamp
+    raise ValueError("Ring provider timestamp is invalid when present")
 
 
 def load_ring_webhook_event(

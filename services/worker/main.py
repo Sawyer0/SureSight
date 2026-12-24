@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from functools import partial
 
 import httpx
 from fastapi import FastAPI
@@ -16,6 +17,7 @@ from services.worker.ring_integration_completions import (
 from services.worker.ring_token_expiry import (
     Clock,
     run_ring_token_expiry_loop,
+    sweep_expired_ring_tokens,
 )
 from services.worker.ring_webhook_followups import run_ring_webhook_followup_loop
 from services.worker.runner import WorkerMetrics, run_job_loop, run_reconciler_loop
@@ -128,6 +130,11 @@ def create_app(
                 run_ring_token_expiry_loop(
                     configured,
                     clock=clock,
+                    sweep=(
+                        partial(sweep_expired_ring_tokens, ring_settings=ring_settings)
+                        if ring_settings is not None
+                        else sweep_expired_ring_tokens
+                    ),
                     stop=stop,
                     health=loop_health["ring_token_expiry"],
                 )
