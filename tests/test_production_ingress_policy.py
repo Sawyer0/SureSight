@@ -20,7 +20,7 @@ def _load_compose() -> dict[str, Any]:
 def test_production_services_are_private_except_caddy_and_have_health_checks() -> None:
     compose = _load_compose()
     services = compose["services"]
-    assert set(services) == {"migrate", "api", "mcp", "agent", "worker", "caddy"}
+    assert set(services) == {"db-bootstrap", "migrate", "api", "mcp", "agent", "worker", "caddy"}
     assert "postgres" not in services
     assert "mock-ring" not in services
 
@@ -40,6 +40,7 @@ def test_production_services_are_private_except_caddy_and_have_health_checks() -
 
     memory_limits = {name: services[name]["mem_limit"] for name in services}
     assert memory_limits == {
+        "db-bootstrap": "64m",
         "migrate": "256m",
         "api": "448m",
         "mcp": "256m",
@@ -48,7 +49,7 @@ def test_production_services_are_private_except_caddy_and_have_health_checks() -
         "caddy": "96m",
     }
     memory_mib = sum(int(limit.removesuffix("m")) for limit in memory_limits.values())
-    assert memory_mib <= 1600
+    assert memory_mib <= 1700
 
     for name in ("migrate", "api", "mcp", "agent", "worker"):
         assert services[name]["image"].startswith("ghcr.io/sawyer0/suresight-backend:")
@@ -63,6 +64,10 @@ def test_production_services_are_private_except_caddy_and_have_health_checks() -
 
 def test_migration_is_one_off_and_caddy_forwards_required_callbacks_to_api() -> None:
     compose = _load_compose()
+    bootstrap = compose["services"]["db-bootstrap"]
+    assert bootstrap["profiles"] == ["ops"]
+    assert bootstrap["restart"] == "no"
+    assert bootstrap["command"] == ["uv", "run", "python", "scripts/bootstrap_prod_database.py"]
     migration = compose["services"]["migrate"]
     assert migration["profiles"] == ["ops"]
     assert migration["restart"] == "no"

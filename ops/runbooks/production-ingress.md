@@ -30,11 +30,11 @@ the instance's existing disk. [AWS T3 pricing and specifications](https://aws.am
 [public IPv4 pricing](https://aws.amazon.com/vpc/pricing/), and
 [EBS pricing](https://aws.amazon.com/ebs/pricing/).
 
-The Compose memory caps total 1,568 MiB across all six services (including the
-one-off migration), leaving about 480 MiB of the 2 GiB for Ubuntu, Docker, and
-the SSM agent. A 2 GiB swap file adds emergency headroom; it does not replace
-RAM. Use one API Uvicorn worker. This is a constrained starting size and needs
-the monitoring and scale-up triggers below.
+The Compose memory caps total 1,632 MiB across all seven services (including
+the one-off bootstrap and migration), leaving about 416 MiB of the 2 GiB for
+Ubuntu, Docker, and the SSM agent. A 2 GiB swap file adds emergency headroom;
+it does not replace RAM. Use one API Uvicorn worker. This is a constrained
+starting size and needs the monitoring and scale-up triggers below.
 
 Attach a security group with inbound TCP 80 and 443 from `0.0.0.0/0` and
 `::/0` only. Do not open SSH. Use Systems Manager Session Manager for
@@ -104,6 +104,22 @@ Additional production values required by the services or Compose:
   `SURESIGHT_API_LANGGRAPH_DATABASE_URL`, `SURESIGHT_MCP_DATABASE_URL`,
   `SURESIGHT_MCP_WRITE_DATABASE_URL`, `SURESIGHT_AGENT_DATABASE_URL`,
   `SURESIGHT_AGENT_DATABASE_URL_DIRECT`, and `SURESIGHT_WORKER_DATABASE_URL`.
+  `DATABASE_URL_DIRECT` must connect as `suresight_migrator`, and
+  `SURESIGHT_AGENT_DATABASE_URL_DIRECT` must connect as `langgraph_rw`.
+  Runtime URLs must set their schema in PostgreSQL connection options: append
+  `options=-csearch_path%3Dapp` to the query for `SURESIGHT_API_DATABASE_URL`,
+  `SURESIGHT_API_ACCOUNT_PURGE_DATABASE_URL`, `SURESIGHT_MCP_DATABASE_URL`,
+  `SURESIGHT_MCP_WRITE_DATABASE_URL`, and `SURESIGHT_WORKER_DATABASE_URL`;
+  append `options=-csearch_path%3Dlanggraph` for
+  `SURESIGHT_API_LANGGRAPH_DATABASE_URL` and `SURESIGHT_AGENT_DATABASE_URL`.
+  Preserve any existing query parameters by adding these with `&`.
+  The bootstrap creates `app` as `suresight_migrator` and `langgraph` as
+  `langgraph_rw`; if either schema already exists under another owner, it stops
+  and requires an administrator to review and correct ownership before deploy.
+  Revision `001_stage1_core` skips its `CREATE SCHEMA app` statement, so this
+  bootstrap must precede Alembic. Production does not run
+  `packages/suresight_core/db/bootstrap_roles.sql`; that local initialization
+  file creates roles and changes settings the Neon runtime roles cannot manage.
 - `SURESIGHT_API_WEB_SESSION_SIGNING_KEY` and
   `SURESIGHT_AGENT_BEDROCK_MODEL_ID`.
 - Email and push delivery: `SURESIGHT_EMAIL_PROVIDER=resend`,
@@ -155,7 +171,7 @@ After the PR is merged and the instance is approved and prepared:
 5. From the checkout, make sure `SURESIGHT_IMAGE_TAG` is the SHA tag produced
    by the successful main-branch image workflow and the current migration head
    is set in SSM. Log in and pull using a temporary Docker config directory,
-   then run the migration once and start services:
+   then bootstrap database permissions, run migrations, and start services:
 
    ```sh
    auth_dir="$(sudo mktemp -d /run/suresight-docker-auth.XXXXXX)"
@@ -171,6 +187,8 @@ After the PR is merged and the instance is approved and prepared:
      --env-file /etc/suresight/.env -f docker-compose.prod.yml pull
    sudo rm -rf "$auth_dir"
    trap - EXIT
+   sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
+     --profile ops run --rm --pull never db-bootstrap
    sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
      --profile ops run --rm --pull never migrate
    sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
@@ -191,12 +209,14 @@ After the PR is merged and the instance is approved and prepared:
 For each approved update, merge code to `main` and wait for the image workflow
 to publish `sha-<full-main-commit>`. Update the SSM String
 `SURESIGHT_IMAGE_TAG`, reload `.env`, and repeat the temporary GHCR login and
-pull sequence from the first-deploy step. Run the one-off migration before
-restarting services when the release includes a schema change. Start the
+pull sequence from the first-deploy step. Run the idempotent database bootstrap
+before the one-off migration on every deploy. Start the
 pinned image and verify both public health endpoints and signed callbacks:
 
 ```sh
 sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml pull
+sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
+  --profile ops run --rm --pull never db-bootstrap
 sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
   --profile ops run --rm --pull never migrate
 sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \

@@ -74,6 +74,18 @@ x-vision-env: &vision-env
   SURESIGHT_VISION_LIVE_TRANSPORT_VERIFIED: ${SURESIGHT_VISION_LIVE_TRANSPORT_VERIFIED:?SURESIGHT_VISION_LIVE_TRANSPORT_VERIFIED must be set explicitly}
 
 services:
+  db-bootstrap:
+    <<: *app-image
+    profiles: [ops]
+    init: true
+    restart: "no"
+    mem_limit: 64m
+    command: [uv, run, python, scripts/bootstrap_prod_database.py]
+    environment:
+      DATABASE_URL_DIRECT: ${DATABASE_URL_DIRECT:?DATABASE_URL_DIRECT must be set to the Neon migration-role URL}
+      SURESIGHT_AGENT_DATABASE_URL_DIRECT: ${SURESIGHT_AGENT_DATABASE_URL_DIRECT:?SURESIGHT_AGENT_DATABASE_URL_DIRECT must be set to the Neon langgraph role URL}
+    networks: [backend]
+
   migrate:
     <<: *app-image
     profiles: [ops]
