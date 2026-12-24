@@ -58,6 +58,7 @@ def get_ring_token(
     clock: Clock | None = None,
     observe_refresh_failure: Callable[[], None] | None = None,
     refresh_if_older_than: timedelta | None = None,
+    observe_proactive_refresh: Callable[[], None] | None = None,
 ) -> str:
     """Return a valid access token, serializing refreshes on the ring_links row."""
     if not request_id:
@@ -105,6 +106,8 @@ def get_ring_token(
         raise RingLinkBrokenError("Ring rejected the refresh token; relinking is required")
     if token is None:
         raise RuntimeError("Ring token lookup completed without a usable access token")
+    if proactive_refresh_due and not invalid_grant and observe_proactive_refresh is not None:
+        observe_proactive_refresh()
     return token
 
 

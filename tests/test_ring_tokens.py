@@ -275,16 +275,19 @@ def test_proactive_refresh_rotates_a_still_valid_access_token(
                 ring_link.link_id,
             ),
         )
+        refreshed: list[bool] = []
         token = get_ring_token(
             connection,
             ring_link.link_id,
             settings,
             new_ulid(),
             refresh_if_older_than=timedelta(hours=24),
+            observe_proactive_refresh=lambda: refreshed.append(True),
         )
 
     assert token == "access-rotated"
     assert state.calls == 1
+    assert refreshed == [True]
 
 
 def _worker_settings(database_url: str) -> WorkerSettings:
@@ -346,16 +349,19 @@ def test_proactive_refresh_rechecks_age_after_acquiring_link_lock(
                 ring_link.link_id,
             ),
         )
+        refreshed: list[bool] = []
         token = get_ring_token(
             connection,
             ring_link.link_id,
             settings,
             new_ulid(),
             refresh_if_older_than=timedelta(hours=24),
+            observe_proactive_refresh=lambda: refreshed.append(True),
         )
 
     assert token == "cached"
     assert state.calls == 0
+    assert refreshed == []
 
 
 def test_proactive_sweep_refreshes_due_link_and_handles_invalid_grant(

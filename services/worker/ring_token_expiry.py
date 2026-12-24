@@ -67,6 +67,11 @@ def sweep_expired_ring_tokens(
             link_id = row[0]
             if not isinstance(link_id, UUID):
                 raise RuntimeError("Postgres returned an invalid Ring link ID")
+
+            def observe_proactive_refresh() -> None:
+                nonlocal refreshed
+                refreshed += 1
+
             try:
                 with connect_worker_database(settings.database_url) as connection:
                     get_ring_token(
@@ -77,6 +82,7 @@ def sweep_expired_ring_tokens(
                         clock=_FixedClock(now),
                         observe_refresh_failure=observe_refresh_failure,
                         refresh_if_older_than=timedelta(hours=24),
+                        observe_proactive_refresh=observe_proactive_refresh,
                     )
             except RingLinkBrokenError:
                 logger.info(
@@ -92,8 +98,6 @@ def sweep_expired_ring_tokens(
                     },
                 )
                 continue
-            else:
-                refreshed += 1
     if deleted:
         logger.info(
             "worker_unclaimed_ring_tokens_expired",
