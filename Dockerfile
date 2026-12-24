@@ -16,5 +16,6 @@ RUN uv sync --frozen --no-dev
 
 COPY services ./services
 COPY packages ./packages
+COPY scripts/bootstrap_prod_database.py scripts/bootstrap_prod_database.py
 
 CMD ["uv", "run", "python", "-m", "services.api"]
