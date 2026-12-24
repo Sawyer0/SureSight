@@ -131,7 +131,11 @@ def create_app(
                     configured,
                     clock=clock,
                     sweep=(
-                        partial(sweep_expired_ring_tokens, ring_settings=ring_settings)
+                        partial(
+                            sweep_expired_ring_tokens,
+                            ring_settings=ring_settings,
+                            observe_refresh_failure=metrics.observe_ring_token_refresh_failure,
+                        )
                         if ring_settings is not None
                         else sweep_expired_ring_tokens
                     ),

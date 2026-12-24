@@ -16,6 +16,7 @@ from services.worker.supervision import LoopHealth
 from suresight_core.db.worker_connections import connect_worker_database
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.ring.oauth import delete_expired_unclaimed_ring_tokens
+from suresight_core.ring.oauth_client import RingTokenRefreshError
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import RingLinkBrokenError, get_ring_token
 from suresight_core.telemetry import create_histogram
@@ -44,7 +45,10 @@ TokenExpirySweep = Callable[[Settings, datetime], int]
 
 
 def sweep_expired_ring_tokens(
-    settings: Settings, now: datetime, ring_settings: RingSettings | None = None
+    settings: Settings,
+    now: datetime,
+    ring_settings: RingSettings | None = None,
+    observe_refresh_failure: Callable[[], None] | None = None,
 ) -> int:
     """Clean staged tokens and refresh active links due for their daily rotation."""
     with connect_worker_database(settings.database_url) as connection:
@@ -71,13 +75,23 @@ def sweep_expired_ring_tokens(
                         ring_settings,
                         request_id=new_ulid(),
                         clock=_FixedClock(now),
-                        force_refresh=True,
+                        observe_refresh_failure=observe_refresh_failure,
+                        refresh_if_older_than=timedelta(hours=24),
                     )
             except RingLinkBrokenError:
                 logger.info(
                     "worker_ring_proactive_refresh_link_broken",
                     extra={"event": "worker_ring_proactive_refresh_link_broken"},
                 )
+            except RingTokenRefreshError as error:
+                logger.exception(
+                    "worker_ring_proactive_refresh_failed",
+                    extra={
+                        "event": "worker_ring_proactive_refresh_failed",
+                        "error_code": error.code,
+                    },
+                )
+                continue
             else:
                 refreshed += 1
     if deleted:
@@ -90,7 +104,7 @@ def sweep_expired_ring_tokens(
             "worker_ring_tokens_proactively_refreshed",
             extra={"event": "worker_ring_tokens_proactively_refreshed", "count": refreshed},
         )
-    return deleted + refreshed
+    return deleted
 
 
 class _FixedClock:

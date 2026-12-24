@@ -12,7 +12,10 @@ import pytest
 from psycopg import Connection
 from services.worker import event_visual_checks
 from services.worker.camera_contracts import CameraLookExecutor, CameraLookRequest, CameraLookResult
-from services.worker.event_visual_checks import dispatch_camera_event_check
+from services.worker.event_visual_checks import (
+    _required_event_time,  # pyright: ignore[reportPrivateUsage]
+    dispatch_camera_event_check,
+)
 from services.worker.settings import Settings
 from services.worker.worker_metrics import WorkerMetrics
 
@@ -71,6 +74,14 @@ class _Executor:
     def look(self, request: CameraLookRequest) -> CameraLookResult:
         self.request = request
         return self.result
+
+
+def test_event_visual_check_parses_epoch_millisecond_text() -> None:
+    """OpenSpec ring-event-ingestion: visual checks accept serialized epoch-ms values."""
+    timestamp_text = "1699457230000"
+    now = datetime.fromtimestamp(1_699_457_230_000 / 1000, UTC)
+
+    assert _required_event_time({"provider_timestamp": timestamp_text}, now) == now
 
 
 def _job(home_id: UUID, device_id: UUID, event_id: str, feature: str = "human") -> WorkerJob:

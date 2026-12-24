@@ -58,7 +58,7 @@ export function LoginView() {
         <input autoComplete="one-time-code" className="min-h-12 rounded-lg border border-line px-3 font-normal tracking-[0.25em]" id="login-code" inputMode="numeric" maxLength={6} name="code" onChange={(event) => setCode(event.currentTarget.value.replace(/\D/g, "").slice(0, 6))} pattern="[0-9]{6}" required value={code} />
       </label>
       <button className="button button-primary" disabled={busy || code.length !== 6} type="submit">{strings.verifyCode}</button>
-      <button className="min-h-11 justify-self-start text-sm font-semibold text-accent underline" disabled={busy} onClick={() => { setCodeRequested(false); setCode(""); }} type="button">{strings.sendCode}</button>
+      <button className="min-h-11 justify-self-start text-sm font-semibold text-accent underline" disabled={busy} onClick={() => { setCodeRequested(false); setCode(""); setErrorMessage(null); }} type="button">{strings.sendCode}</button>
     </form>}
     {errorMessage !== null && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-warning" role="alert">{errorMessage}</p>}
   </section>;

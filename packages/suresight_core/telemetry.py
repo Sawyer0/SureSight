@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from logging import LogRecord
 from time import perf_counter
+from types import TracebackType
 from typing import Any, cast
 
 from fastapi import FastAPI
@@ -127,11 +128,12 @@ class JsonLogFormatter(logging.Formatter):
             "span_id": f"{span_context.span_id:016x}" if span_context.is_valid else None,
             "latency_ms": getattr(record, "latency_ms", None),
         }
-        if record.exc_info is not None:
-            event["exception"] = self.formatException(record.exc_info)
         for field_name, value in record.__dict__.items():
             if field_name not in _STANDARD_LOG_RECORD_FIELDS and not field_name.startswith("_"):
                 event[field_name] = value
+        exception_text = _format_exception_info(record.exc_info)
+        if exception_text is not None:
+            event["exception"] = exception_text
         return json.dumps(redact_sensitive_data(event), separators=(",", ":"), default=str)
 
 
@@ -348,6 +350,7 @@ class RedactingOTelLoggingHandler(logging.Handler):
         if record.name.startswith(("opentelemetry.exporter.otlp", "opentelemetry.sdk.logs")):
             return
         safe_record = logging.makeLogRecord(record.__dict__.copy())
+        exception_text = _format_exception_info(record.exc_info)
         safe_record.msg = redact_sensitive_data(record.getMessage())
         safe_record.args = ()
         safe_record.exc_info = None
@@ -357,6 +360,8 @@ class RedactingOTelLoggingHandler(logging.Handler):
         for field_name, value in tuple(safe_record.__dict__.items()):
             if field_name not in _STANDARD_LOG_RECORD_FIELDS and not field_name.startswith("_"):
                 attributes[field_name] = redact_sensitive_data(value)
+        if exception_text is not None:
+            attributes["exception"] = redact_sensitive_data(exception_text)
         request_id = attributes.get("request_id") or _REQUEST_ID.get()
         if request_id is not None:
             attributes["request_id"] = request_id
@@ -374,6 +379,25 @@ class RedactingOTelLoggingHandler(logging.Handler):
             severity_text=record.levelname,
             attributes=attributes,
         )
+
+
+def _format_exception_info(exc_info: object) -> str | None:
+    """Format only a complete exception triple, tolerating malformed log records."""
+    if not isinstance(exc_info, tuple):
+        return None
+    exception_info = cast(tuple[object, ...], exc_info)
+    if len(exception_info) != 3:
+        return None
+    exception_type, exception_value, traceback = exception_info
+    if (
+        not isinstance(exception_type, type)
+        or not issubclass(exception_type, BaseException)
+        or not isinstance(exception_value, BaseException)
+        or (traceback is not None and not isinstance(traceback, TracebackType))
+    ):
+        return None
+    formatted_info = cast(tuple[type[BaseException], BaseException, TracebackType | None], exc_info)
+    return logging.Formatter().formatException(formatted_info)
 
 
 def validate_telemetry_configuration(app_env: str, endpoint: str | None) -> None:

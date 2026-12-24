@@ -11,7 +11,12 @@ from psycopg import Connection
 
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.ring.home_activity import project_ring_home_activity_event
-from suresight_core.ring.webhook_events import RingWebhookEvent, ring_webhook_event_source_time
+from suresight_core.ring.webhook_events import (
+    RingWebhookEvent,
+    parse_ring_provider_timestamp,
+    ring_provider_timestamp_text,
+    ring_webhook_event_source_time,
+)
 
 pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
@@ -98,3 +103,14 @@ def test_epoch_millisecond_provider_timestamp_is_preserved_and_parsed() -> None:
     assert connection.insert_values is not None
     assert connection.insert_values[9] == str(timestamp_ms)
     assert ring_webhook_event_source_time(event) == datetime.fromtimestamp(timestamp_ms / 1000, UTC)
+    stored_timestamp = ring_provider_timestamp_text(timestamp_ms)
+    assert stored_timestamp == str(timestamp_ms)
+    assert parse_ring_provider_timestamp(stored_timestamp) == datetime.fromtimestamp(
+        timestamp_ms / 1000, UTC
+    )
+
+
+def test_negative_epoch_millisecond_timestamp_is_rejected() -> None:
+    """OpenSpec ring-event-ingestion: provider timestamps before epoch are invalid."""
+    with pytest.raises(ValueError, match="Ring provider timestamp is invalid"):
+        parse_ring_provider_timestamp(-1)

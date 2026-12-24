@@ -40,7 +40,7 @@ function LinkPageContent() {
 
   const handleLoadError = useCallback((loadError: unknown, fallback: string, isActive: boolean) => {
     if (!isActive) return;
-    if (isUnauthorized(loadError)) {
+    if (api.httpStatus(loadError) === 401) {
       const returnTo = `/link${search ? `?${search}` : ""}`;
       router.replace(`/login?returnTo=${encodeURIComponent(returnTo)}`);
       return;
@@ -154,8 +154,4 @@ function LinkPageContent() {
     {error && <p className="mt-5 text-sm text-red-700" role="alert">{error}</p>}
     <p className="mt-5 rounded-xl bg-accentSoft p-4 text-sm leading-6 text-ink" role="status">{strings.linkNotice}</p>
   </section></main>;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "status" in error && error.status === 401;
 }

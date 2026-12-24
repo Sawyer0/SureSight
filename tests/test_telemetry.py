@@ -249,6 +249,36 @@ def test_otlp_log_handler_redacts_messages_and_structured_fields() -> None:
     assert captured_records[0]["attributes"]["phone_number"] == "[REDACTED]"
 
 
+def test_otlp_log_handler_exports_redacted_exception_details() -> None:
+    import logging
+    import sys
+
+    from suresight_core.telemetry import RedactingOTelLoggingHandler
+
+    captured: list[dict[str, Any]] = []
+
+    class FakeLogger:
+        def emit(self, **record: Any) -> None:
+            captured.append(record)
+
+    class FakeLoggerProvider:
+        def get_logger(self, _name: str) -> FakeLogger:
+            return FakeLogger()
+
+    handler = RedactingOTelLoggingHandler(FakeLoggerProvider())  # type: ignore[arg-type]
+    try:
+        raise RuntimeError("provider failed for person@example.com")
+    except RuntimeError:
+        record = logging.LogRecord(
+            "suresight.worker", logging.ERROR, __file__, 1, "provider_failed", (), sys.exc_info()
+        )
+    handler.emit(record)
+
+    exception = captured[0]["attributes"]["exception"]
+    assert "RuntimeError: provider failed for [REDACTED]" in exception
+    assert "person@example.com" not in exception
+
+
 def test_otlp_log_handler_does_not_reexport_exporter_failures() -> None:
     import logging
 
@@ -474,9 +504,24 @@ def test_json_log_formatter_keeps_redacted_exception_details() -> None:
             args=(),
             exc_info=sys.exc_info(),
         )
+    record.exception = "caller supplied text"
 
     payload = json.loads(JsonLogFormatter().format(record))
 
     assert "RuntimeError: provider failed for [REDACTED]" in payload["exception"]
     assert "person@example.com" not in payload["exception"]
     assert "Traceback (most recent call last)" in payload["exception"]
+
+
+@pytest.mark.parametrize("invalid_exc_info", [False, (None, None, None)])
+def test_json_log_formatter_ignores_empty_or_malformed_exception_info(
+    invalid_exc_info: object,
+) -> None:
+    import logging
+
+    record = logging.LogRecord("test", logging.ERROR, "test.py", 1, "failed", (), None)
+    record.exc_info = invalid_exc_info  # type: ignore[assignment]
+
+    payload = json.loads(JsonLogFormatter().format(record))
+
+    assert "exception" not in payload

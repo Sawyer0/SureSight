@@ -55,6 +55,15 @@ class RejectedEmailCode:
         return type("Receipt", (), {"state": "failed", "error_code": "provider_rejected"})()
 
 
+class RaisingEmailCode:
+    """Raise from the provider path to exercise generic server error handling."""
+
+    def send_code(
+        self, email: str, code: str, connection: Connection[tuple[object, ...]]
+    ) -> object:
+        raise RuntimeError("synthetic provider outage")
+
+
 @pytest.fixture
 def auth_client(
     suresight_test_keys: SureSightTestKeys,
@@ -170,6 +179,29 @@ def test_email_provider_failure_returns_generic_recoverable_error(
     )
     app = FastAPI()
     register_auth_routes(app, settings, RejectedEmailCode())
+    client = TestClient(app, base_url="https://testserver")
+    email = f"{uuid4()}@test.invalid"
+    try:
+        response = client.post("/auth/login", json={"email": email})
+        assert response.status_code == 503
+        assert response.json() == {"detail": "Sign-in code could not be sent"}
+    finally:
+        client.close()
+        with connect(settings.database_url) as connection:
+            connection.execute("DELETE FROM app.users WHERE email = %s", (email,))
+
+
+def test_email_provider_exception_returns_generic_recoverable_error(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """OpenSpec ring-account-linking: provider exceptions do not claim delivery."""
+    settings = Settings(
+        database_url=DatabaseSettings.load().database_url,
+        app_alembic_head="test-head",
+        web_session_signing_key=SecretStr(suresight_test_keys.text("api-auth-session")),
+    )
+    app = FastAPI()
+    register_auth_routes(app, settings, RaisingEmailCode())
     client = TestClient(app, base_url="https://testserver")
     email = f"{uuid4()}@test.invalid"
     try:

@@ -4,7 +4,7 @@ import LinkPage from "@/app/link/page";
 
 const apiMocks = vi.hoisted(() => ({
   homeStatus: vi.fn(), ringCameraCandidates: vi.fn(), completeRingLink: vi.fn(),
-  ringManagedCameraCandidates: vi.fn(), addRingCamera: vi.fn(),
+  ringManagedCameraCandidates: vi.fn(), addRingCamera: vi.fn(), httpStatus: vi.fn(),
 }));
 const routerMocks = vi.hoisted(() => ({ replace: vi.fn() }));
 let params = new URLSearchParams("time=1780000000000&nonce=ring-nonce");
@@ -15,7 +15,8 @@ describe("Ring camera selection page", () => {
   afterEach(() => { cleanup(); params = new URLSearchParams("time=1780000000000&nonce=ring-nonce"); vi.clearAllMocks(); });
 
   it("preserves Ring state while redirecting an unauthenticated user to sign in", async () => {
-    apiMocks.homeStatus.mockRejectedValue(Object.assign(new Error("Unauthorized"), { status: 401 }));
+    apiMocks.homeStatus.mockRejectedValue(new Error("Unauthorized"));
+    apiMocks.httpStatus.mockReturnValue(401);
     render(<LinkPage />);
     await waitFor(() => expect(routerMocks.replace).toHaveBeenCalledWith(
       "/login?returnTo=%2Flink%3Ftime%3D1780000000000%26nonce%3Dring-nonce",

@@ -16,6 +16,8 @@ from uuid import UUID, uuid4
 import pytest
 from psycopg import connect
 from pydantic import SecretStr
+from services.worker.ring_token_expiry import sweep_expired_ring_tokens
+from services.worker.settings import Settings as WorkerSettings
 
 from database_settings import DatabaseSettings
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
@@ -102,6 +104,7 @@ class OAuthServerState:
     grant_types: list[str] = field(default_factory=list[str])
     headers: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     invalid_grant: bool = False
+    temporarily_failed_refresh_tokens: set[str] = field(default_factory=set[str])
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -121,10 +124,15 @@ def oauth_server() -> Iterator[tuple[str, OAuthServerState]]:
                     (self.headers.get("User-Agent", ""), self.headers.get("Hardware_Id", ""))
                 )
                 invalid_grant = state.invalid_grant
+                refresh_token = form.get("refresh_token", [""])[0]
+                temporary_failure = refresh_token in state.temporarily_failed_refresh_tokens
             time.sleep(0.05)
             if invalid_grant:
                 response = json.dumps({"error": "invalid_grant"}).encode("ascii")
                 self.send_response(400)
+            elif temporary_failure:
+                response = json.dumps({"error": "temporarily_unavailable"}).encode("ascii")
+                self.send_response(503)
             else:
                 response = json.dumps(
                     {
@@ -244,7 +252,7 @@ def test_concurrent_token_refresh_calls_ring_once(
     )
 
 
-def test_forced_proactive_refresh_rotates_a_still_valid_access_token(
+def test_proactive_refresh_rotates_a_still_valid_access_token(
     suresight_test_keys: SureSightTestKeys,
     ring_link: RingFixture,
     oauth_server: tuple[str, OAuthServerState],
@@ -260,18 +268,228 @@ def test_forced_proactive_refresh_rotates_a_still_valid_access_token(
         connection.execute(
             """UPDATE app.ring_links SET access_token_enc = %s,
                    access_expires_at = %s, last_refreshed_at = %s WHERE id = %s""",
-            (access_envelope, now + timedelta(hours=1), now, ring_link.link_id),
+            (
+                access_envelope,
+                now + timedelta(hours=1),
+                now - timedelta(hours=25),
+                ring_link.link_id,
+            ),
         )
         token = get_ring_token(
             connection,
             ring_link.link_id,
             settings,
             new_ulid(),
-            force_refresh=True,
+            refresh_if_older_than=timedelta(hours=24),
         )
 
     assert token == "access-rotated"
     assert state.calls == 1
+
+
+def _worker_settings(database_url: str) -> WorkerSettings:
+    return WorkerSettings(
+        database_url=database_url,
+        app_alembic_head="test-head",
+        weather_user_agent="SureSight test/0.1 (test@example.invalid)",
+    )
+
+
+def test_proactive_sweep_skips_a_link_refreshed_within_24_hours(
+    suresight_test_keys: SureSightTestKeys,
+    ring_link: RingFixture,
+    oauth_server: tuple[str, OAuthServerState],
+) -> None:
+    """OpenSpec ring-account-linking: fresh active links are not rotated again."""
+    endpoint, state = oauth_server
+    settings = _settings(suresight_test_keys, endpoint, ring_link.keyring)
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    _, access_envelope = encrypt_token(ring_link.keyring, ring_link.link_id, "access", "cached")
+    with connect(database_url) as connection:
+        connection.execute(
+            """UPDATE app.ring_links SET access_token_enc = %s,
+                   access_expires_at = %s, last_refreshed_at = %s WHERE id = %s""",
+            (
+                access_envelope,
+                now + timedelta(hours=1),
+                now - timedelta(hours=23),
+                ring_link.link_id,
+            ),
+        )
+
+    deleted = sweep_expired_ring_tokens(_worker_settings(database_url), now, settings)
+
+    assert deleted == 0
+    assert state.calls == 0
+
+
+def test_proactive_refresh_rechecks_age_after_acquiring_link_lock(
+    suresight_test_keys: SureSightTestKeys,
+    ring_link: RingFixture,
+    oauth_server: tuple[str, OAuthServerState],
+) -> None:
+    """OpenSpec ring-account-linking: a concurrent refresh avoids duplicate rotation."""
+    endpoint, state = oauth_server
+    settings = _settings(suresight_test_keys, endpoint, ring_link.keyring)
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    _, access_envelope = encrypt_token(ring_link.keyring, ring_link.link_id, "access", "cached")
+    with connect(database_url) as connection:
+        connection.execute(
+            """UPDATE app.ring_links SET access_token_enc = %s,
+                   access_expires_at = %s, last_refreshed_at = %s WHERE id = %s""",
+            (
+                access_envelope,
+                now + timedelta(hours=1),
+                now - timedelta(hours=23),
+                ring_link.link_id,
+            ),
+        )
+        token = get_ring_token(
+            connection,
+            ring_link.link_id,
+            settings,
+            new_ulid(),
+            refresh_if_older_than=timedelta(hours=24),
+        )
+
+    assert token == "cached"
+    assert state.calls == 0
+
+
+def test_proactive_sweep_refreshes_due_link_and_handles_invalid_grant(
+    suresight_test_keys: SureSightTestKeys,
+    ring_link: RingFixture,
+    oauth_server: tuple[str, OAuthServerState],
+) -> None:
+    """OpenSpec ring-account-linking: due invalid-grant links follow normal unlink handling."""
+    endpoint, state = oauth_server
+    state.invalid_grant = True
+    settings = _settings(suresight_test_keys, endpoint, ring_link.keyring)
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    with connect(database_url) as connection:
+        connection.execute(
+            "UPDATE app.ring_links SET last_refreshed_at = %s WHERE id = %s",
+            (now - timedelta(hours=25), ring_link.link_id),
+        )
+
+    refresh_failures: list[bool] = []
+    sweep_expired_ring_tokens(
+        _worker_settings(database_url),
+        now,
+        settings,
+        observe_refresh_failure=lambda: refresh_failures.append(True),
+    )
+
+    assert state.calls == 1
+    assert refresh_failures == [True]
+    with connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT status, last_error FROM app.ring_links WHERE id = %s",
+            (ring_link.link_id,),
+        ).fetchone()
+    assert row == ("broken", "invalid_grant")
+
+
+def test_proactive_sweep_continues_after_one_link_refresh_fails(
+    suresight_test_keys: SureSightTestKeys,
+    ring_link: RingFixture,
+    oauth_server: tuple[str, OAuthServerState],
+) -> None:
+    """A transient failure for one due link does not block later active links."""
+    endpoint, state = oauth_server
+    state.temporarily_failed_refresh_tokens.add("refresh-unavailable")
+    settings = _settings(suresight_test_keys, endpoint, ring_link.keyring)
+    database_url = DatabaseSettings.load().database_url
+    now = datetime.now(UTC)
+    failed_link_id = ring_link.link_id
+    failed_version, failed_refresh = encrypt_token(
+        ring_link.keyring, failed_link_id, "refresh", "refresh-unavailable"
+    )
+    with connect(database_url) as connection:
+        connection.execute(
+            """UPDATE app.ring_links SET refresh_token_enc = %s,
+                   key_version = %s, last_refreshed_at = %s WHERE id = %s""",
+            (failed_refresh, failed_version, now - timedelta(hours=25), failed_link_id),
+        )
+    user_id, home_id, healthy_link_id = _create_active_link(
+        database_url,
+        ring_link.keyring,
+        "refresh-healthy",
+        now - timedelta(hours=25),
+    )
+
+    try:
+        refresh_failures: list[bool] = []
+        sweep_expired_ring_tokens(
+            _worker_settings(database_url),
+            now,
+            settings,
+            observe_refresh_failure=lambda: refresh_failures.append(True),
+        )
+
+        assert state.calls == 2
+        assert refresh_failures == [True]
+        with connect(database_url) as connection:
+            failed = connection.execute(
+                "SELECT last_refreshed_at FROM app.ring_links WHERE id = %s",
+                (failed_link_id,),
+            ).fetchone()
+            healthy = connection.execute(
+                "SELECT last_refreshed_at FROM app.ring_links WHERE id = %s",
+                (healthy_link_id,),
+            ).fetchone()
+        assert failed == (now - timedelta(hours=25),)
+        assert healthy == (now,)
+    finally:
+        with connect(database_url) as connection:
+            connection.execute("DELETE FROM app.homes WHERE id = %s", (home_id,))
+            connection.execute("DELETE FROM app.users WHERE id = %s", (user_id,))
+
+
+def _create_active_link(
+    database_url: str,
+    keyring: TokenKeyring,
+    refresh_token: str,
+    last_refreshed_at: datetime,
+) -> tuple[UUID, UUID, UUID]:
+    """Insert a second independent active Ring link for sweep isolation tests."""
+    user_id, home_id, link_id, member_id = (uuid4() for _ in range(4))
+    version, refresh_envelope = encrypt_token(keyring, link_id, "refresh", refresh_token)
+    with connect(database_url) as connection:
+        connection.execute(
+            "INSERT INTO app.users (id, display_name) VALUES (%s, %s)",
+            (user_id, "Ring sweep test"),
+        )
+        connection.execute(
+            "INSERT INTO app.homes (id, holder_user_id, name) VALUES (%s, %s, %s)",
+            (home_id, user_id, "Ring sweep test home"),
+        )
+        connection.execute(
+            """INSERT INTO app.members (
+                   id, home_id, user_id, short_ref, display_name, role, invite_status
+               ) VALUES (%s, %s, %s, %s, 'Ring sweep test holder', 'holder', 'accepted')""",
+            (member_id, home_id, user_id, f"m-{member_id}"),
+        )
+        connection.execute(
+            """INSERT INTO app.ring_links (
+                   id, home_id, ring_account_id, ring_location_id, status,
+                   refresh_token_enc, key_version, access_expires_at, last_refreshed_at
+               ) VALUES (%s, %s, %s, %s, 'active', %s, %s, %s, %s)""",
+            (
+                link_id,
+                home_id,
+                f"ring-account-{link_id}",
+                f"ring-location-{link_id}",
+                refresh_envelope,
+                version,
+                last_refreshed_at + timedelta(hours=26),
+                last_refreshed_at,
+            ),
+        )
+    return user_id, home_id, link_id
 
 
 def test_invalid_grant_breaks_link_and_enqueues_one_job(

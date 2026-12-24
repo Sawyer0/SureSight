@@ -27,6 +27,7 @@ class RingLinkTokens:
     refresh_token_enc: bytes | None
     key_version: int
     access_expires_at: datetime | None
+    last_refreshed_at: datetime | None
     home_id: UUID
 
 
@@ -38,7 +39,7 @@ def load_locked_ring_link(
     row = connection.execute(
         """
         SELECT status, access_token_enc, refresh_token_enc, key_version,
-               access_expires_at, home_id
+               access_expires_at, last_refreshed_at, home_id
         FROM app.ring_links
         WHERE id = %s
         FOR UPDATE
@@ -53,7 +54,8 @@ def load_locked_ring_link(
         refresh_token_enc=_require_optional_bytes(row[2], "refresh_token_enc"),
         key_version=_require_integer(row[3], "key_version"),
         access_expires_at=_require_optional_datetime(row[4], "access_expires_at"),
-        home_id=_require_uuid(row[5], "home_id"),
+        last_refreshed_at=_require_optional_datetime(row[5], "last_refreshed_at"),
+        home_id=_require_uuid(row[6], "home_id"),
     )
 
 
