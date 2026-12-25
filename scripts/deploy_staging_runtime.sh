@@ -40,14 +40,15 @@ if [[ "${1:-}" == "--runtime" ]]; then
     "${compose[@]}" config --quiet
     printf '%s' "${SURESIGHT_GHCR_READ_TOKEN}" | docker login ghcr.io \
         --username "${SURESIGHT_GHCR_USERNAME}" --password-stdin >/dev/null
+    unset INFISICAL_TOKEN SURESIGHT_GHCR_READ_TOKEN
     "${compose[@]}" pull
     "${compose[@]}" --profile ops run --rm --pull never db-bootstrap
     "${compose[@]}" --profile ops run --rm --pull never migrate
     "${compose[@]}" up --detach --remove-orphans --no-build --pull never
 
-    curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-connrefused \
+    curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-connrefused \
         https://api.staging.suresight.app/healthz >/dev/null
-    curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-connrefused \
+    curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-connrefused \
         https://api.staging.suresight.app/readyz >/dev/null
     "${compose[@]}" ps
     exit 0
@@ -78,7 +79,7 @@ if [[ -z "${identity_token}" ]]; then
 fi
 
 export SURESIGHT_IMAGE_TAG="${image_tag}"
-export INFISICAL_TOKEN="${identity_token}"
-exec infisical run --projectId "${INFISICAL_PROJECT_ID}" --env staging \
+INFISICAL_TOKEN="${identity_token}" infisical run --projectId "${INFISICAL_PROJECT_ID}" --env staging \
     --path /suresight/backend --prefer-local-env --silent -- \
     bash "${release_dir}/scripts/deploy_staging_runtime.sh" --runtime "${release_dir}"
+unset identity_token

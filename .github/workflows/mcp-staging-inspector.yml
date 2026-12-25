@@ -8,6 +8,10 @@ on:
         required: false
         default: true
         type: boolean
+    secrets:
+      SURESIGHT_STAGING_PROFILE_TOKENS:
+        description: Role-profile tokens used by the staging MCP Inspector.
+        required: false
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:

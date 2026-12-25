@@ -135,10 +135,16 @@ using the names as written:
 `.env.example`; do not configure it in staging or production.
 
 Set `SURESIGHT_IMAGE_TAG` to the `sha-<commit>` tag for each workflow run. The
-staging deploy passes the image SHA as a local environment value to Infisical;
-all other application configuration comes from the staging folder. Keep
-production Ring, Alexa, database, Resend, and signing credentials out of this
-environment. The Ring staging endpoints/credentials must be registered
+staging runtime passes the image SHA as a local environment value to Infisical;
+all other application configuration comes from the staging folder. The host
+uses Ubuntu's `awscli` only for `aws s3 cp` to fetch the release bundle. The
+GitHub runner uses the shared deploy helper for SSM commands and polls command
+status with a finite deadline instead of the 100-second default waiter. The
+instance currently installs Infisical CLI 0.46.4 through npm; Node.js engine
+compatibility for Ubuntu 24.04's packaged Node version has not been verified,
+so confirm `node --version` and `infisical --version` on first staging setup.
+Keep production Ring, Alexa, database, Resend, and signing credentials out of
+this environment. The Ring staging endpoints/credentials must be registered
 separately before Ring linking can be tested here.
 
 ### GitHub environments and variables
@@ -180,7 +186,9 @@ tokens. Keep those tokens scoped to the staging MCP installation.
    `staging-email-verification` job only after the authenticated session works.
 4. Dispatch **Promote verified release to production** from `main`, entering
    the exact full commit SHA shown by the successful staging workflow. The
-   `production` environment reviewer approval is the final release gate.
+  backend deployment must pass health checks before the production image tag
+  is updated in Parameter Store. The `production` environment reviewer
+  approval is the final release gate.
 5. Check both production health endpoints and the web app after promotion.
 
 To roll back application code, dispatch the promotion workflow for a prior

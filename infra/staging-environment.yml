@@ -83,6 +83,15 @@ Resources:
       OwnershipControls:
         Rules:
           - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireStagingMediaAfterThirtyDays
+            Status: Enabled
+            Filter:
+              Tag:
+                Key: retention_days
+                Value: "30"
+            ExpirationInDays: 30
       Tags:
         - Key: Environment
           Value: staging
@@ -124,7 +133,7 @@ Resources:
               AWS: !Ref ProductionHostRoleArn
             Action:
               - s3:GetObject
-            Resource: !Sub ${StagingReleaseBucket.Arn}/releases/*
+            Resource: !Sub ${StagingReleaseBucket.Arn}/releases/production/*
 
   StagingInstanceRole:
     Type: AWS::IAM::Role
@@ -166,7 +175,7 @@ Resources:
                 Effect: Allow
                 Action:
                   - s3:GetObject
-                Resource: !Sub ${StagingReleaseBucket.Arn}/releases/*
+                Resource: !Sub ${StagingReleaseBucket.Arn}/releases/staging/*
       Tags:
         - Key: Environment
           Value: staging
@@ -248,7 +257,7 @@ Resources:
                 Effect: Allow
                 Action:
                   - s3:PutObject
-                Resource: !Sub ${StagingReleaseBucket.Arn}/releases/*
+                Resource: !Sub ${StagingReleaseBucket.Arn}/releases/staging/*
               - Sid: UseRunShellScriptDocument
                 Effect: Allow
                 Action:
@@ -297,7 +306,7 @@ Resources:
                 Effect: Allow
                 Action:
                   - s3:PutObject
-                Resource: !Sub ${StagingReleaseBucket.Arn}/releases/*
+                Resource: !Sub ${StagingReleaseBucket.Arn}/releases/production/*
               - Sid: UpdateOnlyProductionImageTag
                 Effect: Allow
                 Action:

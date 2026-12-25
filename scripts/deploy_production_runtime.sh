@@ -28,10 +28,7 @@ python3 "${release_dir}/scripts/load_prod_env_from_ssm.py" \
     --output /etc/suresight/.env
 chown root:root /etc/suresight/.env
 chmod 0600 /etc/suresight/.env
-if ! grep --quiet --fixed-strings "SURESIGHT_IMAGE_TAG='${image_tag}'" /etc/suresight/.env; then
-    printf '%s\n' 'The loaded production image tag does not match the approved release.' >&2
-    exit 1
-fi
+export SURESIGHT_IMAGE_TAG="${image_tag}"
 
 readonly compose=(docker compose --project-name suresight \
     --env-file /etc/suresight/.env \
@@ -55,8 +52,8 @@ unset registry_token
 "${compose[@]}" --profile ops run --rm --pull never migrate
 "${compose[@]}" up --detach --remove-orphans --no-build --pull never
 
-curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-connrefused \
+curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-connrefused \
     https://api.suresight.app/healthz >/dev/null
-curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-connrefused \
+curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-connrefused \
     https://api.suresight.app/readyz >/dev/null
 "${compose[@]}" ps
