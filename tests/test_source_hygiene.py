@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 PYTHON_ROOTS = (ROOT / "packages", ROOT / "services")
-HOME_PATH_PATTERN = re.compile(r"/(?:home|Users)/[^/]+/")
+HOME_PATH_PATTERN = re.compile(r"/(?:home|Users)/[^/\s'\"]+/")
 SQL_TIME_FUNCTION_PATTERN = re.compile(
     r"(?<![\w.])(?:now\s*\(|(?:current_timestamp|transaction_timestamp|"
     r"statement_timestamp|clock_timestamp|localtime|current_date)\b)",

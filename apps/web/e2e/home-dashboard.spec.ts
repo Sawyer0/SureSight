@@ -34,13 +34,14 @@ test("home dashboard opens one camera snapshot and starts only that camera live 
     Object.defineProperty(window, "RTCPeerConnection", { configurable: true, value: FakePeerConnection });
   });
 
-  await page.route("http://127.0.0.1:8001/auth/me", (route) => route.fulfill({ json: {
+  await page.route("**/auth/me", (route) => route.fulfill({ json: {
     user_id: memberId,
     email: "holder@example.test",
     memberships: [{ home_id: homeId, member_id: memberId, role: "holder", is_person_at_home: false }],
   } }));
-  await page.route("http://127.0.0.1:8001/home/status", (route) => route.fulfill({ json: {
+  await page.route("**/home/status", (route) => route.fulfill({ json: {
     homeId,
+    name: "Ring Home",
     timezone: "America/New_York",
     ring: { status: "active" },
     packageWaiting: { enabled: false, status: "disabled" },
@@ -55,16 +56,16 @@ test("home dashboard opens one camera snapshot and starts only that camera live 
     snapshotUrl,
     snapshotCapturedAt: "2026-12-13T16:00:00Z",
   };
-  await page.route(`http://127.0.0.1:8001/homes/${homeId}/camera-dashboard`, (route) =>
+  await page.route(`**/homes/${homeId}/camera-dashboard`, (route) =>
     route.fulfill({ json: { cameras: [camera] } }));
-  await page.route(`http://127.0.0.1:8001/homes/${homeId}/cameras/${cameraId}/snapshot`, (route) =>
+  await page.route(`**/homes/${homeId}/cameras/${cameraId}/snapshot`, (route) =>
     route.fulfill({ json: camera }));
-  await page.route(`http://127.0.0.1:8001/homes/${homeId}/cameras/${cameraId}/live-ticket`, (route) => {
+  await page.route(`**/homes/${homeId}/cameras/${cameraId}/live-ticket`, (route) => {
     expect(route.request().method()).toBe("POST");
     return route.fulfill({ json: { ticket: liveTicket } });
   });
   let liveStarts = 0;
-  await page.route(`http://127.0.0.1:8001/v1/live/${cameraId}/sessions`, async (route) => {
+  await page.route(`**/v1/live/${cameraId}/sessions`, async (route) => {
     liveStarts += 1;
     expect(route.request().headers()["x-suresight-live-view-ticket"]).toBe(liveTicket);
     await route.fulfill({ json: {

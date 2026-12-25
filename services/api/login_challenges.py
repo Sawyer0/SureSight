@@ -5,9 +5,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request
 from psycopg import Connection
@@ -93,3 +93,23 @@ def reserve_rate_limit(
         (scope, digest, window_start, cap),
     ).fetchone()
     return row is not None
+
+
+def prune_rate_limits(conn: Connection[tuple[object, ...]], now: datetime) -> None:
+    """Remove expired hourly counters through the indexed window boundary."""
+    cutoff = now.replace(minute=0, second=0, microsecond=0) - timedelta(days=1)
+    conn.execute("DELETE FROM app.auth_rate_limits WHERE window_started_at < %s", (cutoff,))
+
+
+def upsert_user_by_email(conn: Connection[tuple[object, ...]], email: str) -> UUID:
+    """Find or create the normalized email account shared by sign-in flows."""
+    row = conn.execute(
+        """INSERT INTO app.users (id, email, auth_subject)
+           VALUES (%s, %s, %s)
+           ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+           RETURNING id""",
+        (uuid4(), email, f"email:{email}"),
+    ).fetchone()
+    if row is None or not isinstance(row[0], UUID):
+        raise RuntimeError("Postgres did not return an email-authenticated user")
+    return row[0]

@@ -61,7 +61,9 @@ Store secret values as SSM SecureStrings below `/suresight/production/` using
 the environment variable name as the final path component. Store the
 nonsecret `SURESIGHT_IMAGE_TAG` there as an SSM String. The loader rejects
 missing required values and unknown names, does not print values, and writes
-the generated `.env` with mode 0600. The Ring developer access token from
+the application `.env` and separate `image-tag.env` with mode 0600. The optional
+`AWS_BEARER_TOKEN_BEDROCK` parameter is also written only to the private
+application `.env`. The Ring developer access token from
 `.env.example` is development-only and must not be added.
 
 Required values from `.env.example`:
@@ -98,7 +100,8 @@ Additional production values required by the services or Compose:
 
 - `AWS_REGION`, `SURESIGHT_APP_ALEMBIC_HEAD`, and `SURESIGHT_MEDIA_S3_BUCKET`.
 - `SURESIGHT_IMAGE_TAG`, set to the immutable `sha-<full-main-commit>` tag for
-  the release. Update this SSM String parameter for each deployment.
+  the release. Update this SSM String parameter for each deployment; the loader
+  writes it to `image-tag.env` separately from application settings.
 - Neon URLs: `DATABASE_URL_DIRECT` (migration role),
   `SURESIGHT_API_DATABASE_URL`, `SURESIGHT_API_ACCOUNT_PURGE_DATABASE_URL`,
   `SURESIGHT_API_LANGGRAPH_DATABASE_URL`, `SURESIGHT_MCP_DATABASE_URL`,
@@ -164,9 +167,10 @@ After the PR is merged and the instance is approved and prepared:
    sudo python3 scripts/load_prod_env_from_ssm.py \
      --path /suresight/production \
      --region us-east-1 \
-     --output /etc/suresight/.env
-   sudo chown root:root /etc/suresight/.env
-   sudo chmod 0600 /etc/suresight/.env
+     --output /etc/suresight/.env \
+     --image-tag-output /etc/suresight/image-tag.env
+   sudo chown root:root /etc/suresight/.env /etc/suresight/image-tag.env
+   sudo chmod 0600 /etc/suresight/.env /etc/suresight/image-tag.env
    ```
 
 5. From the checkout, make sure `SURESIGHT_IMAGE_TAG` is the SHA tag produced
@@ -185,14 +189,25 @@ After the PR is merged and the instance is approved and prepared:
          --query Parameter.Value --output text --region us-east-1)" \
        --password-stdin
    sudo env DOCKER_CONFIG="$auth_dir" docker compose \
-     --env-file /etc/suresight/.env -f docker-compose.prod.yml pull
+     --env-file /etc/suresight/.env \
+     --env-file /etc/suresight/image-tag.env \
+     -f docker-compose.prod.yml pull
    sudo rm -rf "$auth_dir"
    trap - EXIT
-   sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
+   sudo docker compose \
+     --env-file /etc/suresight/.env \
+     --env-file /etc/suresight/image-tag.env \
+     -f docker-compose.prod.yml \
      --profile ops run --rm --pull never db-bootstrap
-   sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
+   sudo docker compose \
+     --env-file /etc/suresight/.env \
+     --env-file /etc/suresight/image-tag.env \
+     -f docker-compose.prod.yml \
      --profile ops run --rm --pull never migrate
-   sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml \
+   sudo docker compose \
+     --env-file /etc/suresight/.env \
+     --env-file /etc/suresight/image-tag.env \
+     -f docker-compose.prod.yml \
      up -d --no-build --pull never
    ```
 
@@ -211,10 +226,14 @@ For each release, merge code to `main`. GitHub publishes the backend image and
 deploys the exact commit to staging. Production Git deployments from Vercel are
 skipped; use the protected `Promote verified release to production` workflow
 after the staging workflow succeeds, including the controlled inbox sign-in
-check. Dispatch it with the full main commit SHA. The workflow updates only the
-`SURESIGHT_IMAGE_TAG` SSM String, runs bootstrap and migration before starting
-the pinned image, and deploys the same web commit. Verify both public health
-endpoints and signed callbacks after promotion:
+check. Dispatch it with the full main commit SHA. The workflow passes the
+approved image tag to the loader, which writes application settings to
+`/etc/suresight/.env` and the pinned image tag to
+`/etc/suresight/image-tag.env`, both with mode 0600. The backend deployment
+runs database bootstrap and migrations before starting the pinned image. After
+backend health checks pass, the workflow records the image tag in SSM and
+deploys the same web commit. Verify both public health endpoints and signed
+callbacks after promotion:
 
 ```sh
 curl --fail https://api.suresight.app/healthz
@@ -228,10 +247,11 @@ completed successfully. Do not dispatch a different SHA than the commit tested
 in staging.
 
 To roll back an application release, dispatch the promotion workflow with the
-previous staging-verified commit SHA. Apply a database downgrade only when the
-migration explicitly supports it and the rollback plan has been reviewed;
-otherwise restore a compatible database backup before starting the old
-application. Never downgrade by guesswork.
+previous staging-verified commit SHA. The deploy writes that release's tag to
+`image-tag.env`; do not edit `.env` or roll back the tag independently. Apply a
+database downgrade only when the migration explicitly supports it and the
+rollback plan has been reviewed; otherwise restore a compatible database
+backup before starting the old application. Never downgrade by guesswork.
 
 ## Resource monitoring and scale-up
 
@@ -246,10 +266,25 @@ with sustained latency. [AWS T3 specifications and credit rates](https://aws.ama
 
 ## Logs and operations
 
-Use `sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml
-ps` to inspect health. Follow service logs with
-`sudo docker compose --env-file /etc/suresight/.env -f docker-compose.prod.yml logs
---tail=200 -f api worker agent mcp caddy`. Check Caddy logs for certificate or
+Use the following command to inspect health:
+
+```sh
+sudo docker compose \
+  --env-file /etc/suresight/.env \
+  --env-file /etc/suresight/image-tag.env \
+  -f docker-compose.prod.yml ps
+```
+
+Follow service logs with:
+
+```sh
+sudo docker compose \
+  --env-file /etc/suresight/.env \
+  --env-file /etc/suresight/image-tag.env \
+  -f docker-compose.prod.yml logs --tail=200 -f api worker agent mcp caddy
+```
+
+Check Caddy logs for certificate or
 upstream errors, and API/worker logs by request ID for callback persistence,
 email, and job failures. Do not print `.env` or include secret values in
 support reports.

@@ -12,7 +12,8 @@ from uuid import UUID
 
 from psycopg import Connection
 
-_NONCE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
+RING_NONCE_PATTERN = r"^[A-Za-z0-9_-]{43}$"
+_NONCE_PATTERN = re.compile(RING_NONCE_PATTERN)
 
 
 @dataclass(frozen=True, slots=True)

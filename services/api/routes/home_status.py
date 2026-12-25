@@ -8,15 +8,36 @@ from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
 from psycopg import Connection, connect
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
+from services.api.account_access import account_holder_member_id
 from services.api.authentication import trusted_user_id
 from services.api.settings import Settings
 
 from suresight_core.home_consents import look_in_consent_active
 
 
+class HomeNameUpdate(BaseModel):
+    """Holder-selected display name for the active home."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    name: StrictStr = Field(min_length=1, max_length=80)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name or len(name) > 80:
+            raise ValueError("Home name must contain between 1 and 80 characters")
+        return name
+
+
 def register_home_status_route(app: FastAPI, settings: Settings) -> None:
     """Register the compact home summary consumed by the companion UI."""
     app.add_api_route("/home/status", _home_status_endpoint(settings), methods=["GET"])
+    app.add_api_route(
+        "/homes/{home_id}/name", _update_home_name_endpoint(settings), methods=["PUT"]
+    )
 
 
 def _home_status_endpoint(settings: Settings) -> Callable[[Request], dict[str, object]]:
@@ -28,6 +49,22 @@ def _home_status_endpoint(settings: Settings) -> Callable[[Request], dict[str, o
             return _home_status_payload(conn, home_id, now)
 
     return get_home_status
+
+
+def _update_home_name_endpoint(
+    settings: Settings,
+) -> Callable[[UUID, HomeNameUpdate, Request], dict[str, str]]:
+    def update_home_name(home_id: UUID, body: HomeNameUpdate, request: Request) -> dict[str, str]:
+        user_id = trusted_user_id(request)
+        with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
+            account_holder_member_id(connection, home_id, user_id)
+            connection.execute(
+                "UPDATE app.homes SET name = %s, updated_at = %s WHERE id = %s",
+                (body.name, datetime.now(UTC), home_id),
+            )
+        return {"name": body.name}
+
+    return update_home_name
 
 
 def _active_home_id(conn: Connection[tuple[object, ...]], user_id: UUID) -> UUID:
@@ -53,15 +90,16 @@ def _active_home_id(conn: Connection[tuple[object, ...]], user_id: UUID) -> UUID
 def _home_status_payload(
     conn: Connection[tuple[object, ...]], home_id: UUID, now: datetime
 ) -> dict[str, object]:
-    home = conn.execute("SELECT timezone FROM app.homes WHERE id = %s", (home_id,)).fetchone()
-    if home is None or not isinstance(home[0], str):
+    home = conn.execute("SELECT name, timezone FROM app.homes WHERE id = %s", (home_id,)).fetchone()
+    if home is None or not isinstance(home[0], str) or not isinstance(home[1], str):
         raise HTTPException(status_code=404, detail="Home was not found")
     ring = conn.execute(
         "SELECT status FROM app.ring_links WHERE home_id = %s", (home_id,)
     ).fetchone()
     return {
         "homeId": str(home_id),
-        "timezone": home[0],
+        "name": home[0],
+        "timezone": home[1],
         "ring": {"status": _ring_status(ring)},
         "packageWaiting": package_waiting_summary(conn, home_id, now),
     }

@@ -25,13 +25,15 @@ fi
 install -d -o root -g root -m 0750 /etc/suresight
 python3 "${release_dir}/scripts/load_prod_env_from_ssm.py" \
     --path /suresight/production --region "${AWS_REGION}" \
-    --output /etc/suresight/.env --image-tag "${image_tag}"
-chown root:root /etc/suresight/.env
-chmod 0600 /etc/suresight/.env
-export SURESIGHT_IMAGE_TAG="${image_tag}"
+    --output /etc/suresight/.env \
+    --image-tag-output /etc/suresight/image-tag.env \
+    --image-tag "${image_tag}"
+chown root:root /etc/suresight/.env /etc/suresight/image-tag.env
+chmod 0600 /etc/suresight/.env /etc/suresight/image-tag.env
 
 readonly compose=(docker compose --project-name suresight \
     --env-file /etc/suresight/.env \
+    --env-file /etc/suresight/image-tag.env \
     --file "${release_dir}/${compose_file}")
 auth_dir=$(mktemp -d /run/suresight-production-docker-auth.XXXXXX)
 readonly auth_dir

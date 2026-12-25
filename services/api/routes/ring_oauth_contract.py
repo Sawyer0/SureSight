@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from suresight_core.ring.linking import SyncedCamera
+from suresight_core.ring.oauth import RING_NONCE_PATTERN
 
 NONCE_WINDOW_MS = 600_000
 
@@ -32,6 +33,15 @@ class CameraCandidatesRequest(BaseModel):
     time: int = Field(ge=0)
     nonce: str
     home_id: UUID
+
+
+class RingPasswordlessSessionRequest(BaseModel):
+    """Ring Appstore nonce used to establish the matching browser session."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    time: int = Field(ge=0)
+    nonce: str = Field(pattern=RING_NONCE_PATTERN)
 
 
 class CameraCandidate(BaseModel):

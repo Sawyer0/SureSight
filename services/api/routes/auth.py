@@ -11,10 +11,8 @@ from psycopg import connect
 from services.api.login_challenges import EmailCodeSender
 from services.api.routes.email_auth import register_email_auth_routes
 from services.api.settings import Settings
-from services.api.web_sessions import authenticate_cookie
+from services.api.web_sessions import SESSION_COOKIE_NAME, authenticate_cookie
 from starlette.types import ASGIApp, Receive, Scope, Send
-
-COOKIE_NAME = "suresight_session"
 
 
 class WebSessionAuthenticationMiddleware:
@@ -28,7 +26,7 @@ class WebSessionAuthenticationMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and self._key is not None:
             request = Request(scope, receive)
-            token = request.cookies.get(COOKIE_NAME)
+            token = request.cookies.get(SESSION_COOKIE_NAME)
             if token:
                 user_id = await asyncio.to_thread(
                     _authenticate_cookie_from_database,

@@ -196,8 +196,11 @@ def test_production_tag_is_recorded_only_after_backend_deploy() -> None:
     deployment_script = (ROOT / "scripts" / "deploy_production_runtime.sh").read_text(
         encoding="utf-8"
     )
-    assert '--output /etc/suresight/.env --image-tag "${image_tag}"' in deployment_script
+    assert "--image-tag-output /etc/suresight/image-tag.env" in deployment_script
+    assert '--image-tag "${image_tag}"' in deployment_script
+    assert "--env-file /etc/suresight/image-tag.env" in deployment_script
     loader = (ROOT / "scripts" / "load_prod_env_from_ssm.py").read_text(encoding="utf-8")
+    assert '"--image-tag-output"' in loader
     assert '"--image-tag"' in loader
 
 

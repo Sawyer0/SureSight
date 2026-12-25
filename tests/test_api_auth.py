@@ -20,11 +20,11 @@ from pydantic import SecretStr
 from services.api.routes import auth as auth_routes
 from services.api.routes import email_auth
 from services.api.routes.auth import (
-    COOKIE_NAME,
     WebSessionAuthenticationMiddleware,
     register_auth_routes,
 )
 from services.api.settings import Settings
+from services.api.web_sessions import SESSION_COOKIE_NAME
 from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
@@ -151,7 +151,7 @@ def test_email_sign_in_hides_legacy_non_holder_roles_and_session_is_revocable(
         json={"email": email, "code": email_sender.code},
     )
     assert verified.status_code == 200
-    cookie = client.cookies.get(COOKIE_NAME)
+    cookie = client.cookies.get(SESSION_COOKIE_NAME)
     assert cookie is not None
     session = client.get("/auth/me")
     assert session.status_code == 200
@@ -264,7 +264,7 @@ def test_invalid_cookie_does_not_authenticate(
     auth_client: tuple[TestClient, CaptureEmailCode, UUID, str],
 ) -> None:
     client, _, _, _ = auth_client
-    client.cookies.set(COOKIE_NAME, "invalid-cookie")
+    client.cookies.set(SESSION_COOKIE_NAME, "invalid-cookie")
 
     assert client.get("/auth/me").status_code == 401
 
@@ -312,7 +312,9 @@ async def test_slow_cookie_database_lookup_does_not_block_other_requests(
     )
 
     async def request(cookie: str | None) -> int:
-        headers = [] if cookie is None else [(b"cookie", f"{COOKIE_NAME}={cookie}".encode())]
+        headers = (
+            [] if cookie is None else [(b"cookie", f"{SESSION_COOKIE_NAME}={cookie}".encode())]
+        )
         scope = cast(
             Scope,
             {
