@@ -36,11 +36,24 @@ describe("LoginView", () => {
     expect(screen.getByRole("button", { name: "Send account code" })).toBeInTheDocument();
   });
 
+  it("keeps account creation labels after requesting its code", async () => {
+    search = "mode=create&returnTo=%2Flink";
+    apiMocks.requestEmailCode.mockResolvedValue({ status: "sent" });
+    render(<LoginView />);
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "new@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send account code" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Check your email for your account code.");
+    expect(screen.getByRole("button", { name: "Send account code" })).toBeInTheDocument();
+  });
+
   it("does not accept an external return target", async () => {
     search = "returnTo=https%3A%2F%2Fevil.example";
     apiMocks.requestEmailCode.mockResolvedValue({ status: "sent" });
     apiMocks.verifyEmailCode.mockResolvedValue({ user_id: "user" });
     render(<LoginView />);
+    expect(screen.getByRole("link", { name: "Create account" })).toHaveAttribute(
+      "href", "/login?mode=create&returnTo=%2F",
+    );
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "user@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send sign-in code" }));
     await screen.findByRole("status");

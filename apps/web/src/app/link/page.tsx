@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { api } from "@/lib/api";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -159,9 +160,11 @@ function LinkPageContent() {
             {strings.linkStart}
           </a>
           <p className="mt-3 text-sm text-inkMuted">{strings.linkNotice}</p>
-          <p className="mt-2 text-sm text-inkMuted">
-            {strings.createAccountHelp} <a className="font-semibold text-accent underline-offset-4 hover:underline" href={`/login?mode=create&returnTo=${encodeURIComponent(returnTo)}`}>{strings.createAccount}</a>
-          </p>
+          {(notConnected || (stagedSelection && error !== "" && canUseEmailFallback)) && (
+            <p className="mt-2 text-sm text-inkMuted">
+              {strings.createAccountHelp} <Link className="font-semibold text-accent underline-offset-4 hover:underline" href={`/login?mode=create&returnTo=${encodeURIComponent(returnTo)}`}>{strings.createAccount}</Link>
+            </p>
+          )}
         </div>
 
         {time === null && nonce === null && (

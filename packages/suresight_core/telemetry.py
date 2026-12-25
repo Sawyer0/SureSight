@@ -46,6 +46,7 @@ from suresight_core.jobs.trace_context import parse_traceparent
 from suresight_core.redaction import redact_sensitive_data
 
 _REQUEST_ID: ContextVar[str | None] = ContextVar("suresight_request_id", default=None)
+_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 _SDK_LOCK = threading.Lock()
 _sdk_endpoint: str | None = None
 _logger_provider: LoggerProvider | None = None
@@ -328,9 +329,9 @@ def _configure_sdk(service_name: str, endpoint: str | None, headers: str | None)
 
 
 def _configure_log_output(log_level: str) -> None:
-    level = logging.getLevelNamesMapping().get(log_level.upper())
-    if not isinstance(level, int):
+    if log_level not in _LOG_LEVELS:
         raise ValueError("SURESIGHT_LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, or CRITICAL")
+    level = logging.getLevelNamesMapping()[log_level]
     logging.getLogger().setLevel(level)
     root = logging.getLogger()
     if not any(isinstance(selected, logging.StreamHandler) for selected in root.handlers):

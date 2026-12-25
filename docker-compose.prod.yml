@@ -32,7 +32,7 @@ x-runtime-service: &runtime-service
 x-common-env: &common-env
   APP_ENV: production
   SURESIGHT_ENVIRONMENT: production
-  SURESIGHT_LOG_LEVEL: ${SURESIGHT_LOG_LEVEL-INFO}
+  SURESIGHT_LOG_LEVEL: ${SURESIGHT_LOG_LEVEL:-INFO}
   AWS_REGION: ${AWS_REGION:?AWS_REGION must be set}
   SURESIGHT_OTLP_ENDPOINT: ${SURESIGHT_OTLP_ENDPOINT:?SURESIGHT_OTLP_ENDPOINT must be set in production}
   SURESIGHT_OTLP_HEADERS: ${SURESIGHT_OTLP_HEADERS:?SURESIGHT_OTLP_HEADERS must contain the configured OTLP authorization header}

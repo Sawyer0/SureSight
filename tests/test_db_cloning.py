@@ -3,11 +3,45 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
+import pytest
 from sqlalchemy.engine import make_url
 
-from db_cloning import build_database_url, role_creation_sql
+import db_cloning
+from db_cloning import build_database_url, clone_database, role_creation_sql, setup_empty_template
 from factories import HomeIdentity
+
+
+class _FakeQueryResult:
+    def __init__(self, row: tuple[object, ...] | None) -> None:
+        self.row = row
+
+    def fetchone(self) -> tuple[object, ...] | None:
+        return self.row
+
+
+class _FakeDatabaseConnection:
+    def __init__(self, url: str, statements: list[tuple[str, str]]) -> None:
+        self.url = url
+        self.statements = statements
+
+    def __enter__(self) -> _FakeDatabaseConnection:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def execute(self, statement: Any, _params: object = None) -> _FakeQueryResult:
+        query = statement.as_string() if hasattr(statement, "as_string") else str(statement)
+        self.statements.append((self.url, query))
+        if query == "SELECT current_user":
+            return _FakeQueryResult(("suresight_test_admin",))
+        if "pg_auth_members" in query:
+            return _FakeQueryResult(None)
+        if "FROM pg_roles WHERE rolname" in query:
+            return _FakeQueryResult(("suresight_test_admin", True, True, False))
+        return _FakeQueryResult(None)
 
 
 def test_test_admin_role_creation_is_guarded_and_minimally_privileged() -> None:
@@ -52,3 +86,37 @@ def test_home_factory_generates_independent_row_ids() -> None:
     }
     assert len(first_ids) == 5
     assert first.home_id != second.home_id
+
+
+def test_template_and_worker_database_drops_use_superuser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec: restricted test admin creates clones while superuser drops old databases."""
+    statements: list[tuple[str, str]] = []
+
+    def fake_connect(url: str, **_kwargs: object) -> _FakeDatabaseConnection:
+        return _FakeDatabaseConnection(url, statements)
+
+    monkeypatch.setattr(db_cloning, "connect", fake_connect)
+    superuser_url = "postgresql://postgres@db.test/postgres"
+    admin_url = "postgresql://suresight_test_admin@db.test/postgres"
+
+    setup_empty_template(superuser_url, admin_url)
+    clone_database(superuser_url, admin_url, "test_gw0")
+
+    drops = [(url, query) for url, query in statements if query.startswith("DROP DATABASE")]
+    creates = [(url, query) for url, query in statements if query.startswith("CREATE DATABASE")]
+    assert drops == [
+        (superuser_url, 'DROP DATABASE IF EXISTS "suresight_template" WITH (FORCE)'),
+        (superuser_url, 'DROP DATABASE IF EXISTS "test_gw0" WITH (FORCE)'),
+    ]
+    assert creates == [
+        (
+            admin_url,
+            'CREATE DATABASE "suresight_template" OWNER suresight_test_admin TEMPLATE template0',
+        ),
+        (
+            admin_url,
+            'CREATE DATABASE "test_gw0" OWNER suresight_test_admin TEMPLATE "suresight_template"',
+        ),
+    ]

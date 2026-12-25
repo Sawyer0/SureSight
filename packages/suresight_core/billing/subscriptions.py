@@ -59,13 +59,18 @@ class SubscriptionRelationship(BaseModel):
     id: str
 
 
+def _empty_relationship_references() -> list[SubscriptionRelationship]:
+    """Return an independent empty relationship list for omitted Ring scopes."""
+    return []
+
+
 class SubscriptionRelationshipData(BaseModel):
     """A JSON:API relationship's data list."""
 
     model_config = ConfigDict(strict=True, extra="ignore")
 
-    data: list[SubscriptionRelationship] = Field(
-        default_factory=lambda: cast(list[SubscriptionRelationship], [])
+    data: list[SubscriptionRelationship] | None = Field(
+        default_factory=_empty_relationship_references
     )
 
 
@@ -74,8 +79,22 @@ class SubscriptionRelationships(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="ignore")
 
-    devices: SubscriptionRelationshipData = Field(default_factory=SubscriptionRelationshipData)
-    locations: SubscriptionRelationshipData = Field(default_factory=SubscriptionRelationshipData)
+    devices: SubscriptionRelationshipData | None = Field(
+        default_factory=SubscriptionRelationshipData
+    )
+    locations: SubscriptionRelationshipData | None = Field(
+        default_factory=SubscriptionRelationshipData
+    )
+
+    @property
+    def device_references(self) -> list[SubscriptionRelationship]:
+        """Return device references, treating an omitted/null scope as empty."""
+        return [] if self.devices is None or self.devices.data is None else self.devices.data
+
+    @property
+    def location_references(self) -> list[SubscriptionRelationship]:
+        """Return location references, treating an omitted/null scope as empty."""
+        return [] if self.locations is None or self.locations.data is None else self.locations.data
 
 
 class RingSubscription(BaseModel):
@@ -86,7 +105,14 @@ class RingSubscription(BaseModel):
     type: Literal["subscriptions"]
     id: str
     attributes: SubscriptionAttributes
-    relationships: SubscriptionRelationships = Field(default_factory=SubscriptionRelationships)
+    relationships: SubscriptionRelationships | None = Field(
+        default_factory=SubscriptionRelationships
+    )
+
+    @property
+    def scopes(self) -> SubscriptionRelationships:
+        """Return the subscription scopes, treating null relationships as empty."""
+        return self.relationships if self.relationships is not None else SubscriptionRelationships()
 
 
 class RingSubscriptionsResponse(BaseModel):
@@ -102,7 +128,7 @@ class RingSubscriptionsResponse(BaseModel):
             reference.id
             for subscription in self.data
             if subscription.attributes.status == "active"
-            for reference in subscription.relationships.locations.data
+            for reference in subscription.scopes.location_references
             if reference.type == "location"
         )
 
@@ -112,7 +138,7 @@ class RingSubscriptionsResponse(BaseModel):
             reference.id
             for subscription in self.data
             if subscription.attributes.status == "active"
-            for reference in subscription.relationships.devices.data
+            for reference in subscription.scopes.device_references
             if reference.type in {"device", "devices"}
         }
         active_locations = self.active_location_ids()
@@ -128,7 +154,7 @@ class RingSubscriptionsResponse(BaseModel):
             reference.id
             for subscription in self.data
             if subscription.attributes.home_status == "lapsed"
-            for reference in subscription.relationships.locations.data
+            for reference in subscription.scopes.location_references
             if reference.type == "location"
         )
 
@@ -145,7 +171,7 @@ class RingSubscriptionsResponse(BaseModel):
             for subscription in self.data
             if any(
                 reference.type == "location" and reference.id == location_id
-                for reference in subscription.relationships.locations.data
+                for reference in subscription.scopes.location_references
             )
         ]
         active = [
@@ -168,14 +194,14 @@ class RingSubscriptionsResponse(BaseModel):
         """
         candidates: list[tuple[datetime, int, int, Literal["trialing", "active", "lapsed"]]] = []
         for subscription in self.data:
-            relationships = subscription.relationships
+            relationships = subscription.scopes
             matches_device = any(
                 reference.type in {"device", "devices"} and reference.id == device_id
-                for reference in relationships.devices.data
+                for reference in relationships.device_references
             )
             matches_location = any(
                 reference.type == "location" and reference.id == location_id
-                for reference in relationships.locations.data
+                for reference in relationships.location_references
             )
             if not (matches_device or matches_location):
                 continue

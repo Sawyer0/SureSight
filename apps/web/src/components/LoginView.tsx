@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
@@ -12,6 +13,7 @@ export function LoginView() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const creatingAccount = searchParams.get("mode") === "create";
+  const createAccountHref = `/login?mode=create&returnTo=${encodeURIComponent(safeReturnTo(searchParams.get("returnTo")))}`;
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [codeRequested, setCodeRequested] = useState(false);
@@ -77,14 +79,14 @@ export function LoginView() {
           </Button>
           {!creatingAccount && (
             <p className="text-center text-sm text-inkMuted">
-              {strings.createAccountHelp} <a className="font-semibold text-accent underline-offset-4 hover:underline" href={`/login?mode=create${searchParams.get("returnTo") ? `&returnTo=${encodeURIComponent(searchParams.get("returnTo") ?? "")}` : ""}`}>{strings.createAccount}</a>
+              {strings.createAccountHelp} <Link className="font-semibold text-accent underline-offset-4 hover:underline" href={createAccountHref}>{strings.createAccount}</Link>
             </p>
           )}
         </form>
       ) : (
         <form className="mt-6 grid gap-4" onSubmit={(event) => void verifyCode(event)}>
           <InlineAlert live="polite" role="status" tone="ok">
-            {strings.codeSent}
+            {creatingAccount ? strings.createAccountCodeSent : strings.codeSent}
           </InlineAlert>
           <p className="text-sm text-inkMuted">{strings.loginCodeHelp}</p>
           <label className="grid gap-2 text-sm font-semibold text-ink" htmlFor="login-code">
@@ -118,7 +120,7 @@ export function LoginView() {
             }}
             type="button"
           >
-            {strings.sendCode}
+            {creatingAccount ? strings.createAccountCode : strings.sendCode}
           </button>
         </form>
       )}
@@ -135,8 +137,8 @@ export function LoginView() {
 function safeReturnTo(value: string | null): string {
   if (value === null || !value.startsWith("/") || value.startsWith("//")) return "/";
   try {
-    const parsed = new URL(value, window.location.origin);
-    if (parsed.origin !== window.location.origin) return "/";
+    const parsed = new URL(value, "https://suresight.invalid");
+    if (parsed.origin !== "https://suresight.invalid") return "/";
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return "/";

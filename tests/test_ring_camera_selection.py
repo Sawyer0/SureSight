@@ -88,7 +88,6 @@ def test_replaceable_camera_classifier_requires_video_fields(
 ) -> None:
     """Only complete video capability metadata classifies a camera."""
     caplog.set_level("INFO")
-    assert is_ring_camera({"video": {"max_resolution": 1080, "codecs": ["AVC"]}})
     assert not is_ring_camera({"video": {"max_resolution": 1080}}, device_id="private-device-id")
     assert not is_ring_camera({"video": {"max_resolution": 0, "codecs": ["AVC"]}})
     assert not is_ring_camera({"video": {"max_resolution": 1080, "codecs": []}})
@@ -97,7 +96,7 @@ def test_replaceable_camera_classifier_requires_video_fields(
     record = next(
         item
         for item in caplog.records
-        if item.message == "ring_device_camera_classification_failed"
+        if item.message == "ring_device_camera_classification_ambiguous"
     )
     extra = cast(dict[str, object], record.__dict__)
     assert extra["failed_check"] == "codecs_missing_or_empty"
@@ -111,10 +110,98 @@ def test_ring_emulator_indoor_cam_capability_shape_passes_classifier() -> None:
 
 def test_ring_device_collection_accepts_omitted_relationships() -> None:
     """Ring can omit JSON:API relationships that do not apply to a device."""
-    result = RingDeviceCollection.model_validate(
-        {"data": [{"type": "devices", "id": "camera-a", "attributes": {"name": "Indoor Cam"}}]}
+    base = {"type": "devices", "id": "camera-a", "attributes": {"name": "Indoor Cam"}}
+    for item, expected in ((base, False), ({**base, "relationships": None}, True)):
+        result = RingDeviceCollection.model_validate({"data": [item]})
+        assert (result.data[0].relationships is None) is expected
+
+
+def test_discovery_with_omitted_relationships_is_classified_and_counted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Missing relationships are tolerated as absent data and reported in inventory totals."""
+    caplog.set_level("INFO")
+
+    class OmittedRelationshipsClient:
+        def request_json(self, method: str, path: str) -> object:
+            assert method == "GET"
+            assert path == "/v1/devices?include=capabilities,status"
+            return {
+                "data": [
+                    {
+                        "type": "devices",
+                        "id": "camera-without-relationships",
+                        "attributes": {"name": "Indoor Cam"},
+                    }
+                ],
+                "included": [],
+            }
+
+    raw_count, candidates = discover_camera_inventory(
+        cast(RingClient, OmittedRelationshipsClient())
     )
-    assert result.data[0].relationships.location is None
+    assert raw_count == 1
+    assert candidates == ()
+    classification_log = next(
+        record
+        for record in caplog.records
+        if record.message == "ring_device_camera_classification_ambiguous"
+    )
+    extra = cast(dict[str, object], classification_log.__dict__)
+    assert extra["failed_check"] == "capabilities_missing"
+    assert "ring_device_inventory_filtered" in [record.message for record in caplog.records]
+
+
+def test_discovery_rejects_malformed_relationships() -> None:
+    """Malformed relationship values are invalid Ring responses, not empty objects."""
+
+    class MalformedRelationshipsClient:
+        def request_json(self, method: str, path: str) -> object:
+            assert method == "GET"
+            assert path == "/v1/devices?include=capabilities,status"
+            return {
+                "data": [
+                    {
+                        "type": "devices",
+                        "id": "camera-a",
+                        "attributes": {"name": "Indoor Cam"},
+                        "relationships": "unexpected-string",
+                    }
+                ],
+                "included": [],
+            }
+
+    with pytest.raises(SureSightError, match="invalid device inventory"):
+        discover_camera_inventory(cast(RingClient, MalformedRelationshipsClient()))
+
+
+def test_discovery_rejects_camera_without_location() -> None:
+    """A positively classified camera without a location is an invalid Ring response."""
+
+    class LocationlessCameraClient:
+        def request_json(self, method: str, path: str) -> object:
+            assert method == "GET"
+            assert path == "/v1/devices?include=capabilities,status"
+            return {
+                "data": [
+                    {
+                        "type": "devices",
+                        "id": "camera-a",
+                        "attributes": {"name": "Indoor Cam"},
+                        "relationships": {"capabilities": {"data": {"id": "caps-a"}}},
+                    }
+                ],
+                "included": [
+                    {
+                        "type": "device-capabilities",
+                        "id": "caps-a",
+                        "attributes": {"video": {"max_resolution": 1080, "codecs": ["AVC"]}},
+                    }
+                ],
+            }
+
+    with pytest.raises(SureSightError, match="invalid camera resource"):
+        discover_camera_inventory(cast(RingClient, LocationlessCameraClient()))
 
 
 def test_device_candidates_request_capabilities_and_exclude_ambiguous_records() -> None:

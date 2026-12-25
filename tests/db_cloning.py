@@ -114,7 +114,7 @@ def _setup_roles(superuser_url: str) -> None:
         _verify_role_catalog(connection)
 
 
-def _setup_empty_template(superuser_url: str, admin_url: str) -> None:
+def setup_empty_template(superuser_url: str, admin_url: str) -> None:
     with connect(admin_url, autocommit=True) as admin_connection:
         if admin_connection.execute("SELECT current_user").fetchone() != ("suresight_test_admin",):
             raise HarnessConfigurationError(
@@ -195,7 +195,7 @@ async def _setup_checkpointer(database_url: str) -> None:
         await AsyncPostgresSaver(pool).setup()
 
 
-def _clone_database(
+def clone_database(
     superuser_url: str,
     admin_url: str,
     database: str,
@@ -282,16 +282,17 @@ def prepare_template() -> None:
     superuser_url = _required_url("SURESIGHT_TEST_SUPERUSER_DATABASE_URL")
     admin_url = _required_url("SURESIGHT_TEST_ADMIN_DATABASE_URL")
     _setup_roles(superuser_url)
-    _setup_empty_template(superuser_url, admin_url)
+    setup_empty_template(superuser_url, admin_url)
     _run_alembic(_required_url("SURESIGHT_TEST_MIGRATOR_DATABASE_URL"))
     asyncio.run(_setup_checkpointer(_required_url("SURESIGHT_TEST_LANGGRAPH_DATABASE_URL")))
 
 
 def prepare_worker_databases(admin_url: str, worker_ids: list[str]) -> dict[str, str]:
     """Clone one database per worker and a dedicated migration database."""
+    superuser_url = _required_url("SURESIGHT_TEST_SUPERUSER_DATABASE_URL")
     databases = {worker_id: f"test_{worker_id}" for worker_id in worker_ids}
     for database in (*databases.values(), _MIGRATION_DATABASE):
-        _clone_database(_required_url("SURESIGHT_TEST_SUPERUSER_DATABASE_URL"), admin_url, database)
+        clone_database(superuser_url, admin_url, database)
     return databases
 
 

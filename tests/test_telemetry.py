@@ -180,13 +180,14 @@ def test_metric_attributes_drop_unbounded_identifier_labels() -> None:
     }
 
 
-def test_log_output_sets_root_level_from_configuration() -> None:
+@pytest.mark.parametrize("invalid_level", ["TRACE", "debug", "NOTSET", "WARN", "FATAL"])
+def test_log_output_sets_root_level_and_rejects_unsupported_names(invalid_level: str) -> None:
     previous = telemetry.logging.getLogger().level
     try:
         telemetry.configure_service_telemetry(FastAPI(), "test", None, None, "DEBUG")
         assert telemetry.logging.getLogger().level == telemetry.logging.DEBUG
         with pytest.raises(ValueError, match="SURESIGHT_LOG_LEVEL"):
-            telemetry.configure_service_telemetry(FastAPI(), "test", None, None, "TRACE")
+            telemetry.configure_service_telemetry(FastAPI(), "test", None, None, invalid_level)
     finally:
         telemetry.logging.getLogger().setLevel(previous)
 

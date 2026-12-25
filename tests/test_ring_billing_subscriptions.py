@@ -36,7 +36,7 @@ def test_subscription_relationship_scopes_may_be_omitted() -> None:
     """Ring device and location scopes are independently optional in JSON:API."""
     camera = RingCameraCandidate(ring_device_id="camera-a", location_id="home-a", name="Indoor Cam")
 
-    def snapshot(relationships: dict[str, object]) -> RingSubscriptionsResponse:
+    def snapshot(relationships: object) -> RingSubscriptionsResponse:
         return RingSubscriptionsResponse.model_validate(
             {
                 "data": [
@@ -57,6 +57,16 @@ def test_subscription_relationship_scopes_may_be_omitted() -> None:
         {"locations": {"data": [{"type": "location", "id": "home-a"}]}}
     ).covered_camera_ids((camera,)) == frozenset({"camera-a"})
     assert snapshot({}).covered_camera_ids((camera,)) == frozenset()
+    assert snapshot(None).covered_camera_ids((camera,)) == frozenset()
+    assert (
+        snapshot({"devices": None, "locations": None}).covered_camera_ids((camera,)) == frozenset()
+    )
+    assert (
+        snapshot({"devices": {"data": None}, "locations": {"data": None}}).covered_camera_ids(
+            (camera,)
+        )
+        == frozenset()
+    )
 
 
 def test_stage4_task_1_1_reads_location_scoped_paid_and_trial_subscriptions() -> None:
