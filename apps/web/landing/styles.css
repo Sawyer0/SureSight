@@ -185,7 +185,18 @@ input {
   border-radius: var(--radius-pill);
   background: transparent;
   cursor: pointer;
-  transition: transform var(--duration-fast) var(--ease-out);
+  opacity: 1;
+  transition: transform var(--duration-fast) var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+
+.sky-toggle.is-scrolled {
+  opacity: 0.12;
+}
+
+.sky-toggle.is-scrolled:hover,
+.sky-toggle.is-scrolled:focus-visible {
+  opacity: 1;
 }
 
 .sky-toggle:hover {
