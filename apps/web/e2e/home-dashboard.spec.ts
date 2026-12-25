@@ -81,7 +81,7 @@ test("home dashboard opens one camera snapshot and starts only that camera live 
   await page.getByRole("button", { name: /Front door/ }).click();
   await expect(page.getByRole("img", { name: "Front door latest snapshot" })).toHaveAttribute("src", snapshotUrl);
   await expect(page.getByText(/Snapshot captured/)).toBeVisible();
-  await expect(page.getByText("Live views appear in your Ring history.")).toBeVisible();
+  await expect(page.getByText("Live views appear in your camera app history.")).toBeVisible();
   await expect(page.getByLabel("Single camera live stream")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Live" }).click();

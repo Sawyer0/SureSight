@@ -249,7 +249,7 @@ describe("HomeView", () => {
       "6c0e73c9-d714-4cca-8179-d4df8c039338",
     );
     expect(await screen.findByText(/Snapshot captured/)).toBeInTheDocument();
-    expect(screen.getByText(/Live views appear in your Ring history/)).toBeInTheDocument();
+    expect(screen.getByText(/Live views appear in your camera app history/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Single camera live stream")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Live" }));
     expect(await screen.findByLabelText("Single camera live stream")).toHaveAttribute("data-ticket", "one-camera-ticket");
