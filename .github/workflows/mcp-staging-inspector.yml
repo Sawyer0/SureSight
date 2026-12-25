@@ -1,6 +1,22 @@
 name: Staging MCP Inspector
 
 on:
+  workflow_call:
+    inputs:
+      run_evals:
+        description: Run the additional LangSmith evaluation after MCP inspection.
+        required: false
+        default: true
+        type: boolean
+      checkout_ref:
+        description: Commit to inspect; defaults to the workflow's current ref.
+        required: false
+        type: string
+        default: ""
+    secrets:
+      SURESIGHT_STAGING_PROFILE_TOKENS:
+        description: Role-profile tokens used by the staging MCP Inspector.
+        required: false
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:
@@ -15,6 +31,8 @@ jobs:
       SURESIGHT_STAGING_PROFILE_TOKENS: ${{ secrets.SURESIGHT_STAGING_PROFILE_TOKENS }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.checkout_ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22.23.4
@@ -23,6 +41,7 @@ jobs:
       - name: Inspect every role profile
         run: uv run python scripts/check_staging_inspector.py
       - name: Evaluate the recorded role and tool matrix
+        if: ${{ github.event_name != 'workflow_call' || inputs.run_evals }}
         env:
           AWS_REGION: ${{ vars.SURESIGHT_EVAL_AWS_REGION }}
           LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}

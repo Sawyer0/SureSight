@@ -141,7 +141,8 @@ it when adding or removing application settings.
 
 After the PR is merged and the instance is approved and prepared:
 
-1. Install Docker Engine and the Compose plugin on Ubuntu 24.04. Check out the
+1. Install AWS CLI, Docker Engine, and the Compose plugin on Ubuntu 24.04.
+   Check out the
    approved commit under an operator-owned directory.
 2. Review the existing disk first. After approval, stop the instance and
    change `suresight-test` to `t3.small`, then start it. Do not replace or
@@ -221,43 +222,36 @@ After the PR is merged and the instance is approved and prepared:
 
 ## Update and rollback
 
-For each approved update, merge code to `main` and wait for the image workflow
-to publish `sha-<full-main-commit>`. Update the SSM String
-`SURESIGHT_IMAGE_TAG`, rerun the loader to refresh `image-tag.env`, and repeat
-the temporary GHCR login and pull sequence from the first-deploy step. Run the idempotent database bootstrap
-before the one-off migration on every deploy. Start the
-pinned image and verify both public health endpoints and signed callbacks:
+For each release, merge code to `main`. GitHub publishes the backend image and
+deploys the exact commit to staging. Production Git deployments from Vercel are
+skipped; use the protected `Promote verified release to production` workflow
+after the staging workflow succeeds, including the controlled inbox sign-in
+check. Dispatch it with the full main commit SHA. The workflow passes the
+approved image tag to the loader, which writes application settings to
+`/etc/suresight/.env` and the pinned image tag to
+`/etc/suresight/image-tag.env`, both with mode 0600. The backend deployment
+runs database bootstrap and migrations before starting the pinned image. After
+backend health checks pass, the workflow records the image tag in SSM and
+deploys the same web commit. Verify both public health endpoints and signed
+callbacks after promotion:
 
 ```sh
-sudo docker compose \
-  --env-file /etc/suresight/.env \
-  --env-file /etc/suresight/image-tag.env \
-  -f docker-compose.prod.yml pull
-sudo docker compose \
-  --env-file /etc/suresight/.env \
-  --env-file /etc/suresight/image-tag.env \
-  -f docker-compose.prod.yml \
-  --profile ops run --rm --pull never db-bootstrap
-sudo docker compose \
-  --env-file /etc/suresight/.env \
-  --env-file /etc/suresight/image-tag.env \
-  -f docker-compose.prod.yml \
-  --profile ops run --rm --pull never migrate
-sudo docker compose \
-  --env-file /etc/suresight/.env \
-  --env-file /etc/suresight/image-tag.env \
-  -f docker-compose.prod.yml \
-  up -d --no-build --pull never
+curl --fail https://api.suresight.app/healthz
+curl --fail https://api.suresight.app/readyz
 ```
 
-To roll back an application release, set `SURESIGHT_IMAGE_TAG` to the previous
-known-good `sha-<commit>` tag, rerun the loader to refresh `image-tag.env`, and
-repeat the temporary registry login and pull steps. Restart using the same sudo
-Compose command. Apply a
-database downgrade only
-when the migration explicitly supports it and the rollback plan has been
-reviewed; otherwise restore a compatible database backup before starting the
-old application. Never downgrade by guesswork.
+The promotion workflow requires the `production` GitHub environment to have
+required reviewers configured. It checks that the selected commit is on `main`
+and that its staging deployment, MCP Inspector, and live sign-in verification
+completed successfully. Do not dispatch a different SHA than the commit tested
+in staging.
+
+To roll back an application release, dispatch the promotion workflow with the
+previous staging-verified commit SHA. The deploy writes that release's tag to
+`image-tag.env`; do not edit `.env` or roll back the tag independently. Apply a
+database downgrade only when the migration explicitly supports it and the
+rollback plan has been reviewed; otherwise restore a compatible database
+backup before starting the old application. Never downgrade by guesswork.
 
 ## Resource monitoring and scale-up
 
@@ -309,11 +303,8 @@ migrations, and operator access. Watch Neon active connections alongside API
 latency and 5xx rates. Recalculate the service connection budget before
 changing connection limits.
 
-## Approval before anything goes live
+## Production safeguards
 
-Review and merge this PR, then separately approve the EC2 reuse/start and disk
-review, changing the stopped instance to t3.small, security group and Elastic IP
-changes, instance profile permissions, private GHCR package and read-only pull
-token, SSM SecureString population, Neon migration, DNS A record, and Vercel
-production environment/deployment. No AWS resource has been started, changed,
-or deleted as part of preparing this configuration.
+Production promotion is manual and requires the configured GitHub environment
+reviewers. The staging environment and its first deployment are described in
+`ops/runbooks/staging-deployment.md`.

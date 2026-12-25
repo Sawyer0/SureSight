@@ -1,0 +1,148 @@
+name: Deploy and verify staging
+
+on:
+  workflow_run:
+    workflows: [Publish backend image]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: suresight-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy-backend:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      STAGING_INSTANCE_ID: ${{ vars.SURESIGHT_STAGING_INSTANCE_ID }}
+      STAGING_RELEASE_BUCKET: ${{ vars.SURESIGHT_STAGING_RELEASE_BUCKET }}
+      INFISICAL_PROJECT_ID: ${{ vars.SURESIGHT_INFISICAL_PROJECT_ID }}
+      INFISICAL_MACHINE_IDENTITY_ID: ${{ vars.SURESIGHT_INFISICAL_MACHINE_IDENTITY_ID }}
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_STAGING_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Package and upload the staging release bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${AWS_REGION:?AWS_REGION is required}"
+          : "${STAGING_INSTANCE_ID:?SURESIGHT_STAGING_INSTANCE_ID is required}"
+          : "${STAGING_RELEASE_BUCKET:?SURESIGHT_STAGING_RELEASE_BUCKET is required}"
+          : "${INFISICAL_PROJECT_ID:?SURESIGHT_INFISICAL_PROJECT_ID is required}"
+          : "${INFISICAL_MACHINE_IDENTITY_ID:?SURESIGHT_INFISICAL_MACHINE_IDENTITY_ID is required}"
+          [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          bundle="${RUNNER_TEMP}/suresight-staging-${RELEASE_SHA}.tar.gz"
+          tar -czf "${bundle}" docker-compose.prod.yml docker-compose.staging.yml Caddyfile scripts/deploy_staging_runtime.sh
+          aws s3 cp "${bundle}" \
+            "s3://${STAGING_RELEASE_BUCKET}/releases/staging/${RELEASE_SHA}.tar.gz" --only-show-errors
+
+      - name: Deploy through Systems Manager
+        run: |
+          set -euo pipefail
+          python3 scripts/deploy_release_via_ssm.py \
+            --environment staging \
+            --region "${AWS_REGION}" \
+            --instance-id "${STAGING_INSTANCE_ID}" \
+            --release-bucket "${STAGING_RELEASE_BUCKET}" \
+            --release-sha "${RELEASE_SHA}" \
+            --infisical-project-id "${INFISICAL_PROJECT_ID}" \
+            --infisical-identity-id "${INFISICAL_MACHINE_IDENTITY_ID}"
+
+      - name: Verify staging API health and readiness
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-connrefused \
+            https://api.staging.suresight.app/healthz >/dev/null
+          curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-connrefused \
+            https://api.staging.suresight.app/readyz >/dev/null
+
+  deploy-web:
+    needs: deploy-backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+
+      - name: Install the pinned Vercel CLI
+        run: npm install --global vercel@69.10.0
+
+      - name: Build the staging deployment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          NEXT_PUBLIC_SURESIGHT_API_URL: https://api.staging.suresight.app
+        run: |
+          set -euo pipefail
+          : "${VERCEL_TOKEN:?VERCEL_TOKEN is required}"
+          : "${VERCEL_ORG_ID:?VERCEL_ORG_ID is required}"
+          : "${VERCEL_PROJECT_ID:?VERCEL_PROJECT_ID is required}"
+          vercel link --yes --scope "${VERCEL_ORG_ID}" --project "${VERCEL_PROJECT_ID}" --token "${VERCEL_TOKEN}"
+          vercel pull --yes --environment=preview --token "${VERCEL_TOKEN}"
+          vercel build --environment=preview --token "${VERCEL_TOKEN}"
+          vercel deploy --prebuilt --json --yes --token "${VERCEL_TOKEN}" > "${RUNNER_TEMP}/vercel-staging-deployment.json"
+          deployment_url="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print(d["url"])' "${RUNNER_TEMP}/vercel-staging-deployment.json")"
+          vercel alias set "${deployment_url}" staging.suresight.app --token "${VERCEL_TOKEN}"
+          curl --fail --silent --show-error --max-time 15 --retry 10 --retry-delay 5 \
+            https://staging.suresight.app/ >/dev/null
+
+  inspect-mcp:
+    needs: [deploy-backend, deploy-web]
+    uses: ./.github/workflows/mcp-staging-inspector.yml
+    with:
+      run_evals: false
+      checkout_ref: ${{ github.event.workflow_run.head_sha }}
+    secrets:
+      SURESIGHT_STAGING_PROFILE_TOKENS: ${{ secrets.SURESIGHT_STAGING_PROFILE_TOKENS }}
+
+  request-live-sign-in-code:
+    needs: [deploy-backend, deploy-web, inspect-mcp]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Request a code for the controlled staging inbox
+        env:
+          SURESIGHT_STAGING_API_URL: https://api.staging.suresight.app
+          SURESIGHT_STAGING_TEST_EMAIL: ${{ secrets.SURESIGHT_STAGING_TEST_EMAIL }}
+        run: python3 scripts/check_staging_auth_email.py
+
+  verify-live-sign-in:
+    name: Manual live email and session verification
+    needs: request-live-sign-in-code
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: staging-email-verification
+      url: https://staging.suresight.app/login
+    steps:
+      - run: echo 'Complete sign-in with the code in the controlled staging inbox before approving this gate.'

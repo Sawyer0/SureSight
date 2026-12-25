@@ -1,0 +1,125 @@
+name: Promote verified release to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full main commit SHA that passed the staging workflow.
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: suresight-production
+  cancel-in-progress: false
+
+jobs:
+  validate-input:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      RELEASE_SHA: ${{ inputs.release_sha }}
+    steps:
+      - name: Validate the release commit input
+        run: |
+          set -euo pipefail
+          [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+
+  promote:
+    needs: validate-input
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: https://app.suresight.app
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      RELEASE_SHA: ${{ inputs.release_sha }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      PRODUCTION_INSTANCE_ID: ${{ vars.SURESIGHT_PRODUCTION_INSTANCE_ID }}
+      RELEASE_BUCKET: ${{ vars.SURESIGHT_STAGING_RELEASE_BUCKET }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_sha }}
+          fetch-depth: 0
+
+      - name: Verify the selected main commit passed staging
+        run: |
+          set -euo pipefail
+          [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          git fetch origin main --no-tags
+          git merge-base --is-ancestor "${RELEASE_SHA}" FETCH_HEAD
+          result="$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/staging-deploy.yml/runs?head_sha=${RELEASE_SHA}&per_page=100" \
+            --jq 'any(.workflow_runs[]; .head_branch == "main" and .event == "workflow_run" and .status == "completed" and .conclusion == "success")')"
+          if [[ "${result}" != "true" ]]; then
+            printf '%s\n' 'The selected commit has no successful staging deployment, MCP inspection, and live sign-in verification.' >&2
+            exit 1
+          fi
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_PRODUCTION_PROMOTION_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Package and upload the approved production release bundle
+        run: |
+          set -euo pipefail
+          : "${PRODUCTION_INSTANCE_ID:?SURESIGHT_PRODUCTION_INSTANCE_ID is required}"
+          : "${RELEASE_BUCKET:?SURESIGHT_STAGING_RELEASE_BUCKET is required}"
+          bundle="${RUNNER_TEMP}/suresight-production-${RELEASE_SHA}.tar.gz"
+          tar -czf "${bundle}" docker-compose.prod.yml Caddyfile \
+            scripts/load_prod_env_from_ssm.py scripts/deploy_production_runtime.sh
+          aws s3 cp "${bundle}" \
+            "s3://${RELEASE_BUCKET}/releases/production/${RELEASE_SHA}.tar.gz" --only-show-errors
+
+      - name: Deploy the approved backend image through Systems Manager
+        run: |
+          set -euo pipefail
+          python3 scripts/deploy_release_via_ssm.py \
+            --environment production \
+            --region "${AWS_REGION}" \
+            --instance-id "${PRODUCTION_INSTANCE_ID}" \
+            --release-bucket "${RELEASE_BUCKET}" \
+            --release-sha "${RELEASE_SHA}"
+
+      - name: Record the successfully deployed production image tag
+        run: |
+          set -euo pipefail
+          aws ssm put-parameter --name /suresight/production/SURESIGHT_IMAGE_TAG \
+            --type String --value "sha-${RELEASE_SHA}" --overwrite --region "${AWS_REGION}" \
+            --query Version --output text >/dev/null
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+
+      - name: Install the pinned Vercel CLI
+        run: npm install --global vercel@69.10.0
+
+      - name: Deploy the same web commit to Vercel production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          NEXT_PUBLIC_SURESIGHT_API_URL: https://api.suresight.app
+        run: |
+          set -euo pipefail
+          : "${VERCEL_TOKEN:?VERCEL_TOKEN is required}"
+          : "${VERCEL_ORG_ID:?VERCEL_ORG_ID is required}"
+          : "${VERCEL_PROJECT_ID:?VERCEL_PROJECT_ID is required}"
+          vercel link --yes --scope "${VERCEL_ORG_ID}" --project "${VERCEL_PROJECT_ID}" --token "${VERCEL_TOKEN}"
+          vercel pull --yes --environment=production --token "${VERCEL_TOKEN}"
+          vercel build --prod --token "${VERCEL_TOKEN}"
+          vercel deploy --prebuilt --prod --yes --token "${VERCEL_TOKEN}"
+          curl --fail --silent --show-error --max-time 15 --retry 10 --retry-delay 5 \
+            https://app.suresight.app/ >/dev/null

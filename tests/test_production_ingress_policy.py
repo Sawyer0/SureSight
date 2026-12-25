@@ -75,7 +75,10 @@ def test_migration_is_one_off_and_caddy_forwards_required_callbacks_to_api() -> 
     assert "depends_on" not in compose["services"]["api"]
 
     caddyfile = CADDYFILE_PATH.read_text(encoding="utf-8")
-    assert "api.suresight.app" in caddyfile
+    assert "{$SURESIGHT_API_HOST}" in caddyfile
+    assert compose["services"]["caddy"]["environment"]["SURESIGHT_API_HOST"] == (
+        "api.suresight.app"
+    )
     assert "path /ring/token-exchange /webhooks/ring" in caddyfile
     assert caddyfile.count("reverse_proxy api:8080") == 2
     assert "reverse_proxy mcp:" not in caddyfile
