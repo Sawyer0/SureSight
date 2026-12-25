@@ -129,13 +129,15 @@ export function ActivityView() {
                     <p className="font-semibold text-ink">
                       {alert.camera_name}: {alert.message}
                     </p>
-                    <StatusBadge
-                      label={strings.alertHistoryTransition(alert.transition)}
-                      tone={transitionTone(alert.transition)}
-                    />
+                    {alert.transition !== "opened" && (
+                      <StatusBadge
+                        label={strings.alertHistoryTransition(alert.transition)}
+                        tone={transitionTone(alert.transition)}
+                      />
+                    )}
                   </div>
                   <p className="mt-1.5 tabular-nums text-sm text-inkMuted">
-                    {formatInHomeTimezone(alert.delivered_at, timeZone)} · {alert.channel}
+                    {formatInHomeTimezone(alert.delivered_at, timeZone)}
                   </p>
                 </li>
               ))}
