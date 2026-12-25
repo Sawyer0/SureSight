@@ -8,10 +8,8 @@ export default function NotFound() {
   return (
     <main className="page-shell py-12 sm:py-20">
       <div className="mx-auto flex max-w-md flex-col items-center text-center">
-        <div className="flex h-44 w-44 items-center justify-center rounded-pill bg-accentSoft">
-          <Mascot pose="lost" size={148} />
-        </div>
-        <p className="mt-5 tabular-nums text-xs font-bold uppercase tracking-[0.18em] text-accent">
+        <Mascot pose="lost" size={160} />
+        <p className="mt-4 tabular-nums text-xs font-bold uppercase tracking-[0.18em] text-accent">
           404
         </p>
         <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-ink">

@@ -248,16 +248,13 @@ input {
   display: flex;
   justify-content: center;
   align-items: center;
-  width: 152px;
-  height: 152px;
-  border-radius: var(--radius-pill);
-  background-color: var(--surface-subtle);
-  border: 1px solid var(--line);
+  width: 176px;
+  height: 176px;
 }
 
 .hero-mascot {
-  width: 132px;
-  height: 132px;
+  width: 176px;
+  height: 176px;
   object-fit: contain;
 }
 
@@ -1015,8 +1012,8 @@ input {
   }
 
   .hero-mascot {
-    width: 214px;
-    height: 214px;
+    width: 244px;
+    height: 244px;
   }
 
   .form-row {

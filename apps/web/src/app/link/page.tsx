@@ -137,10 +137,8 @@ function LinkPageContent() {
     <main className="page-shell py-8 sm:py-12">
       <div aria-labelledby="link-title" className="mx-auto max-w-xl">
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-36 w-36 items-center justify-center rounded-pill bg-accentSoft">
-            <Mascot decorative pose="lantern" size={124} />
-          </div>
-          <h1 className="mt-5 text-3xl font-bold tracking-tight text-ink sm:text-4xl" id="link-title">
+          <Mascot decorative pose="lantern" size={144} />
+          <h1 className="mt-4 text-3xl font-bold tracking-tight text-ink sm:text-4xl" id="link-title">
             {strings.linkTitle}
           </h1>
           <p className="mt-3 max-w-md text-base leading-7 text-inkMuted">{strings.linkDescription}</p>

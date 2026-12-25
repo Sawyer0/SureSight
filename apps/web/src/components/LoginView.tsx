@@ -50,10 +50,8 @@ export function LoginView() {
   return (
     <section aria-labelledby="login-title" className="mx-auto mt-6 max-w-sm px-2 sm:mt-12">
       <div className="flex flex-col items-center text-center">
-        <div className="flex h-36 w-36 items-center justify-center rounded-pill bg-accentSoft">
-          <Mascot decorative pose="wave" size={124} />
-        </div>
-        <h1 className="mt-5 text-3xl font-bold tracking-tight text-ink" id="login-title">
+        <Mascot decorative pose="wave" size={140} />
+        <h1 className="mt-4 text-3xl font-bold tracking-tight text-ink" id="login-title">
           {strings.loginTitle}
         </h1>
       </div>

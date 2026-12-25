@@ -60,7 +60,7 @@ export function HomeView() {
       <div aria-live="polite" className="mt-6 grid gap-6" role="status">
         <span className="sr-only">{strings.loading}</span>
         <div className="flex flex-col items-center gap-4 pt-4">
-          <Skeleton className="h-44 w-44 rounded-pill" />
+          <Skeleton className="h-40 w-40 rounded-card" />
           <Skeleton className="h-7 w-48" />
           <Skeleton className="h-5 w-64 max-w-full" />
         </div>
@@ -98,11 +98,9 @@ export function HomeView() {
 
   return (
     <section aria-label={strings.homeStatus} className="mt-4 grid gap-9 pb-4">
-      {/* Open-canvas Hero Pip stage */}
-      <div className="flex flex-col items-center gap-4 pt-2 text-center sm:pt-4">
-        <div className="relative flex h-44 w-44 items-center justify-center rounded-pill bg-accentSoft sm:h-48 sm:w-48">
-          <Mascot decorative pose={heroPose} size={156} />
-        </div>
+      {/* Open-canvas Hero Pip standing directly in the woodland scene */}
+      <div className="flex flex-col items-center gap-3 pt-2 text-center sm:pt-4">
+        <Mascot decorative pose={heroPose} size={172} />
         <div className="flex flex-col items-center gap-2">
           <h2 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">{status.name}</h2>
           <div className="flex flex-wrap items-center justify-center gap-2.5">

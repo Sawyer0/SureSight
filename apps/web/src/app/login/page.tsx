@@ -9,7 +9,7 @@ export default function LoginPage() {
         fallback={
           <div className="mx-auto mt-6 max-w-sm px-2 sm:mt-12">
             <div className="flex flex-col items-center gap-4">
-              <Skeleton className="h-36 w-36 rounded-pill" />
+              <Skeleton className="h-32 w-32 rounded-card" />
               <Skeleton className="h-7 w-48" />
               <Skeleton className="h-12 w-full" />
               <Skeleton className="h-12 w-full" />
