@@ -98,6 +98,32 @@ def test_wait_for_command_retries_a_transient_status_error(
     assert sleeps == [1.0]
 
 
+def test_wait_for_command_resets_transient_backoff_after_a_successful_poll(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    results: list[object] = [
+        deploy_release_via_ssm.TransientCommandStatusError("transient"),
+        "InProgress",
+        deploy_release_via_ssm.TransientCommandStatusError("transient"),
+        "Success",
+    ]
+    sleeps: list[float] = []
+
+    def status(*_args: object) -> str:
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        assert isinstance(result, str)
+        return result
+
+    monkeypatch.setattr(deploy_release_via_ssm, "command_status", status)
+    monkeypatch.setattr(deploy_release_via_ssm.time, "sleep", sleeps.append)
+    monkeypatch.setattr(deploy_release_via_ssm.random, "uniform", lambda *_args: 1.0)
+
+    assert deploy_release_via_ssm.wait_for_command("cmd-reset", "i-3", "us-east-1") == 0
+    assert sleeps == [1.0, deploy_release_via_ssm._POLL_INTERVAL_SECONDS, 1.0]
+
+
 def test_wait_for_command_reports_id_on_timeout_and_terminal_failure(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

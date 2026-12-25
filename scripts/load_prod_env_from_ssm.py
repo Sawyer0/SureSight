@@ -77,6 +77,7 @@ OPTIONAL_PARAMETERS = frozenset(
 )
 ALLOWED_PARAMETERS = REQUIRED_PARAMETERS | OPTIONAL_PARAMETERS
 PARAMETER_KEY_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*$")
+IMAGE_TAG_PATTERN = re.compile(r"^sha-[0-9a-f]{40}$")
 
 
 def parse_parameters(
@@ -84,6 +85,10 @@ def parse_parameters(
     parameter_path: str,
     image_tag_override: str | None = None,
 ) -> dict[str, str]:
+    if image_tag_override is not None and not IMAGE_TAG_PATTERN.fullmatch(image_tag_override):
+        raise ValueError(
+            "Image tag override must be sha- followed by 40 lowercase hexadecimal characters"
+        )
     parameters = (
         cast(dict[str, object], payload).get("Parameters") if isinstance(payload, dict) else None
     )
@@ -184,7 +189,7 @@ def main() -> int:
     args = parser.parse_args()
     if not args.path.startswith("/") or args.path == "/":
         parser.error("--path must be a non-root absolute Parameter Store path")
-    if args.image_tag is not None and not re.fullmatch(r"sha-[0-9a-f]{40}", args.image_tag):
+    if args.image_tag is not None and not IMAGE_TAG_PATTERN.fullmatch(args.image_tag):
         parser.error("--image-tag must be sha- followed by 40 lowercase hexadecimal characters")
 
     command = [

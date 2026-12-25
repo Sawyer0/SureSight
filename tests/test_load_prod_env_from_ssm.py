@@ -50,6 +50,16 @@ def test_parse_parameters_replaces_an_existing_tag_with_the_approved_tag() -> No
     assert values["SURESIGHT_IMAGE_TAG"] == "sha-" + "c" * 40
 
 
+@pytest.mark.parametrize("tag", ["latest", "sha-" + "A" * 40, "sha-" + "a" * 39])
+def test_parse_parameters_rejects_an_invalid_image_tag_override(tag: str) -> None:
+    with pytest.raises(ValueError, match="Image tag override"):
+        load_prod_env_from_ssm.parse_parameters(
+            parameter_payload(include_image_tag=False),
+            "/suresight/production",
+            tag,
+        )
+
+
 def test_main_writes_the_approved_tag_into_the_private_environment_file(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

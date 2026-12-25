@@ -194,9 +194,9 @@ Configure repository variables and secrets without putting values in Git:
 The Inspector runner needs the `staging-private` label, network access to the
 stack's private IP on port 8081, and access to the protected staging profile
 tokens. Keep those tokens scoped to the staging MCP installation.
-The Vercel project must use `apps/web` as its Root Directory. The workflows
-invoke Vercel from the repository root with `vercel --cwd apps/web`, matching the
-monorepo project root and avoiding path doubling.
+The Vercel project must use `apps/web` as its Root Directory. The workflows run
+Vercel CLI commands from the repository root without changing the CLI working
+directory; Vercel applies the configured project Root Directory.
 
 `AgentBedrockModelArn` must be a regional `foundation-model` ARN for the
 current `StagingInstanceRole` policy. The selected ARN is supplied during stack

@@ -170,6 +170,7 @@ def wait_for_command(
                 file=sys.stderr,
             )
             return 1
+        transient_attempt = 0
         if status == "Success":
             print("Systems Manager deployment completed successfully.")
             return 0

@@ -132,8 +132,16 @@ def test_release_deploys_use_environment_scoped_bundles_and_bounded_ssm_waits() 
     assert "NEXT_PUBLIC_SURESIGHT_API_URL: https://api.staging.suresight.app" in staging
     assert "NEXT_PUBLIC_SURESIGHT_API_URL: https://api.suresight.app" in production
     assert "working-directory: apps/web" not in staging + production
-    assert staging.count("--cwd apps/web") == 5
-    assert production.count("--cwd apps/web") == 4
+    assert "--cwd apps/web" not in staging + production
+    assert staging.count("vercel link ") == 1
+    assert staging.count("vercel pull ") == 1
+    assert staging.count("vercel build ") == 1
+    assert staging.count("vercel deploy ") == 1
+    assert staging.count("vercel alias set ") == 1
+    assert production.count("vercel link ") == 1
+    assert production.count("vercel pull ") == 1
+    assert production.count("vercel build ") == 1
+    assert production.count("vercel deploy ") == 1
     assert "workflow_run.event == 'push'" in staging
     assert "workflow_run.head_repository.full_name == github.repository" in staging
     assert "timeout-minutes: 30" in staging
