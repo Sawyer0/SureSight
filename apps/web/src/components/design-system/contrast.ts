@@ -19,10 +19,16 @@ function parseHexChannels(hex: string): [number, number, number] {
   if (!match) {
     throw new Error(`Expected 6-digit hex color, received "${hex}".`);
   }
+  const red = match[1];
+  const green = match[2];
+  const blue = match[3];
+  if (red === undefined || green === undefined || blue === undefined) {
+    throw new Error(`Expected 6-digit hex color, received "${hex}".`);
+  }
   return [
-    Number.parseInt(match[1], 16),
-    Number.parseInt(match[2], 16),
-    Number.parseInt(match[3], 16),
+    Number.parseInt(red, 16),
+    Number.parseInt(green, 16),
+    Number.parseInt(blue, 16),
   ];
 }
 
