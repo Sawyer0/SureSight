@@ -6,7 +6,9 @@ import base64
 import hmac
 import json
 from datetime import UTC, datetime
+from io import BytesIO
 from typing import cast
+from urllib.error import HTTPError
 from uuid import uuid4
 
 import pytest
@@ -135,10 +137,49 @@ def test_resend_provider_posts_local_subject_html_and_text() -> None:
     url, headers, body = transport.calls[0]
     assert url == "https://api.resend.com/emails"
     assert headers["Authorization"] == "Bearer test-key"
+    assert headers["User-Agent"] == "suresight/1.0 (+https://suresight.app)"
     payload = json.loads(body)
     assert payload["to"] == ["member@example.test"]
     assert payload["subject"] == "A camera was checked at home"
     assert "text" in payload and "html" in payload
+
+
+def test_resend_http_error_logs_status_and_returns_generic_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class FailingTransport(FakeTransport):
+        def post(self, url: str, headers: dict[str, str], body: bytes) -> bytes:
+            raise HTTPError(
+                url,
+                401,
+                "unauthorized",
+                {},
+                BytesIO(b'{"detail":"person@example.test Bearer synthetic-token"}'),
+            )
+
+    provider = ResendEmailProvider(
+        DeliveryProviderSettings(
+            environment="production",
+            email_provider="resend",
+            resend_api_key=SecretStr("test-key"),
+            resend_from="SureSight <updates@example.test>",
+        ),
+        FailingTransport(),
+    )
+
+    connection = cast(Connection[tuple[object, ...]], FakeConnection())
+    receipt = provider.send_code("person@example.test", "123456", connection)
+
+    assert receipt.state == "failed"
+    assert receipt.error_code == "email_provider_error"
+    assert "resend_http_error" in caplog.text
+    http_error_records = [
+        record for record in caplog.records if record.getMessage() == "resend_http_error"
+    ]
+    assert len(http_error_records) == 1
+    assert http_error_records[0].status == 401
+    assert "person@example.test" not in http_error_records[0].body
+    assert "synthetic-token" not in http_error_records[0].body
 
 
 def test_resend_provider_sends_local_sign_in_code_template() -> None:

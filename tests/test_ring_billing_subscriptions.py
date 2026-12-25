@@ -7,6 +7,7 @@ from typing import cast
 
 import pytest
 from pydantic import ValidationError
+from services.api.routes.ring_oauth import _covered_camera_ids
 
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from suresight_core.billing.subscriptions import (
@@ -17,8 +18,22 @@ from suresight_core.billing.subscriptions import (
     validate_subscription_payload,
 )
 from suresight_core.ring.client import RingClient
+from suresight_core.ring.device_discovery import RingCameraCandidate
 
 pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
+
+
+def test_planless_ring_emulator_camera_is_covered_only_outside_production() -> None:
+    """OpenSpec ring-device-coverage-and-billing: development emulators have no plan feed."""
+    camera = RingCameraCandidate(
+        ring_device_id="stickup_cam_mini_v3", location_id="emulator-home", name="Indoor Cam"
+    )
+    subscriptions = RingSubscriptionsResponse(data=[])
+
+    assert _covered_camera_ids(subscriptions, (camera,), "development") == frozenset(
+        {"stickup_cam_mini_v3"}
+    )
+    assert _covered_camera_ids(subscriptions, (camera,), "production") == frozenset()
 
 
 def test_stage4_task_1_1_reads_location_scoped_paid_and_trial_subscriptions() -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import cast
@@ -43,11 +44,13 @@ from services.api.web_sessions import issue_session_cookie
 from starlette.concurrency import run_in_threadpool
 
 from suresight_core.billing.coverage import cache_subscription_coverage
-from suresight_core.billing.subscriptions import fetch_ring_subscriptions
+from suresight_core.billing.subscriptions import RingSubscriptionsResponse, fetch_ring_subscriptions
 from suresight_core.db.refs import allocate_short_ref
+from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.crypto import decrypt_token, encrypt_token
 from suresight_core.ring.device_discovery import (
+    RingCameraCandidate,
     discover_camera_candidates,
     discover_cameras,
     validate_ring_account,
@@ -68,6 +71,7 @@ from suresight_core.ring.tokens import get_ring_token
 
 _RING_PASSWORDLESS_IP_LIMIT = 20
 _RING_PASSWORDLESS_NONCE_LIMIT = 5
+logger = logging.getLogger(__name__)
 
 
 def register_ring_oauth_routes(
@@ -185,7 +189,15 @@ class RingOAuthRoutes:
         now = datetime.now(UTC)
         validate_link_timestamp(body.time, now)
         try:
-            context = _load_claim_context(self.settings, self.ring_settings, body, user_id, now)
+            context = _load_claim_context(
+                self.settings,
+                self.ring_settings,
+                body,
+                user_id,
+                now,
+                include_claimed=True,
+                allow_active=True,
+            )
             access = decrypt_token(
                 self.ring_settings.token_keyring,
                 context.token.id,
@@ -195,7 +207,32 @@ class RingOAuthRoutes:
             )
             client = ring_client_with_access_token(self.ring_settings, access, context.link_id)
             candidates, subscriptions = await run_in_threadpool(_load_camera_candidates, client)
-            covered = subscriptions.covered_camera_ids(candidates)
+            active_location = _linked_location(self.settings, context.link_id)
+            selected_location = active_location or (
+                candidates[0].location_id if candidates else None
+            )
+            logger.info(
+                "ring_candidate_token_context",
+                extra={
+                    "token_source": "matched_nonce_exchange",
+                    "location_id": selected_location,
+                    "established_link_location": active_location is not None,
+                },
+            )
+            location_candidates = tuple(
+                camera for camera in candidates if camera.location_id == selected_location
+            )
+            covered = _covered_camera_ids(subscriptions, location_candidates, self.settings.app_env)
+            logger.info(
+                "ring_candidate_filter_counts",
+                extra={
+                    "location_count": len(location_candidates),
+                    "coverage_count": len(covered),
+                    "final_count": sum(
+                        camera.ring_device_id in covered for camera in location_candidates
+                    ),
+                },
+            )
             return CameraCandidatesResponse(
                 cameras=[
                     CameraCandidate(
@@ -203,13 +240,27 @@ class RingOAuthRoutes:
                         name=camera.name,
                         location_id=camera.location_id,
                     )
-                    for camera in candidates
+                    for camera in location_candidates
                     if camera.ring_device_id in covered
                 ]
             )
         except HTTPException:
             raise
+        except SureSightError as error:
+            logger.error("ring_candidate_lookup_failed", extra={"error_code": error.code})
+            raise HTTPException(
+                status_code=502, detail="Ring cameras could not be loaded. Please try again."
+            ) from error
         except ValueError as error:
+            validation_detail = (
+                error.errors(include_input=False)
+                if isinstance(error, ValidationError)
+                else type(error).__name__
+            )
+            logger.warning(
+                "ring_candidate_validation_failed",
+                extra={"validation_detail": validation_detail},
+            )
             raise HTTPException(
                 status_code=422, detail="Ring camera candidates are invalid"
             ) from error
@@ -224,7 +275,7 @@ class RingOAuthRoutes:
         )
         del link_id
         candidates, subscriptions = await run_in_threadpool(_load_camera_candidates, client)
-        covered = subscriptions.covered_camera_ids(candidates)
+        covered = _covered_camera_ids(subscriptions, candidates, self.settings.app_env)
         with connect(
             self.settings.database_url, autocommit=True, prepare_threshold=None
         ) as connection:
@@ -259,7 +310,7 @@ class RingOAuthRoutes:
             self.settings, self.ring_settings, home_id, user_id
         )
         candidates, subscriptions = await run_in_threadpool(_load_camera_candidates, client)
-        covered = subscriptions.covered_camera_ids(candidates)
+        covered = _covered_camera_ids(subscriptions, candidates, self.settings.app_env)
         selected = next(
             (
                 camera
@@ -339,7 +390,7 @@ class RingOAuthRoutes:
             candidates, subscriptions = await run_in_threadpool(
                 _load_camera_candidates, discovery_client
             )
-            covered = subscriptions.covered_camera_ids(candidates)
+            covered = _covered_camera_ids(subscriptions, candidates, self.settings.app_env)
             available_ids = {camera.ring_device_id for camera in candidates}
             if not camera_ids.issubset(covered) or not camera_ids.issubset(available_ids):
                 raise HTTPException(
@@ -399,6 +450,9 @@ def _load_claim_context(
     body: LinkRequest | CameraCandidatesRequest,
     user_id: UUID,
     now: datetime,
+    *,
+    include_claimed: bool = False,
+    allow_active: bool = False,
 ) -> RingLinkClaimContext:
     """Read the staged token and home metadata, then close the DB connection."""
     with connect(
@@ -412,10 +466,43 @@ def _load_claim_context(
             body.nonce,
             ring_settings.appstore_hmac_key.get_secret_value(),
             now,
+            include_claimed=include_claimed,
         )
         if token is None:
             raise HTTPException(status_code=400, detail="Ring link nonce is invalid")
-        return load_ring_link_claim_context(connection, body.home_id, user_id, token)
+        return load_ring_link_claim_context(
+            connection, body.home_id, user_id, token, allow_active=allow_active
+        )
+
+
+def _linked_location(settings: Settings, link_id: UUID) -> str | None:
+    """Return the established location for an idempotent retry of a link."""
+    with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
+        row = connection.execute(
+            "SELECT ring_location_id FROM app.ring_links WHERE id = %s AND status = 'active'",
+            (link_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    if not isinstance(row[0], str):
+        raise RuntimeError("Postgres returned an invalid Ring location ID")
+    return row[0]
+
+
+def _covered_camera_ids(
+    subscriptions: RingSubscriptionsResponse,
+    cameras: tuple[RingCameraCandidate, ...],
+    app_env: str,
+) -> frozenset[str]:
+    """Preserve fail-closed production coverage and support planless Ring emulators."""
+    covered = subscriptions.covered_camera_ids(cameras)
+    if app_env in {"local", "development", "test", "staging"} and not subscriptions.data:
+        logger.warning(
+            "ring_missing_subscription_plan_nonproduction",
+            extra={"environment": app_env, "device_count": len(cameras)},
+        )
+        return frozenset(camera.ring_device_id for camera in cameras)
+    return covered
 
 
 def _ring_user_email(payload: object) -> str:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -103,8 +104,10 @@ def _client(
 def test_ring_client_sends_required_headers_and_retries_transient_status(
     suresight_test_keys: SureSightTestKeys,
     ring_api: tuple[str, RingApiState],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Transient 5xx responses retry with bounded jitter and required headers."""
+    caplog.set_level(logging.INFO, logger="suresight_core.ring.client")
     endpoint, state = ring_api
     state.statuses = [503]
     waits: list[float] = []
@@ -117,7 +120,7 @@ def test_ring_client_sends_required_headers_and_retries_transient_status(
         lambda requested_link: "ring-access" if requested_link == link_id else "",
         sleep=waits.append,
         jitter=lambda lower, upper: upper,
-    ).request_json("GET", "/v1/devices")
+    ).request_json("GET", "/v1/devices?access_token=must-not-log")
 
     assert response == {"ok": True}
     assert len(state.headers) == 2
@@ -125,6 +128,10 @@ def test_ring_client_sends_required_headers_and_retries_transient_status(
     assert state.headers[0]["user-agent"] == "SureSight-Test/0.1.0"
     assert state.headers[0]["hardware_id"] == str(settings.hardware_id)
     assert waits == [0.01]
+    ring_records = [record for record in caplog.records if record.getMessage() == "ring_api_call"]
+    assert len(ring_records) == 2
+    assert all(record.path == "/v1/devices" for record in ring_records)
+    assert all(record.status in {200, 503} for record in ring_records)
 
 
 def test_ring_client_refreshes_request_headers_for_each_retry(
@@ -135,6 +142,8 @@ def test_ring_client_refreshes_request_headers_for_each_retry(
     tokens = iter(("first-token", "rotated-token"))
 
     class Response:
+        status = 200
+
         def __enter__(self) -> Response:
             return self
 
@@ -178,6 +187,8 @@ def test_ring_client_closes_http_error_before_retry(suresight_test_keys: SureSig
     error = HTTPError("https://ring.invalid/devices", 503, "unavailable", Message(), BytesIO(b""))
 
     class Response:
+        status = 200
+
         def __enter__(self) -> Response:
             return self
 
@@ -217,6 +228,8 @@ def test_oauth_authorization_code_exchange_uses_oauth_client_module(
     requests: list[Request] = []
 
     class Response:
+        status = 200
+
         def __enter__(self) -> Response:
             return self
 

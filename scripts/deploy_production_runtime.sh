@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly release_root=/opt/suresight-production/releases
+readonly release_root=/opt/suresight/SureSight
 readonly compose_file=docker-compose.prod.yml
 
 if [[ "${EUID}" -ne 0 ]]; then
@@ -14,7 +14,11 @@ if [[ ! "${image_tag}" =~ ^sha-[0-9a-f]{40}$ ]]; then
     printf '%s\n' 'The production release tag must be sha- followed by 40 lowercase hexadecimal characters.' >&2
     exit 1
 fi
-: "${AWS_REGION:?AWS_REGION is required}"
+if [[ -z "${AWS_REGION:-}" ]]; then
+    AWS_REGION=$(aws configure get region)
+fi
+: "${AWS_REGION:?AWS_REGION must be exported or configured in the AWS CLI}"
+export AWS_REGION
 
 release_dir="${release_root}/${image_tag}"
 if [[ ! -f "${release_dir}/${compose_file}" || ! -f "${release_dir}/scripts/load_prod_env_from_ssm.py" ]]; then

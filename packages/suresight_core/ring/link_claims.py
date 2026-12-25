@@ -49,6 +49,8 @@ def load_ring_link_claim_context(
     home_id: UUID,
     user_id: UUID,
     token: UnclaimedRingToken,
+    *,
+    allow_active: bool = False,
 ) -> RingLinkClaimContext:
     """Validate the staged account and holder identity in a short transaction."""
     with connection.transaction():
@@ -66,16 +68,22 @@ def load_ring_link_claim_context(
         if not isinstance(home[0], str) or not home[0]:
             raise SureSightError("CONFLICT", "The home owner needs a verified email address")
         existing = connection.execute(
-            "SELECT id, status FROM app.ring_links WHERE home_id = %s",
+            "SELECT id, status, ring_account_id FROM app.ring_links WHERE home_id = %s",
             (home_id,),
         ).fetchone()
         if existing is None:
             link_id = uuid4()
         else:
-            existing_id, status = existing
-            if not isinstance(existing_id, UUID) or not isinstance(status, str):
+            existing_id, status, ring_account_id = existing
+            if (
+                not isinstance(existing_id, UUID)
+                or not isinstance(status, str)
+                or not isinstance(ring_account_id, str)
+            ):
                 raise RuntimeError("Postgres returned an invalid Ring link identity")
-            if status == "active":
+            if status == "active" and (
+                not allow_active or ring_account_id != token.ring_account_id
+            ):
                 raise SureSightError("CONFLICT", "This home already has an active Ring link")
             link_id = existing_id
         return RingLinkClaimContext(token=token, link_id=link_id, owner_email=home[0])

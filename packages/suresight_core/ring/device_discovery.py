@@ -186,6 +186,10 @@ def discover_camera_candidates(client: RingClient) -> tuple[RingCameraCandidate,
         candidate = _camera_candidate(item, capabilities_by_id, seen)
         if candidate is not None:
             candidates.append(candidate)
+    logger.info(
+        "ring_device_filter_counts",
+        extra={"raw_device_count": len(raw_data), "device_type_count": len(candidates)},
+    )
     return tuple(candidates)
 
 

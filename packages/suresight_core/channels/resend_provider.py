@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 from datetime import UTC, date, datetime
 from typing import Protocol
 from urllib.error import HTTPError, URLError
@@ -15,9 +16,11 @@ from pydantic import BaseModel, ConfigDict
 
 from suresight_core.channels.delivery_types import Notification, ProviderReceipt
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
+from suresight_core.redaction import redact_sensitive_data
 
 _RESEND_EMAILS_URL = "https://api.resend.com/emails"
 _EMAIL_CAP = 100
+_logger = logging.getLogger(__name__)
 
 
 class HttpTransport(Protocol):
@@ -133,12 +136,22 @@ class ResendEmailProvider:
                 {
                     "Authorization": f"Bearer {self._api_key}",
                     "Content-Type": "application/json",
+                    "User-Agent": "suresight/1.0 (+https://suresight.app)",
                 },
                 payload,
             )
-        except (HTTPError, URLError, TimeoutError, RuntimeError):
+            return _provider_receipt(response)
+        except HTTPError as exc:
+            try:
+                raw_body = exc.read()[:300].decode("utf-8", "replace")
+            except OSError:
+                raw_body = ""
+            body = str(redact_sensitive_data(raw_body))
+            _logger.warning("resend_http_error", extra={"status": exc.code, "body": body})
             return ProviderReceipt("failed", error_code="email_provider_error")
-        return _provider_receipt(response)
+        except (URLError, TimeoutError, RuntimeError) as exc:
+            _logger.warning("resend_transport_error", extra={"exception_type": type(exc).__name__})
+            return ProviderReceipt("failed", error_code="email_provider_error")
 
     def status(self, provider_message_id: str) -> ProviderReceipt:
         """Avoid resending an email when provider outcome cannot be checked safely."""

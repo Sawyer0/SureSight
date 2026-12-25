@@ -51,6 +51,8 @@ def find_unclaimed_ring_token(
     nonce: str,
     signing_key: str,
     now: datetime,
+    *,
+    include_claimed: bool = False,
 ) -> UnclaimedRingToken | None:
     """Constant-time match a fresh Ring nonce against all unexpired account rows."""
     if not _NONCE_PATTERN.fullmatch(nonce):
@@ -60,10 +62,10 @@ def find_unclaimed_ring_token(
         SELECT id, ring_account_id, ring_location_id, access_token_enc,
                refresh_token_enc, key_version, access_expires_at
         FROM app.unclaimed_ring_tokens
-        WHERE claimed_at IS NULL AND expires_at > %s
+        WHERE (claimed_at IS NULL OR %s) AND expires_at > %s
         ORDER BY id
         """,
-        (now,),
+        (include_claimed, now),
     ).fetchall()
     match: UnclaimedRingToken | None = None
     multiple_matches = False
