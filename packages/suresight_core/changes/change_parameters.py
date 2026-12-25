@@ -38,6 +38,7 @@ CHANGE_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         ),
     ),
     "set_alert_preferences": (frozenset({"member_id", "channels"}), frozenset({"quiet_hours"})),
+    "set_package_wait_hours": (frozenset({"package_wait_hours"}), frozenset()),
     "undo": (frozenset({"change_id"}), frozenset()),
     "export_data": (frozenset(), frozenset()),
     "delete_all_data": (frozenset({"confirm_phrase"}), frozenset()),
@@ -100,6 +101,12 @@ def _validate_cross_fields(kind: str, values: Mapping[str, object]) -> None:
             "email",
         }:
             raise ChangeValidationError("Alert channels must be push or email")
+    if kind == "set_package_wait_hours":
+        wait_hours = values.get("package_wait_hours")
+        if type(wait_hours) is not int or wait_hours < 1 or wait_hours > 24:
+            raise ChangeValidationError(
+                "set_package_wait_hours.package_wait_hours must be between 1 and 24"
+            )
     if kind == "set_watch" and (values.get("at") is None) == (values.get("every_minutes") is None):
         raise ChangeValidationError("set_watch requires either at times or every_minutes")
     if kind == "set_camera_virtual_sensors":

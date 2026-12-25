@@ -12,6 +12,7 @@ from psycopg import Connection
 from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.changes.change_values import (
     boolean_param,
+    integer_param,
     string_list_param,
     string_param,
     uuid_from_text,
@@ -22,7 +23,11 @@ from suresight_core.changes.device_changes import (
     update_camera_virtual_sensors,
     update_device,
 )
-from suresight_core.changes.home_changes import set_storm_check, update_home
+from suresight_core.changes.home_changes import (
+    set_package_wait_hours,
+    set_storm_check,
+    update_home,
+)
 from suresight_core.changes.home_jobs import create_export, create_watch, queue_ring_unlink
 from suresight_core.changes.invitation_changes import create_invitation
 from suresight_core.changes.member_changes import (
@@ -234,6 +239,13 @@ def apply_home_change(
         if "time" in params:
             updates["nightly_sweep_time_local"] = params["time"]
         return update_home(connection, home_id, updates, now), True
+    if kind == "set_package_wait_hours":
+        return (
+            set_package_wait_hours(
+                connection, home_id, integer_param(params, "package_wait_hours"), now
+            ),
+            True,
+        )
     if kind == "set_storm_check":
         return set_storm_check(connection, home_id, params, now), True
     return None

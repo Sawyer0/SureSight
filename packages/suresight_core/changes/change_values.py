@@ -54,6 +54,13 @@ def boolean_param(params: Mapping[str, object], key: str) -> bool:
     return value
 
 
+def integer_param(params: Mapping[str, object], key: str) -> int:
+    value = params.get(key)
+    if type(value) is not int:
+        raise ChangeApplicationError("VALIDATION", f"The {key} parameter must be an integer")
+    return value
+
+
 def datetime_param(value: object) -> datetime:
     if not isinstance(value, str):
         raise ChangeApplicationError("VALIDATION", "The timestamp parameter is invalid")

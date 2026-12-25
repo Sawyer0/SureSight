@@ -78,3 +78,45 @@ def set_storm_check(
         }
     )
     return update_home(connection, home_id, updates, now)
+
+
+def reschedule_open_package_alerts(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    wait_hours: int,
+    now: datetime,
+) -> None:
+    """Recompute due times for open Package Waiting alerts and queued worker jobs."""
+    pending_alerts = connection.execute(
+        """UPDATE app.condition_alert_outbox AS outbox
+           SET due_at = incident.opened_at + (%s * INTERVAL '1 hour'), updated_at = %s
+           FROM app.condition_alert_incidents AS incident
+           WHERE outbox.incident_id = incident.id AND incident.home_id = %s
+             AND incident.condition = 'package_waiting' AND incident.status = 'open'
+             AND outbox.transition = 'opened' AND outbox.status IN ('queued', 'deferred')
+           RETURNING outbox.id, outbox.due_at""",
+        (wait_hours, now, home_id),
+    ).fetchall()
+    for outbox_id, due_at in pending_alerts:
+        if not isinstance(outbox_id, UUID) or not isinstance(due_at, datetime):
+            raise RuntimeError("Postgres returned an invalid package alert schedule")
+        connection.execute(
+            """UPDATE app.worker_jobs SET run_at = %s, updated_at = %s
+               WHERE kind = 'condition_alert_delivery' AND status = 'queued'
+                 AND idempotency_key = %s""",
+            (due_at, now, f"condition-alert:{outbox_id}"),
+        )
+
+
+def set_package_wait_hours(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    wait_hours: int,
+    now: datetime,
+) -> list[dict[str, object]]:
+    """Apply a confirmed package wait window and reschedule pending open alerts."""
+    if wait_hours < 1 or wait_hours > 24:
+        raise ChangeApplicationError("VALIDATION", "package_wait_hours must be between 1 and 24")
+    targets = update_home(connection, home_id, {"package_wait_hours": wait_hours}, now)
+    reschedule_open_package_alerts(connection, home_id, wait_hours, now)
+    return targets

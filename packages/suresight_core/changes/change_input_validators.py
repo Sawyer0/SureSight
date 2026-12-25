@@ -56,6 +56,7 @@ _VALUE_VALIDATORS: dict[str, Callable[[str, object], object]] = {
     "clips": validate_boolean,
     "can_look_in": validate_boolean,
     "wait_minutes": validate_integer,
+    "package_wait_hours": validate_integer,
     "every_minutes": validate_integer,
     "channels": validate_string_list,
     "days": validate_days,
