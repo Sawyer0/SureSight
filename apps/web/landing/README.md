@@ -15,7 +15,9 @@ Self-contained static site served on SureSight's public landing domain, complete
 - `unsubscribe.js` - Explicit `POST /waitlist/unsubscribe` submission logic.
 - `pages.js` - Shared season artwork and optional `contactEmail` wiring for Support, Privacy, and Terms pages.
 - `config.example.js` - Template for runtime `config.js`.
-- `package.json` - Local `npm run dev` script so running inside `apps/web/landing/` serves this static site instead of walking up to the Next.js app.
+- `build-config.mjs` - Generates gitignored `config.js` from environment variables during deploy.
+- `vercel.json` - Runs `npm run build` and serves the static directory on Vercel.
+- `package.json` - Local `npm run dev` and `npm run build` scripts inside `apps/web/landing/`.
 - `assets/` - Self-contained mascot and neutral icon copies synced from `apps/web/public/`.
 
 ## Setup & Local Preview
@@ -40,7 +42,14 @@ Self-contained static site served on SureSight's public landing domain, complete
 
 ## Deployment Notes
 
-Deploy `apps/web/landing/` to the existing frontend host mapped to the landing domain, generating `config.js` with `apiBaseUrl` (the API origin), `turnstileSiteKey` (the Cloudflare Turnstile site key), and optional `privacyUrl` / `contactEmail`. Configure the API with:
+Deploy `apps/web/landing/` as its own static Vercel project (Root Directory: `apps/web/landing`). `vercel.json` runs `npm run build` (`build-config.mjs`), which generates the gitignored `config.js` from these environment variables:
+
+- `LANDING_API_BASE_URL` (required, e.g. `https://api.suresight.app`)
+- `LANDING_TURNSTILE_SITE_KEY` (required; public Cloudflare Turnstile site key)
+- `LANDING_PRIVACY_URL` (optional)
+- `LANDING_CONTACT_EMAIL` (optional)
+
+Configure the API with:
 
 - `SURESIGHT_API_WAITLIST_ORIGIN`
 - `SURESIGHT_API_WAITLIST_TRUSTED_PROXIES`
