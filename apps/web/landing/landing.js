@@ -281,7 +281,16 @@
         return;
       }
       if (response.status === 400) {
-        setStatus(statusEl, config.turnstileSiteKey ? COPY.turnstileError : COPY.invalidEmail, "error");
+        const errorBody = await response.json().catch(() => null);
+        const errorCode =
+          errorBody && errorBody.detail && typeof errorBody.detail === "object"
+            ? errorBody.detail.code
+            : "";
+        setStatus(
+          statusEl,
+          errorCode === "turnstile_failed" ? COPY.turnstileError : COPY.invalidEmail,
+          "error"
+        );
         resetTurnstileWidgets();
         return;
       }

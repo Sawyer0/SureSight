@@ -200,78 +200,86 @@ def _join_endpoint(
             return {"status": "joined", "survey_token": issue_noop_survey_token(session_key, now)}
 
         client_ip = waitlist_client_ip(request, settings.waitlist_trusted_proxy_networks)
-        with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
-            with conn.transaction():
-                ip_ok = reserve_rate_limit(
-                    conn,
-                    "waitlist_ip",
-                    private_digest(session_key, client_ip),
-                    now,
-                    _IP_HOURLY_CAP,
+        with (
+            connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn,
+            conn.transaction(),
+        ):
+            ip_ok = reserve_rate_limit(
+                conn,
+                "waitlist_ip",
+                private_digest(session_key, client_ip),
+                now,
+                _IP_HOURLY_CAP,
+            )
+        if not ip_ok:
+            raise HTTPException(status_code=429, detail=_RATE_LIMIT_DETAIL)
+
+        if settings.turnstile_secret_key is not None:
+            secret = settings.turnstile_secret_key.get_secret_value()
+            if not verifier(body.turnstile_token, secret, client_ip):
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "code": "turnstile_failed",
+                        "message": "Please finish the quick check above and try again.",
+                    },
                 )
-            if not ip_ok:
-                raise HTTPException(status_code=429, detail=_RATE_LIMIT_DETAIL)
 
-            if settings.turnstile_secret_key is not None:
-                secret = settings.turnstile_secret_key.get_secret_value()
-                if not verifier(body.turnstile_token, secret, client_ip):
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Please finish the quick check above and try again.",
-                    )
+        survey_token = secrets.token_urlsafe(32)
+        unsubscribe_token = secrets.token_urlsafe(32)
+        survey_hash = waitlist_token_digest(session_key, "survey", survey_token)
+        unsubscribe_hash = waitlist_token_digest(session_key, "unsubscribe", unsubscribe_token)
 
-            survey_token = secrets.token_urlsafe(32)
-            unsubscribe_token = secrets.token_urlsafe(32)
-            survey_hash = waitlist_token_digest(session_key, "survey", survey_token)
-            unsubscribe_hash = waitlist_token_digest(session_key, "unsubscribe", unsubscribe_token)
-
-            with conn.transaction():
-                email_ok = reserve_rate_limit(
-                    conn,
-                    "waitlist_email",
-                    private_digest(session_key, body.email),
-                    now,
-                    _EMAIL_HOURLY_CAP,
-                )
-                if not email_ok:
-                    return {
-                        "status": "joined",
-                        "survey_token": issue_noop_survey_token(session_key, now),
-                    }
-                inserted = conn.execute(
-                    """INSERT INTO app.waitlist_signups (
-                           id, email, utm_source, utm_medium, utm_campaign, referrer,
-                           mascot_season, survey_token_hash, survey_token_expires_at,
-                           unsubscribe_token_hash, created_at, updated_at
-                       )
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                       ON CONFLICT (email) DO NOTHING
-                       RETURNING id""",
-                    (
-                        uuid4(),
-                        body.email,
-                        body.utm_source,
-                        body.utm_medium,
-                        body.utm_campaign,
-                        body.referrer,
-                        body.mascot_season,
-                        survey_hash,
-                        now + _SURVEY_TOKEN_LIFETIME,
-                        unsubscribe_hash,
-                        now,
-                        now,
-                    ),
-                ).fetchone()
-
-            if inserted is None:
+        with (
+            connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn,
+            conn.transaction(),
+        ):
+            email_ok = reserve_rate_limit(
+                conn,
+                "waitlist_email",
+                private_digest(session_key, body.email),
+                now,
+                _EMAIL_HOURLY_CAP,
+            )
+            if not email_ok:
                 return {
                     "status": "joined",
                     "survey_token": issue_noop_survey_token(session_key, now),
                 }
+            inserted = conn.execute(
+                """INSERT INTO app.waitlist_signups (
+                       id, email, utm_source, utm_medium, utm_campaign, referrer,
+                       mascot_season, survey_token_hash, survey_token_expires_at,
+                       unsubscribe_token_hash, created_at, updated_at
+                   )
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (email) DO NOTHING
+                   RETURNING id""",
+                (
+                    uuid4(),
+                    body.email,
+                    body.utm_source,
+                    body.utm_medium,
+                    body.utm_campaign,
+                    body.referrer,
+                    body.mascot_season,
+                    survey_hash,
+                    now + _SURVEY_TOKEN_LIFETIME,
+                    unsubscribe_hash,
+                    now,
+                    now,
+                ),
+            ).fetchone()
 
-            _send_confirmation_best_effort(
-                conn, settings, email_sender, body.email, unsubscribe_token, now.date()
-            )
+        if inserted is None:
+            return {
+                "status": "joined",
+                "survey_token": issue_noop_survey_token(session_key, now),
+            }
+
+        _send_confirmation_best_effort(
+            settings, email_sender, body.email, unsubscribe_token, now.date()
+        )
         return {"status": "joined", "survey_token": survey_token}
 
     return join_waitlist
@@ -336,32 +344,34 @@ def _unsubscribe_endpoint(
         session_key = require_session_key(key)
         now = datetime.now(UTC)
         client_ip = waitlist_client_ip(request, settings.waitlist_trusted_proxy_networks)
-        try:
-            parsed = WaitlistUnsubscribeRequest.model_validate(body)
-        except ValidationError:
-            raise HTTPException(
-                status_code=400, detail="A valid unsubscribe token is required"
-            ) from None
-        unsubscribe_hash = waitlist_token_digest(session_key, "unsubscribe", parsed.token)
-        with (
-            connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn,
-            conn.transaction(),
-        ):
-            if not reserve_rate_limit(
-                conn, "waitlist_ip", private_digest(session_key, client_ip), now, _IP_HOURLY_CAP
-            ):
-                raise HTTPException(status_code=429, detail=_RATE_LIMIT_DETAIL)
-            conn.execute(
-                "DELETE FROM app.waitlist_signups WHERE unsubscribe_token_hash = %s",
-                (unsubscribe_hash,),
-            )
+        with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
+            with conn.transaction():
+                if not reserve_rate_limit(
+                    conn,
+                    "waitlist_ip",
+                    private_digest(session_key, client_ip),
+                    now,
+                    _IP_HOURLY_CAP,
+                ):
+                    raise HTTPException(status_code=429, detail=_RATE_LIMIT_DETAIL)
+            try:
+                parsed = WaitlistUnsubscribeRequest.model_validate(body)
+            except ValidationError:
+                raise HTTPException(
+                    status_code=400, detail="A valid unsubscribe token is required"
+                ) from None
+            unsubscribe_hash = waitlist_token_digest(session_key, "unsubscribe", parsed.token)
+            with conn.transaction():
+                conn.execute(
+                    "DELETE FROM app.waitlist_signups WHERE unsubscribe_token_hash = %s",
+                    (unsubscribe_hash,),
+                )
         return {"status": "removed"}
 
     return unsubscribe_waitlist
 
 
 def _send_confirmation_best_effort(
-    mail_connection: Connection[tuple[object, ...]],
     settings: Settings,
     email_sender: WaitlistEmailSender | None,
     email: str,
@@ -374,13 +384,16 @@ def _send_confirmation_best_effort(
         f"{settings.waitlist_origin}/unsubscribe.html?token={quote(unsubscribe_token, safe='')}"
     )
     try:
-        receipt = email_sender.send_waitlist_confirmation(
-            email,
-            unsubscribe_url,
-            mail_connection,
-            daily_cap=settings.waitlist_email_daily_cap,
-            usage_day=usage_day,
-        )
+        with connect(
+            settings.database_url, autocommit=True, prepare_threshold=None
+        ) as mail_connection:
+            receipt = email_sender.send_waitlist_confirmation(
+                email,
+                unsubscribe_url,
+                mail_connection,
+                daily_cap=settings.waitlist_email_daily_cap,
+                usage_day=usage_day,
+            )
     except Exception:
         logger.exception("waitlist_confirmation_send_failed")
         return
