@@ -1,4 +1,4 @@
-api.suresight.app {
+{$SURESIGHT_API_HOST} {
 	@ring_callbacks path /ring/token-exchange /webhooks/ring
 	handle @ring_callbacks {
 		reverse_proxy api:8080

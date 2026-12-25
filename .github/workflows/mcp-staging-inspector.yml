@@ -1,6 +1,13 @@
 name: Staging MCP Inspector
 
 on:
+  workflow_call:
+    inputs:
+      run_evals:
+        description: Run the additional LangSmith evaluation after MCP inspection.
+        required: false
+        default: true
+        type: boolean
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:
@@ -23,6 +30,7 @@ jobs:
       - name: Inspect every role profile
         run: uv run python scripts/check_staging_inspector.py
       - name: Evaluate the recorded role and tool matrix
+        if: ${{ github.event_name != 'workflow_call' || inputs.run_evals }}
         env:
           AWS_REGION: ${{ vars.SURESIGHT_EVAL_AWS_REGION }}
           LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}

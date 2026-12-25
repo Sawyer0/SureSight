@@ -1,0 +1,361 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Isolated SureSight staging EC2 host and private media bucket.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC containing the selected public subnet and staging MCP Inspector runner.
+  PublicSubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Public subnet with a route to an internet gateway.
+  InspectorRunnerSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group of the private GitHub Actions MCP Inspector runner.
+  Ubuntu2404Amd64AmiId:
+    Type: AWS::EC2::Image::Id
+    Description: Canonical Ubuntu Server 24.04 LTS amd64 AMI ID for this region.
+  AgentBedrockModelArn:
+    Type: String
+    Description: Exact Bedrock foundation model ARN the staging agent may invoke.
+  GitHubRepository:
+    Type: String
+    Default: Sawyer0/SureSight
+    Description: Repository allowed to deploy main commits to staging.
+  ProductionInstanceId:
+    Type: AWS::EC2::Instance::Id
+    Description: Existing production instance controlled by the protected promotion workflow.
+  ProductionHostRoleArn:
+    Type: String
+    Description: Existing production instance role allowed to read release bundles from S3.
+
+Resources:
+  GitHubActionsOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+
+  StagingSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: SureSight staging ingress; MCP is private to its Inspector runner.
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: HTTPS API through Caddy
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - Description: HTTP for Caddy certificate issuance and redirect
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - Description: MCP Inspector access from the private runner only
+          IpProtocol: tcp
+          FromPort: 8081
+          ToPort: 8081
+          SourceSecurityGroupId: !Ref InspectorRunnerSecurityGroupId
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: suresight-staging
+        - Key: Environment
+          Value: staging
+
+  StagingMediaBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      Tags:
+        - Key: Environment
+          Value: staging
+
+  StagingReleaseBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireStagingReleaseBundles
+            Status: Enabled
+            ExpirationInDays: 30
+            Prefix: releases/
+      Tags:
+        - Key: Environment
+          Value: staging
+
+  StagingReleaseBucketProductionRead:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref StagingReleaseBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowProductionHostToReadReleaseBundles
+            Effect: Allow
+            Principal:
+              AWS: !Ref ProductionHostRoleArn
+            Action:
+              - s3:GetObject
+            Resource: !Sub ${StagingReleaseBucket.Arn}/releases/*
+
+  StagingInstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: staging-service-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: StagingMediaObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub ${StagingMediaBucket.Arn}/*
+              - Sid: StagingMediaBucketMetadata
+                Effect: Allow
+                Action:
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource: !GetAtt StagingMediaBucket.Arn
+              - Sid: StagingAgentModel
+                Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: !Ref AgentBedrockModelArn
+              - Sid: DownloadStagingReleaseBundles
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                Resource: !Sub ${StagingReleaseBucket.Arn}/releases/*
+      Tags:
+        - Key: Environment
+          Value: staging
+
+  StagingInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref StagingInstanceRole
+
+  StagingInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref Ubuntu2404Amd64AmiId
+      InstanceType: t3.small
+      CreditSpecification:
+        CPUCredits: standard
+      IamInstanceProfile: !Ref StagingInstanceProfile
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      NetworkInterfaces:
+        - AssociatePublicIpAddress: true
+          DeviceIndex: "0"
+          GroupSet:
+            - !Ref StagingSecurityGroup
+          SubnetId: !Ref PublicSubnetId
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: 30
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: false
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          fallocate -l 2G /swapfile
+          chmod 0600 /swapfile
+          mkswap /swapfile
+          swapon /swapfile
+          printf '%s\n' '/swapfile none swap sw 0 0' >> /etc/fstab
+          apt-get update
+          apt-get install -y --no-install-recommends awscli docker.io docker-compose-v2 nodejs npm snapd unzip
+          systemctl enable --now docker
+          npm install --global @infisical/cli@0.46.4
+          snap install amazon-ssm-agent --classic
+          systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent.service
+          install -d -o root -g root -m 0750 /opt/suresight-staging/releases
+      Tags:
+        - Key: Name
+          Value: suresight-staging
+        - Key: Environment
+          Value: staging
+
+  GitHubStagingDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !GetAtt GitHubActionsOidcProvider.Arn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:ref:refs/heads/main
+      Policies:
+        - PolicyName: deploy-staging-release
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: UploadReleaseBundle
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                Resource: !Sub ${StagingReleaseBucket.Arn}/releases/*
+              - Sid: UseRunShellScriptDocument
+                Effect: Allow
+                Action:
+                  - ssm:SendCommand
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript
+              - Sid: SendCommandToStagingHost
+                Effect: Allow
+                Action:
+                  - ssm:SendCommand
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${StagingInstance}
+                Condition:
+                  StringEquals:
+                    ssm:resourceTag/Environment: staging
+              - Sid: ReadDeploymentCommandStatus
+                Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                  - ssm:ListCommandInvocations
+                Resource: "*"
+      Tags:
+        - Key: Environment
+          Value: staging
+
+  GitHubProductionPromotionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !GetAtt GitHubActionsOidcProvider.Arn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:production
+      Policies:
+        - PolicyName: promote-verified-release
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: UploadProductionReleaseBundle
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                Resource: !Sub ${StagingReleaseBucket.Arn}/releases/*
+              - Sid: UpdateOnlyProductionImageTag
+                Effect: Allow
+                Action:
+                  - ssm:PutParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/suresight/production/SURESIGHT_IMAGE_TAG
+              - Sid: RunCommandsOnProductionHost
+                Effect: Allow
+                Action:
+                  - ssm:SendCommand
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ProductionInstanceId}
+              - Sid: ReadPromotionCommandStatus
+                Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                  - ssm:ListCommandInvocations
+                Resource: "*"
+      Tags:
+        - Key: Environment
+          Value: production
+
+  StagingElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref StagingInstance
+      Tags:
+        - Key: Name
+          Value: suresight-staging
+        - Key: Environment
+          Value: staging
+
+Outputs:
+  StagingInstanceId:
+    Description: Instance identifier for SSM deployment commands.
+    Value: !Ref StagingInstance
+  StagingElasticIpAddress:
+    Description: Address for the api.staging.suresight.app DNS A record.
+    Value: !Ref StagingElasticIp
+  StagingPrivateIpAddress:
+    Description: Private address reachable by the Inspector runner in the selected VPC.
+    Value: !GetAtt StagingInstance.PrivateIp
+  StagingMcpInspectorUrl:
+    Description: Private MCP URL for SURESIGHT_STAGING_MCP_URL.
+    Value: !Sub http://${StagingInstance.PrivateIp}:8081/mcp/
+  StagingMediaBucketName:
+    Description: Isolated bucket for staging media.
+    Value: !Ref StagingMediaBucket
+  StagingInstanceRoleArn:
+    Description: EC2 role ARN to allow in the Infisical AWS authentication policy.
+    Value: !GetAtt StagingInstanceRole.Arn
+  StagingDeployRoleArn:
+    Description: GitHub Actions role for pushing bundles and running SSM deploy commands.
+    Value: !GetAtt GitHubStagingDeployRole.Arn
+  StagingReleaseBucketName:
+    Description: Private bucket used for short-lived deployment bundles.
+    Value: !Ref StagingReleaseBucket
+  ProductionPromotionRoleArn:
+    Description: GitHub Actions role for the protected production promotion job.
+    Value: !GetAtt GitHubProductionPromotionRole.Arn

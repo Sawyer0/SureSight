@@ -1,0 +1,30 @@
+name: suresight-staging
+
+services:
+  api:
+    environment:
+      APP_ENV: staging
+      SURESIGHT_ENVIRONMENT: staging
+      SURESIGHT_API_APP_ORIGIN: https://staging.suresight.app
+
+  mcp:
+    environment:
+      APP_ENV: staging
+      SURESIGHT_ENVIRONMENT: staging
+      SURESIGHT_MCP_APP_ORIGIN: https://staging.suresight.app
+    ports:
+      - 8081:8080
+
+  agent:
+    environment:
+      APP_ENV: staging
+      SURESIGHT_ENVIRONMENT: staging
+
+  worker:
+    environment:
+      APP_ENV: staging
+      SURESIGHT_ENVIRONMENT: staging
+
+  caddy:
+    environment:
+      SURESIGHT_API_HOST: api.staging.suresight.app
