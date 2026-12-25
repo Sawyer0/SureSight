@@ -327,7 +327,7 @@ def _api_client(
     app = create_app(
         ApiSettings(
             database_url=database_url,
-            app_alembic_head="044_ring_passwordless_limits",
+            app_alembic_head="045_ring_passwordless_ip_scope",
             web_session_signing_key=web_session_signing_key,
         ),
         ring_settings=ring_settings,
@@ -518,10 +518,19 @@ def test_passwordless_session_applies_ip_limit_before_nonce_lookup(
         connection.execute(
             """INSERT INTO app.auth_rate_limits
                (scope, subject_hash, window_started_at, request_count)
-               VALUES ('ip', %s, %s, 20)""",
+               VALUES ('ring_ip', %s, %s, 20)""",
             (
                 private_digest(signing_key, source_host),
                 now.replace(minute=0, second=0, microsecond=0),
+            ),
+        )
+        connection.execute(
+            """INSERT INTO app.auth_rate_limits
+               (scope, subject_hash, window_started_at, request_count)
+               VALUES ('ring_ip', %s, %s, 1)""",
+            (
+                private_digest(signing_key, source_host),
+                now.replace(minute=0, second=0, microsecond=0) - timedelta(days=2),
             ),
         )
     with _api_client(
@@ -539,6 +548,54 @@ def test_passwordless_session_applies_ip_limit_before_nonce_lookup(
 
     assert response.status_code == 429
     assert state.profile_requests == profile_requests_after_exchange
+    with connect(database_url) as connection:
+        assert connection.execute(
+            """SELECT request_count FROM app.auth_rate_limits
+               WHERE scope = 'ring_ip' AND subject_hash = %s AND window_started_at = %s""",
+            (
+                private_digest(signing_key, source_host),
+                now.replace(minute=0, second=0, microsecond=0) - timedelta(days=2),
+            ),
+        ).fetchone() == (1,)
+
+
+def test_email_sign_in_ip_limit_does_not_block_ring_passwordless_session(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    new_ring_user_email: str,
+) -> None:
+    """OpenSpec ring-passwordless-linking: Ring and email IP buckets are independent."""
+    api_base_url, token_endpoint, state = ring_server
+    state.user_email = new_ring_user_email
+    user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    signing_key = suresight_test_keys.secret("web-session-signing").get_secret_value().encode()
+    source_host = "198.51.100.45"
+    now = datetime.now(UTC)
+    with connect(database_url) as connection:
+        connection.execute(
+            """INSERT INTO app.auth_rate_limits
+               (scope, subject_hash, window_started_at, request_count)
+               VALUES ('ip', %s, %s, 20)""",
+            (
+                private_digest(signing_key, source_host),
+                now.replace(minute=0, second=0, microsecond=0),
+            ),
+        )
+    with _api_client(
+        database_url,
+        settings,
+        user_id,
+        web_session_signing_key=suresight_test_keys.secret("web-session-signing"),
+        client_host=source_host,
+    ) as client:
+        _exchange(client)
+        response = _passwordless_session(client, settings)
+
+    assert response.status_code == 200, response.text
+    assert response.cookies.get(SESSION_COOKIE_NAME)
 
 
 def test_passwordless_session_applies_nonce_limit_before_ring_lookup(

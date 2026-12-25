@@ -25,6 +25,21 @@ describe("Ring camera selection page", () => {
     expect(routerMocks.replace).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "time=1780000000000",
+    "nonce=ring-nonce",
+    "time=1780000000000&nonce=",
+  ])("does not offer email sign-in for a partial Ring callback (%s)", async (query) => {
+    params = new URLSearchParams(query);
+    render(<LinkPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This page is missing the Ring authorization details. Return to Ring and try again.",
+    );
+    expect(screen.queryByRole("link", { name: "Try email sign-in instead" })).not.toBeInTheDocument();
+    expect(apiMocks.ringPasswordlessSession).not.toHaveBeenCalled();
+  });
+
   it("lists covered cameras and submits the holder’s checked selection", async () => {
     apiMocks.ringPasswordlessSession.mockResolvedValue({ user_id: "5c0e73c9-d714-4cca-8179-d4df8c039338" });
     apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home" });

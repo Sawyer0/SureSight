@@ -37,8 +37,9 @@ _POST_PACKAGE_REVISIONS = {
     "042_remove_checkin_sms_emergency",
     "043_change_review_preference",
     "044_ring_passwordless_limits",
+    "045_ring_passwordless_ip_scope",
 }
-_HEAD_REVISION = "044_ring_passwordless_limits"
+_HEAD_REVISION = "045_ring_passwordless_ip_scope"
 
 
 def _alembic_config() -> Config:

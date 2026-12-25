@@ -118,7 +118,7 @@ class RingOAuthRoutes:
         ):
             ip_allowed = reserve_rate_limit(
                 connection,
-                "ip",
+                "ring_ip",
                 private_digest(key, ip),
                 now,
                 _RING_PASSWORDLESS_IP_LIMIT,

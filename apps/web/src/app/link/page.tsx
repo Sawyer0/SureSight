@@ -32,6 +32,7 @@ function LinkPageContent() {
   const nonce = params.get("nonce");
   const time = useMemo(() => timeValue !== null && /^\d+$/.test(timeValue) ? Number(timeValue) : null, [timeValue]);
   const stagedSelection = time !== null || nonce !== null;
+  const canUseEmailFallback = time !== null && nonce !== null && nonce.length > 0;
   const [homeId, setHomeId] = useState<string | null>(null);
   const [cameras, setCameras] = useState<CameraOption[]>([]);
   const [managedCameras, setManagedCameras] = useState<ManagedCameraOption[]>([]);
@@ -154,7 +155,7 @@ function LinkPageContent() {
     </>}
     {complete && <p className="mt-6 rounded-xl bg-accentSoft p-4 text-sm" role="status">{strings.ringSelectionComplete}</p>}
     {error && <p className="mt-5 text-sm text-red-700" role="alert">{error}</p>}
-    {stagedSelection && error && <a className="button button-secondary mt-3 inline-flex" href={manualSignInHref}>{strings.ringPasswordlessFallback}</a>}
+    {canUseEmailFallback && error && <a className="button button-secondary mt-3 inline-flex" href={manualSignInHref}>{strings.ringPasswordlessFallback}</a>}
     <p className="mt-5 rounded-xl bg-accentSoft p-4 text-sm leading-6 text-ink" role="status">{strings.linkNotice}</p>
   </section></main>;
 }
