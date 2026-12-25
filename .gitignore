@@ -33,6 +33,7 @@ out/
 dist/
 playwright-report/
 test-results/
+apps/web/landing/config.js
 
 # OS & editor
 .DS_Store
