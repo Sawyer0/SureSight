@@ -25,7 +25,7 @@ fi
 install -d -o root -g root -m 0750 /etc/suresight
 python3 "${release_dir}/scripts/load_prod_env_from_ssm.py" \
     --path /suresight/production --region "${AWS_REGION}" \
-    --output /etc/suresight/.env
+    --output /etc/suresight/.env --image-tag "${image_tag}"
 chown root:root /etc/suresight/.env
 chmod 0600 /etc/suresight/.env
 export SURESIGHT_IMAGE_TAG="${image_tag}"
@@ -33,7 +33,8 @@ export SURESIGHT_IMAGE_TAG="${image_tag}"
 readonly compose=(docker compose --project-name suresight \
     --env-file /etc/suresight/.env \
     --file "${release_dir}/${compose_file}")
-readonly auth_dir=$(mktemp -d /run/suresight-production-docker-auth.XXXXXX)
+auth_dir=$(mktemp -d /run/suresight-production-docker-auth.XXXXXX)
+readonly auth_dir
 chmod 0700 "${auth_dir}"
 export DOCKER_CONFIG="${auth_dir}"
 trap 'rm -rf "${auth_dir}"' EXIT
@@ -52,8 +53,8 @@ unset registry_token
 "${compose[@]}" --profile ops run --rm --pull never migrate
 "${compose[@]}" up --detach --remove-orphans --no-build --pull never
 
-curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-connrefused \
+curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-all-errors --retry-connrefused \
     https://api.suresight.app/healthz >/dev/null
-curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-connrefused \
+curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-all-errors --retry-connrefused \
     https://api.suresight.app/readyz >/dev/null
 "${compose[@]}" ps

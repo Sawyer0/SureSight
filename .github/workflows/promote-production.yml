@@ -17,7 +17,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-input:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      RELEASE_SHA: ${{ inputs.release_sha }}
+    steps:
+      - name: Validate the release commit input
+        run: |
+          set -euo pipefail
+          [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+
   promote:
+    needs: validate-input
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -64,7 +76,6 @@ jobs:
           set -euo pipefail
           : "${PRODUCTION_INSTANCE_ID:?SURESIGHT_PRODUCTION_INSTANCE_ID is required}"
           : "${RELEASE_BUCKET:?SURESIGHT_STAGING_RELEASE_BUCKET is required}"
-          tag="sha-${RELEASE_SHA}"
           bundle="${RUNNER_TEMP}/suresight-production-${RELEASE_SHA}.tar.gz"
           tar -czf "${bundle}" docker-compose.prod.yml Caddyfile \
             scripts/load_prod_env_from_ssm.py scripts/deploy_production_runtime.sh
@@ -96,7 +107,6 @@ jobs:
         run: npm install --global vercel@69.10.0
 
       - name: Deploy the same web commit to Vercel production
-        working-directory: apps/web
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
@@ -107,10 +117,9 @@ jobs:
           : "${VERCEL_TOKEN:?VERCEL_TOKEN is required}"
           : "${VERCEL_ORG_ID:?VERCEL_ORG_ID is required}"
           : "${VERCEL_PROJECT_ID:?VERCEL_PROJECT_ID is required}"
-          vercel link --yes --scope "${VERCEL_ORG_ID}" --project "${VERCEL_PROJECT_ID}" --token "${VERCEL_TOKEN}"
-          vercel pull --yes --environment=production --token "${VERCEL_TOKEN}"
-          vercel build --prod --token "${VERCEL_TOKEN}"
-          vercel deploy --prebuilt --prod --json --yes --token "${VERCEL_TOKEN}" \
-            > "${RUNNER_TEMP}/vercel-production-deployment.json"
+          vercel --cwd apps/web link --yes --scope "${VERCEL_ORG_ID}" --project "${VERCEL_PROJECT_ID}" --token "${VERCEL_TOKEN}"
+          vercel --cwd apps/web pull --yes --environment=production --token "${VERCEL_TOKEN}"
+          vercel --cwd apps/web build --prod --token "${VERCEL_TOKEN}"
+          vercel --cwd apps/web deploy --prebuilt --prod --yes --token "${VERCEL_TOKEN}"
           curl --fail --silent --show-error --max-time 15 --retry 10 --retry-delay 5 \
             https://app.suresight.app/ >/dev/null

@@ -16,7 +16,9 @@ Parameters:
     Description: Canonical Ubuntu Server 24.04 LTS amd64 AMI ID for this region.
   AgentBedrockModelArn:
     Type: String
-    Description: Exact Bedrock foundation model ARN the staging agent may invoke.
+    Description: Exact regional foundation-model ARN the staging agent may invoke. Cross-region inference profiles need additional IAM resources.
+    AllowedPattern: '^arn:aws:bedrock:[a-z0-9-]+::foundation-model/.+$'
+    ConstraintDescription: Provide a regional foundation-model ARN, not an inference profile ARN.
   GitHubRepository:
     Type: String
     Default: Sawyer0/SureSight
@@ -115,7 +117,8 @@ Resources:
           - Id: ExpireStagingReleaseBundles
             Status: Enabled
             ExpirationInDays: 30
-            Prefix: releases/
+            Filter:
+              Prefix: releases/
       Tags:
         - Key: Environment
           Value: staging
@@ -222,9 +225,17 @@ Resources:
           swapon /swapfile
           printf '%s\n' '/swapfile none swap sw 0 0' >> /etc/fstab
           apt-get update
-          apt-get install -y --no-install-recommends awscli docker.io docker-compose-v2 nodejs npm snapd unzip
+          apt-get install -y --no-install-recommends awscli ca-certificates curl docker.io docker-compose-v2 snapd unzip
           systemctl enable --now docker
-          npm install --global @infisical/cli@0.46.4
+          infisical_package=infisical_0.46.4_linux_amd64.deb
+          curl --fail --silent --show-error --location \
+            "https://github.com/Infisical/cli/releases/download/v0.46.4/${!infisical_package}" \
+            --output "/tmp/${!infisical_package}"
+          printf '%s  %s\n' \
+            '1b4acc884206522fffb5424383ac1a694ca6ee7c5bd6c1fb9f9519dabeb030d0' \
+            "/tmp/${!infisical_package}" | sha256sum --check --status
+          apt-get install -y --no-install-recommends "/tmp/${!infisical_package}"
+          rm -f "/tmp/${!infisical_package}"
           snap install amazon-ssm-agent --classic
           systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent.service
           install -d -o root -g root -m 0750 /opt/suresight-staging/releases

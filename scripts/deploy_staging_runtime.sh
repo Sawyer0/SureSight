@@ -32,7 +32,8 @@ if [[ "${1:-}" == "--runtime" ]]; then
     readonly compose=(docker compose --project-name suresight-staging \
         --file "${release_dir}/${compose_base}" \
         --file "${release_dir}/${compose_stage}")
-    readonly auth_dir=$(mktemp -d /run/suresight-staging-docker-auth.XXXXXX)
+    auth_dir=$(mktemp -d /run/suresight-staging-docker-auth.XXXXXX)
+    readonly auth_dir
     chmod 0700 "${auth_dir}"
     export DOCKER_CONFIG="${auth_dir}"
     trap 'rm -rf "${auth_dir}"' EXIT
@@ -46,9 +47,9 @@ if [[ "${1:-}" == "--runtime" ]]; then
     "${compose[@]}" --profile ops run --rm --pull never migrate
     "${compose[@]}" up --detach --remove-orphans --no-build --pull never
 
-    curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-connrefused \
+    curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-all-errors --retry-connrefused \
         https://api.staging.suresight.app/healthz >/dev/null
-    curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-connrefused \
+    curl --fail --silent --show-error --max-time 15 --retry 12 --retry-delay 5 --retry-all-errors --retry-connrefused \
         https://api.staging.suresight.app/readyz >/dev/null
     "${compose[@]}" ps
     exit 0

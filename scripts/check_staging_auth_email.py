@@ -16,7 +16,16 @@ def main() -> None:
         raise SystemExit("Staging API URL and controlled inbox configuration are required.")
 
     parsed_url = urlparse(api_url)
-    if parsed_url.scheme != "https" or parsed_url.hostname != "api.staging.suresight.app":
+    if (
+        parsed_url.scheme != "https"
+        or parsed_url.hostname != "api.staging.suresight.app"
+        or parsed_url.port is not None
+        or parsed_url.username is not None
+        or parsed_url.password is not None
+        or parsed_url.path not in {"", "/"}
+        or parsed_url.query
+        or parsed_url.fragment
+    ):
         raise SystemExit("The authentication email check is restricted to the staging API host.")
 
     request = Request(

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
+from email.message import Message
+from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
 import pytest
@@ -12,7 +14,8 @@ from scripts import check_staging_auth_email
 
 
 class ResponseStub:
-    status = 202
+    def __init__(self, status: int = 202) -> None:
+        self.status = status
 
     def __enter__(self) -> ResponseStub:
         return self
@@ -61,4 +64,81 @@ def test_staging_auth_email_check_rejects_production_api(
     monkeypatch.setenv("SURESIGHT_STAGING_TEST_EMAIL", "controlled@example.test")
 
     with pytest.raises(SystemExit, match="restricted to the staging API host"):
+        check_staging_auth_email.main()
+
+
+@pytest.mark.parametrize(
+    "api_url",
+    [
+        "http://api.staging.suresight.app",
+        "https://api.staging.suresight.app:8443",
+        "https://user@api.staging.suresight.app",
+        "https://user:password@api.staging.suresight.app",
+        "https://api.staging.suresight.app/other",
+        "https://api.staging.suresight.app?next=/auth/login",
+        "https://api.staging.suresight.app#fragment",
+    ],
+)
+def test_staging_auth_email_check_rejects_non_root_api_urls(
+    monkeypatch: pytest.MonkeyPatch,
+    api_url: str,
+) -> None:
+    monkeypatch.setenv("SURESIGHT_STAGING_API_URL", api_url)
+    monkeypatch.setenv("SURESIGHT_STAGING_TEST_EMAIL", "controlled@example.test")
+
+    with pytest.raises(SystemExit, match="restricted to the staging API host"):
+        check_staging_auth_email.main()
+
+
+def test_staging_auth_email_check_rejects_non_202_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def accepted_status_wrong(*_args: object, **_kwargs: object) -> ResponseStub:
+        return ResponseStub(status=200)
+
+    monkeypatch.setattr(
+        check_staging_auth_email,
+        "urlopen",
+        accepted_status_wrong,
+    )
+    with configured_staging_email(monkeypatch), pytest.raises(SystemExit, match="was not accepted"):
+        check_staging_auth_email.main()
+
+
+def test_staging_auth_email_check_reports_http_errors_without_response_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def raise_http_error(*_args: object, **_kwargs: object) -> ResponseStub:
+        raise HTTPError(
+            "https://api.staging.suresight.app/auth/login",
+            503,
+            "unavailable",
+            Message(),
+            None,
+        )
+
+    monkeypatch.setattr(
+        check_staging_auth_email,
+        "urlopen",
+        raise_http_error,
+    )
+    with configured_staging_email(monkeypatch), pytest.raises(SystemExit, match="HTTP 503"):
+        check_staging_auth_email.main()
+
+
+def test_staging_auth_email_check_reports_network_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def raise_network_error(*_args: object, **_kwargs: object) -> ResponseStub:
+        raise URLError("connection refused")
+
+    monkeypatch.setattr(
+        check_staging_auth_email,
+        "urlopen",
+        raise_network_error,
+    )
+    with (
+        configured_staging_email(monkeypatch),
+        pytest.raises(SystemExit, match="could not reach the API"),
+    ):
         check_staging_auth_email.main()

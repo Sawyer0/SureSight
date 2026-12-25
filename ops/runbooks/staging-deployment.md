@@ -25,6 +25,13 @@ GitHub deployment roles, and a 2 GiB swap file. The GitHub OIDC provider is
 created by the template;
 the account inspection found no existing provider.
 
+CloudFormation `CREATE_COMPLETE` means the instance resource launched; it does
+not mean UserData finished installing Docker, Compose, Infisical, and the SSM
+agent. Before the first deploy, wait for the instance to appear Online in SSM
+and verify `sudo cloud-init status --wait` completes successfully. Check
+`docker --version`, `docker compose version`, `infisical --version`, and
+`snap.amazon-ssm-agent.amazon-ssm-agent.service` before relying on the host.
+
 Use the existing staging VPC and public subnet only after confirming the
 subnet routes to an Internet Gateway. Set `InspectorRunnerSecurityGroupId` to
 the security group of the existing self-hosted runner that carries the
@@ -96,7 +103,7 @@ environment. The instance uses that role directly; do not create a static
 Infisical token. Store the following required Compose values in the folder,
 using the names as written:
 
-- `AWS_REGION`, `SURESIGHT_IMAGE_TAG`, `SURESIGHT_APP_ALEMBIC_HEAD`,
+- `AWS_REGION`, `SURESIGHT_APP_ALEMBIC_HEAD`,
   `SURESIGHT_MEDIA_S3_BUCKET`, `SURESIGHT_API_APP_ORIGIN`.
 - `DATABASE_URL_DIRECT`, `SURESIGHT_API_DATABASE_URL`,
   `SURESIGHT_API_ACCOUNT_PURGE_DATABASE_URL`,
@@ -134,15 +141,27 @@ using the names as written:
 `SURESIGHT_RING_DEVELOPER_ACCESS_TOKEN` is a local development-only value from
 `.env.example`; do not configure it in staging or production.
 
-Set `SURESIGHT_IMAGE_TAG` to the `sha-<commit>` tag for each workflow run. The
-staging runtime passes the image SHA as a local environment value to Infisical;
-all other application configuration comes from the staging folder. The host
-uses Ubuntu's `awscli` only for `aws s3 cp` to fetch the release bundle. The
-GitHub runner uses the shared deploy helper for SSM commands and polls command
-status with a finite deadline instead of the 100-second default waiter. The
-instance currently installs Infisical CLI 0.46.4 through npm; Node.js engine
-compatibility for Ubuntu 24.04's packaged Node version has not been verified,
-so confirm `node --version` and `infisical --version` on first staging setup.
+The staging workflow passes the image SHA as a local environment value to
+Infisical; do not store `SURESIGHT_IMAGE_TAG` in the Infisical folder. All other
+application configuration comes from the staging folder. The host
+uses Ubuntu's AWS CLI v1 for `aws s3 cp` and production Parameter Store reads
+(`ssm get-parameter` and `ssm get-parameters-by-path`). AWS CLI v1 documents
+the options used by these calls in its [`s3 cp`](https://docs.aws.amazon.com/cli/v1/reference/s3/cp.html),
+[`ssm get-parameter`](https://docs.aws.amazon.com/cli/v1/reference/ssm/get-parameter.html),
+and [`ssm get-parameters-by-path`](https://docs.aws.amazon.com/cli/v1/reference/ssm/get-parameters-by-path.html)
+references. The GitHub runner uses the shared deploy helper for SSM commands
+and polls command status with a finite deadline instead of the 100-second
+default waiter. The
+instance installs the standalone Infisical CLI 0.46.4 amd64 Debian release
+asset after verifying its pinned SHA256, so it does not depend on Ubuntu's
+packaged Node version or a moving apt repository. The pinned Vercel CLI runs in
+the workflow's Node 22.23.4 environment.
+The staging deploy workflow serializes the entire run, including manual inbox
+approval. GitHub Actions keeps one running and one pending run per concurrency
+group; a newer main commit can replace the pending run. Only the latest pending
+commit is guaranteed a staging verification. Complete the running approval
+promptly and confirm the desired commit has a successful staging run before
+promoting it.
 Keep production Ring, Alexa, database, Resend, and signing credentials out of
 this environment. The Ring staging endpoints/credentials must be registered
 separately before Ring linking can be tested here.
@@ -158,6 +177,8 @@ Configure repository variables and secrets without putting values in Git:
 | Repository variables | `SURESIGHT_STAGING_RELEASE_BUCKET` | CloudFormation bucket output |
 | Repository variables | `SURESIGHT_INFISICAL_PROJECT_ID` | Staging Infisical project ID |
 | Repository variables | `SURESIGHT_INFISICAL_MACHINE_IDENTITY_ID` | Staging AWS-auth machine identity ID |
+| Repository variables | `VERCEL_ORG_ID` | Vercel team or organization ID |
+| Repository variables | `VERCEL_PROJECT_ID` | Vercel project ID for the Next.js app |
 | Repository variables | `SURESIGHT_STAGING_MCP_URL` | Private URL from stack output, `http://<private-ip>:8081/mcp/` |
 | Repository variables | `SURESIGHT_EVAL_AWS_REGION` and eval settings | Current Inspector evaluation settings |
 | Repository secret | `AWS_STAGING_DEPLOY_ROLE_ARN` | CloudFormation staging deploy role output |
@@ -173,6 +194,16 @@ Configure repository variables and secrets without putting values in Git:
 The Inspector runner needs the `staging-private` label, network access to the
 stack's private IP on port 8081, and access to the protected staging profile
 tokens. Keep those tokens scoped to the staging MCP installation.
+The Vercel project must use `apps/web` as its Root Directory. The workflows
+invoke Vercel from the repository root with `vercel --cwd apps/web`, matching the
+monorepo project root and avoiding path doubling.
+
+`AgentBedrockModelArn` must be a regional `foundation-model` ARN for the
+current `StagingInstanceRole` policy. The selected ARN is supplied during stack
+provisioning and is not present in this repository. If it is a cross-region
+inference profile instead, add permission for the profile ARN and each
+destination foundation-model ARN before provisioning; the current policy is
+not sufficient for cross-region inference.
 
 ## Deploy, promote, and recover
 
@@ -186,9 +217,12 @@ tokens. Keep those tokens scoped to the staging MCP installation.
    `staging-email-verification` job only after the authenticated session works.
 4. Dispatch **Promote verified release to production** from `main`, entering
    the exact full commit SHA shown by the successful staging workflow. The
-  backend deployment must pass health checks before the production image tag
-  is updated in Parameter Store. The `production` environment reviewer
-  approval is the final release gate.
+   backend deployment must pass health checks before the production image tag
+   is updated in Parameter Store. The promotion passes that approved tag
+   directly to the SSM loader, so the first deploy does not require a preseeded
+   tag. The generated host `.env` also receives the approved tag before Compose
+   starts, keeping manual Compose restarts aligned with the running release.
+   The `production` environment reviewer approval is the final release gate.
 5. Check both production health endpoints and the web app after promotion.
 
 To roll back application code, dispatch the promotion workflow for a prior

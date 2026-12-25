@@ -16,7 +16,9 @@ jobs:
   deploy-backend:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main'
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -77,6 +79,7 @@ jobs:
   deploy-web:
     needs: deploy-backend
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,7 +93,6 @@ jobs:
         run: npm install --global vercel@69.10.0
 
       - name: Build the staging deployment
-        working-directory: apps/web
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
@@ -101,12 +103,12 @@ jobs:
           : "${VERCEL_TOKEN:?VERCEL_TOKEN is required}"
           : "${VERCEL_ORG_ID:?VERCEL_ORG_ID is required}"
           : "${VERCEL_PROJECT_ID:?VERCEL_PROJECT_ID is required}"
-          vercel link --yes --scope "${VERCEL_ORG_ID}" --project "${VERCEL_PROJECT_ID}" --token "${VERCEL_TOKEN}"
-          vercel pull --yes --environment=preview --token "${VERCEL_TOKEN}"
-          vercel build --environment=preview --token "${VERCEL_TOKEN}"
-          vercel deploy --prebuilt --json --yes --token "${VERCEL_TOKEN}" > "${RUNNER_TEMP}/vercel-staging-deployment.json"
+          vercel --cwd apps/web link --yes --scope "${VERCEL_ORG_ID}" --project "${VERCEL_PROJECT_ID}" --token "${VERCEL_TOKEN}"
+          vercel --cwd apps/web pull --yes --environment=preview --token "${VERCEL_TOKEN}"
+          vercel --cwd apps/web build --environment=preview --token "${VERCEL_TOKEN}"
+          vercel --cwd apps/web deploy --prebuilt --json --yes --token "${VERCEL_TOKEN}" > "${RUNNER_TEMP}/vercel-staging-deployment.json"
           deployment_url="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print(d["url"])' "${RUNNER_TEMP}/vercel-staging-deployment.json")"
-          vercel alias set "${deployment_url}" staging.suresight.app --token "${VERCEL_TOKEN}"
+          vercel --cwd apps/web alias set "${deployment_url}" staging.suresight.app --token "${VERCEL_TOKEN}"
           curl --fail --silent --show-error --max-time 15 --retry 10 --retry-delay 5 \
             https://staging.suresight.app/ >/dev/null
 
@@ -115,12 +117,14 @@ jobs:
     uses: ./.github/workflows/mcp-staging-inspector.yml
     with:
       run_evals: false
+      checkout_ref: ${{ github.event.workflow_run.head_sha }}
     secrets:
       SURESIGHT_STAGING_PROFILE_TOKENS: ${{ secrets.SURESIGHT_STAGING_PROFILE_TOKENS }}
 
   request-live-sign-in-code:
     needs: [deploy-backend, deploy-web, inspect-mcp]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -136,6 +140,7 @@ jobs:
     name: Manual live email and session verification
     needs: request-live-sign-in-code
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment:
       name: staging-email-verification
       url: https://staging.suresight.app/login

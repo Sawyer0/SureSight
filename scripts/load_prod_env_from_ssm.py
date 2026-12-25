@@ -79,7 +79,11 @@ ALLOWED_PARAMETERS = REQUIRED_PARAMETERS | OPTIONAL_PARAMETERS
 PARAMETER_KEY_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 
-def _parse_parameters(payload: Any, parameter_path: str) -> dict[str, str]:
+def parse_parameters(
+    payload: Any,
+    parameter_path: str,
+    image_tag_override: str | None = None,
+) -> dict[str, str]:
     parameters = (
         cast(dict[str, object], payload).get("Parameters") if isinstance(payload, dict) else None
     )
@@ -90,7 +94,11 @@ def _parse_parameters(payload: Any, parameter_path: str) -> dict[str, str]:
     result: dict[str, str] = {}
     unknown: set[str] = set()
     for parameter in cast(list[object], parameters):
-        key, value = _parse_parameter(parameter, prefix)
+        key, value = _parse_parameter(
+            parameter,
+            prefix,
+            validate_image_tag=image_tag_override is None,
+        )
         if key not in ALLOWED_PARAMETERS:
             unknown.add(key)
             continue
@@ -100,13 +108,23 @@ def _parse_parameters(payload: Any, parameter_path: str) -> dict[str, str]:
 
     if unknown:
         raise ValueError("SSM path contains unsupported parameters: " + ", ".join(sorted(unknown)))
-    missing = REQUIRED_PARAMETERS - result.keys()
+    required = REQUIRED_PARAMETERS
+    if image_tag_override is not None:
+        required = required - {"SURESIGHT_IMAGE_TAG"}
+    missing = required - result.keys()
     if missing:
         raise ValueError("SSM path is missing required parameters: " + ", ".join(sorted(missing)))
+    if image_tag_override is not None:
+        result["SURESIGHT_IMAGE_TAG"] = image_tag_override
     return result
 
 
-def _parse_parameter(parameter: object, prefix: str) -> tuple[str, str]:
+def _parse_parameter(
+    parameter: object,
+    prefix: str,
+    *,
+    validate_image_tag: bool = True,
+) -> tuple[str, str]:
     if not isinstance(parameter, Mapping):
         raise ValueError("SSM response contained an invalid parameter entry")
     typed_parameter = cast(Mapping[str, object], parameter)
@@ -119,7 +137,11 @@ def _parse_parameter(parameter: object, prefix: str) -> tuple[str, str]:
         raise ValueError("SSM parameter names must end with a single environment variable name")
     if not isinstance(value, str) or "\0" in value:
         raise ValueError("SSM returned an invalid environment value")
-    if key == "SURESIGHT_IMAGE_TAG" and not re.fullmatch(r"sha-[0-9a-f]{40}", value):
+    if (
+        validate_image_tag
+        and key == "SURESIGHT_IMAGE_TAG"
+        and not re.fullmatch(r"sha-[0-9a-f]{40}", value)
+    ):
         raise ValueError("SURESIGHT_IMAGE_TAG must be an immutable full commit SHA tag")
     return key, value
 
@@ -155,9 +177,15 @@ def main() -> int:
     parser.add_argument("--path", required=True, help="SSM Parameter Store path")
     parser.add_argument("--region", required=True, help="AWS region containing the parameters")
     parser.add_argument("--output", required=True, type=Path, help="Destination .env file")
+    parser.add_argument(
+        "--image-tag",
+        help="Immutable image tag for this promotion, overriding the stored tag while loading",
+    )
     args = parser.parse_args()
     if not args.path.startswith("/") or args.path == "/":
         parser.error("--path must be a non-root absolute Parameter Store path")
+    if args.image_tag is not None and not re.fullmatch(r"sha-[0-9a-f]{40}", args.image_tag):
+        parser.error("--image-tag must be sha- followed by 40 lowercase hexadecimal characters")
 
     command = [
         "aws",
@@ -182,7 +210,7 @@ def main() -> int:
         return result.returncode or 1
 
     try:
-        values = _parse_parameters(json.loads(result.stdout), args.path)
+        values = parse_parameters(json.loads(result.stdout), args.path, args.image_tag)
         _write_private_env_file(values, args.output)
     except (json.JSONDecodeError, OSError, ValueError) as error:
         print(f"Could not write production environment file: {error}", file=sys.stderr)
