@@ -144,7 +144,8 @@ export function AmbientBackdrop() {
       {mounted && (
         <button
           aria-label={isDark ? strings.skyToggleToLight : strings.skyToggleToDark}
-          className="fixed right-4 top-4 z-10 flex h-12 w-12 items-center justify-center rounded-pill transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focusRing focus-visible:ring-offset-2 focus-visible:ring-offset-bg md:right-12 md:top-8 md:h-20 md:w-20"
+          className="fixed right-4 top-4 z-20 flex h-14 w-14 items-center justify-center rounded-pill transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focusRing focus-visible:ring-offset-2 focus-visible:ring-offset-bg md:right-10 md:top-6 md:h-28 md:w-28"
+          data-sky-toggle="true"
           onClick={handleToggle}
           title={isDark ? strings.skyToggleToLight : strings.skyToggleToDark}
           type="button"
@@ -152,11 +153,11 @@ export function AmbientBackdrop() {
           {isDark ? (
             <svg
               aria-hidden="true"
-              className="h-10 w-10 md:h-16 md:w-16"
+              className="h-12 w-12 md:h-24 md:w-24"
               viewBox="0 0 96 96"
             >
               <path
-                d="M58 18 a32 32 0 1 0 22 50 a26 26 0 1 1 -22 -50 z"
+                d="M60 8 a40 40 0 1 0 28 62 a32 32 0 1 1 -28 -62 z"
                 fill="#DCE5F7"
                 opacity="0.72"
               />
@@ -164,11 +165,11 @@ export function AmbientBackdrop() {
           ) : (
             <svg
               aria-hidden="true"
-              className="h-11 w-11 md:h-16 md:w-16"
+              className="h-12 w-12 md:h-24 md:w-24"
               viewBox="0 0 96 96"
             >
-              <circle cx="48" cy="48" fill="#E8BE6D" opacity="0.22" r="38" />
-              <circle cx="48" cy="48" fill="#E6B85C" opacity="0.88" r="22" />
+              <circle cx="48" cy="48" fill="#E8BE6D" opacity="0.22" r="42" />
+              <circle cx="48" cy="48" fill="#E6B85C" opacity="0.9" r="26" />
             </svg>
           )}
         </button>
