@@ -22,6 +22,10 @@ test("email code sign-in and sign-out work at phone and desktop sizes", async ({
     await page.getByLabel("Six-digit code").fill("123456");
     await page.getByRole("button", { name: "Verify code" }).click();
     await expect(page).toHaveURL(/\/$/);
+    if (viewport.width < 768) {
+      await page.getByRole("link", { name: "Settings" }).click();
+      await expect(page).toHaveURL(/\/settings$/);
+    }
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login$/);

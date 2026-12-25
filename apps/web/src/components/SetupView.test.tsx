@@ -24,10 +24,10 @@ describe("SetupView (OpenSpec pivot-ring-alexa-camera-health specs/camera-status
     render(<SetupView />);
 
     expect(await screen.findByText("holder@example.test")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Connect Ring" })).toHaveAttribute("href", "/link");
-    expect(screen.getByText("Only cameras covered by your Ring subscription can be selected.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Connect cameras" })).toHaveAttribute("href", "/link");
+    expect(screen.getByText("Only cameras covered by your subscription can be selected.")).toBeVisible();
     expect(screen.getByText("Push permission controls")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Optional Alexa setup" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Alexa setup" })).toBeVisible();
     expect(screen.getByText(/Alexa, ask SureSight if all my cameras are watching/)).toBeVisible();
     expect(screen.getByText("Your first snapshot and status will appear after camera selection.")).toBeVisible();
   });

@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#FAF8F5" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F8F7F4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#15171C" media="(prefers-color-scheme: dark)" />
     <title>SureSight - Be sure your cameras can see.</title>
     <meta
       name="description"
-      content="SureSight keeps watch over your Ring cameras day and night. Pip, our owl, lets you know when a camera loses its view or a package has been sitting at your door too long."
+      content="Pip watches your Ring cameras and tells you when a view drops or a package sits too long."
     />
     <link rel="icon" type="image/png" href="assets/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
@@ -25,12 +25,34 @@
     <header class="site-header">
       <div class="page-shell header-inner">
         <a class="brand-mark" href="index.html">
-          <img class="brand-icon" src="assets/mascot/pip-base.png" alt="Pip, the SureSight owl" />
-          <span>SureSight</span>
+          <span class="brand-icon-wrap" aria-hidden="true">
+            <img class="brand-icon" src="assets/icons/icon-192.png" alt="" width="36" height="36" />
+          </span>
+          <span>Sure<span class="brand-accent">Sight</span></span>
         </a>
         <a class="header-cta" href="#waitlist-form">Join the waitlist</a>
       </div>
     </header>
+
+    <button
+      class="sky-toggle"
+      type="button"
+      data-theme-toggle
+      aria-label="Switch color theme"
+      title="Switch color theme"
+    >
+      <svg class="sky-icon sky-icon--moon" viewBox="0 0 96 96" aria-hidden="true">
+        <path
+          d="M60 8 a40 40 0 1 0 28 62 a32 32 0 1 1 -28 -62 z"
+          fill="#DCE5F7"
+          opacity="0.72"
+        />
+      </svg>
+      <svg class="sky-icon sky-icon--sun" viewBox="0 0 96 96" aria-hidden="true">
+        <circle cx="48" cy="48" r="42" fill="#E8BE6D" opacity="0.24" />
+        <circle cx="48" cy="48" r="26" fill="#E6B85C" opacity="0.9" />
+      </svg>
+    </button>
 
     <main>
       <section class="hero" aria-labelledby="hero-heading">
@@ -49,14 +71,11 @@
           </div>
 
           <div class="hero-content">
-            <p class="eyebrow">Early access for Ring and Alexa homes</p>
             <h1 id="hero-heading" class="hero-title">Be sure your cameras can see.</h1>
             <p class="hero-copy">
-              SureSight keeps watch over your Ring cameras day and night. Pip, our owl, lets you
-              know when a camera loses its view or a package has been sitting at your door too
-              long.
+              Pip watches your cameras and speaks up when a view drops or a package sits too long.
             </p>
-            <p class="trial-line">Join the waitlist and your first 7 days are free.</p>
+            <p class="trial-line trial-shimmer">Join early for 7 free days.</p>
 
             <div class="waitlist-card" id="waitlist-surface-hero" data-waitlist-surface="hero">
               <form
@@ -95,7 +114,7 @@
                 </div>
                 <div class="turnstile-slot" data-turnstile-slot></div>
                 <p class="reassurance">
-                  We'll only email you about your spot and your free week.
+                  Only emails about your spot and free week.
                 </p>
                 <p class="inline-status" data-form-status role="status" aria-live="polite"></p>
               </form>
@@ -107,23 +126,22 @@
                     data-pip-pose="wave"
                     src="assets/mascot/neutral/pip-wave.png"
                     alt="Pip waving"
-                    width="68"
-                    height="68"
+                    width="64"
+                    height="64"
                   />
                   <div>
                     <h2 class="survey-title">You're on the list!</h2>
                     <p class="survey-copy">
-                      Your spot and your 7 free days are saved. Want an earlier invite? Tell us a
-                      little about your setup so we can bring SureSight to homes like yours first.
+                      Your 7 free days are saved. Share your setup for an earlier invite.
                     </p>
                   </div>
                 </div>
 
                 <fieldset class="survey-group">
-                  <legend class="survey-legend">Which Ring cameras do you have?</legend>
+                  <legend class="survey-legend">Which cameras do you have?</legend>
                   <div class="chip-grid" data-chip-group="ring_camera_types">
                     <button type="button" class="chip-button" data-value="doorbell" aria-pressed="false">Doorbell</button>
-                    <button type="button" class="chip-button" data-value="outdoor" aria-pressed="false">Outdoor or Floodlight</button>
+                    <button type="button" class="chip-button" data-value="outdoor" aria-pressed="false">Outdoor</button>
                     <button type="button" class="chip-button" data-value="indoor" aria-pressed="false">Indoor</button>
                     <button type="button" class="chip-button" data-value="battery" aria-pressed="false">Battery</button>
                     <button type="button" class="chip-button" data-value="wired" aria-pressed="false">Wired</button>
@@ -132,21 +150,21 @@
                 </fieldset>
 
                 <fieldset class="survey-group">
-                  <legend class="survey-legend">Do you use Alexa or an Echo?</legend>
+                  <legend class="survey-legend">Do you use Alexa?</legend>
                   <div class="chip-grid" data-chip-group="uses_alexa">
                     <button type="button" class="chip-button" data-value="yes" aria-pressed="false">Yes</button>
                     <button type="button" class="chip-button" data-value="no" aria-pressed="false">No</button>
-                    <button type="button" class="chip-button" data-value="considering" aria-pressed="false">Thinking about it</button>
+                    <button type="button" class="chip-button" data-value="considering" aria-pressed="false">Maybe soon</button>
                   </div>
                 </fieldset>
 
                 <fieldset class="survey-group">
-                  <legend class="survey-legend">What would help you most?</legend>
+                  <legend class="survey-legend">What helps you most?</legend>
                   <div class="chip-grid" data-chip-group="top_priority">
-                    <button type="button" class="chip-button" data-value="camera_health" aria-pressed="false">Knowing when a camera loses its view</button>
-                    <button type="button" class="chip-button" data-value="package_waiting" aria-pressed="false">Knowing when a package has been sitting too long</button>
-                    <button type="button" class="chip-button" data-value="fewer_alerts" aria-pressed="false">Fewer alerts that don't matter</button>
-                    <button type="button" class="chip-button" data-value="plain_english_answers" aria-pressed="false">Quick answers without digging through clips</button>
+                    <button type="button" class="chip-button" data-value="camera_health" aria-pressed="false">Camera health</button>
+                    <button type="button" class="chip-button" data-value="package_waiting" aria-pressed="false">Waiting packages</button>
+                    <button type="button" class="chip-button" data-value="fewer_alerts" aria-pressed="false">Fewer alerts</button>
+                    <button type="button" class="chip-button" data-value="plain_english_answers" aria-pressed="false">Quick answers</button>
                   </div>
                 </fieldset>
 
@@ -169,87 +187,185 @@
         <div class="page-shell">
           <h2 id="features-heading" class="section-heading">Nothing slips out of view</h2>
           <div class="feature-grid">
-            <article class="feature-card">
-              <img
-                class="feature-mascot pip-inspect"
-                data-pip-pose="inspect"
-                src="assets/mascot/neutral/pip-inspect.png"
-                alt="Pip checking a camera view with a magnifying glass"
-                width="84"
-                height="84"
-              />
-              <h3 class="card-title">Every camera keeps its view</h3>
-              <p class="card-body">
-                Owls can see in the dark. Cameras can't always. When a camera goes offline, gets
-                too dark, or gets bumped out of place, Pip lets you know before it turns into a
-                blind spot.
+            <article class="feature-item">
+              <div class="shot-stage">
+                <div class="shot-frame">
+                  <picture>
+                    <source
+                      media="(prefers-color-scheme: dark)"
+                      srcset="assets/screens/feature-1-dark.png"
+                    />
+                    <img
+                      class="shot-img"
+                      src="assets/screens/feature-1-light.png"
+                      alt="Home cameras showing Online, Needs light, and Offline statuses in SureSight"
+                      width="780"
+                      height="780"
+                      loading="lazy"
+                    />
+                  </picture>
+                </div>
+                <img
+                  class="feature-mascot feature-mascot--bl pip-lantern"
+                  data-pip-pose="lantern"
+                  src="assets/mascot/neutral/pip-lantern.png"
+                  alt="Pip holding a warm porch lantern"
+                  width="68"
+                  height="68"
+                />
+              </div>
+              <h3 class="item-title">Every camera keeps its view</h3>
+              <p class="item-body">
+                Pip spots offline, dark, or shifted cameras early.
               </p>
             </article>
 
-            <article class="feature-card">
-              <img
-                class="feature-mascot pip-package"
-                data-pip-pose="package"
-                src="assets/mascot/neutral/pip-package.png"
-                alt="Pip holding a delivered package"
-                width="84"
-                height="84"
-              />
-              <h3 class="card-title">Packages stay in sight</h3>
-              <p class="card-body">
-                When a delivery has been sitting at your door longer than you'd like, Pip lets
-                you know. You decide how long is too long.
+            <article class="feature-item">
+              <div class="shot-stage">
+                <div class="shot-frame">
+                  <picture>
+                    <source
+                      media="(prefers-color-scheme: dark)"
+                      srcset="assets/screens/feature-2-dark.png"
+                    />
+                    <img
+                      class="shot-img"
+                      src="assets/screens/feature-2-light.png"
+                      alt="Alert history showing a waiting package alert, a dark camera alert, and a recovery update in SureSight"
+                      width="780"
+                      height="720"
+                      loading="lazy"
+                    />
+                  </picture>
+                </div>
+                <img
+                  class="feature-mascot feature-mascot--tl pip-package"
+                  data-pip-pose="package"
+                  src="assets/mascot/neutral/pip-package.png"
+                  alt="Pip holding a delivered package"
+                  width="68"
+                  height="68"
+                />
+              </div>
+              <h3 class="item-title">Packages stay in sight</h3>
+              <p class="item-body">
+                Get a nudge when a delivery sits too long.
               </p>
             </article>
 
-            <article class="feature-card">
-              <img
-                class="feature-mascot pip-clear"
-                data-pip-pose="clear"
-                src="assets/mascot/neutral/pip-clear.png"
-                alt="Pip giving an all-clear sign"
-                width="84"
-                height="84"
-              />
-              <h3 class="card-title">Check in with Alexa</h3>
-              <p class="card-body">
-                Ask Alexa if your cameras can see or if a package is waiting. SureSight answers
-                right through your Echo.
+            <article class="feature-item">
+              <div class="shot-stage">
+                <div class="shot-frame">
+                  <picture>
+                    <source
+                      media="(prefers-color-scheme: dark)"
+                      srcset="assets/screens/feature-3-dark.png"
+                    />
+                    <img
+                      class="shot-img"
+                      src="assets/screens/feature-3-light.png"
+                      alt="Alexa setup with copyable voice phrases in SureSight"
+                      width="780"
+                      height="758"
+                      loading="lazy"
+                    />
+                  </picture>
+                </div>
+                <img
+                  class="feature-mascot feature-mascot--bl pip-inspect"
+                  data-pip-pose="inspect"
+                  src="assets/mascot/neutral/pip-inspect.png"
+                  alt="Pip checking a camera view with a magnifying glass"
+                  width="68"
+                  height="68"
+                />
+              </div>
+              <h3 class="item-title">Check in with Alexa</h3>
+              <p class="item-body">
+                Ask your Echo if views are clear or a box is waiting.
               </p>
             </article>
           </div>
 
           <p class="assistant-note">
-            Want something changed? Just tell Pip, like "let me know if a package sits for two
-            hours." Pip sets it up and waits for your okay.
+            Need a change? Tell Pip
+            <span class="assistant-quote">&ldquo;let me know if a package sits for longer than an hour.&rdquo;</span>
+            Pip waits for your okay.
           </p>
         </div>
       </section>
 
       <section class="section-block" aria-labelledby="how-heading">
         <div class="page-shell">
-          <h2 id="how-heading" class="section-heading">Up and running in a few minutes</h2>
+          <h2 id="how-heading" class="section-heading">Ready in minutes</h2>
           <ol class="steps-grid">
-            <li class="step-card">
+            <li class="step-item">
+              <div class="shot-frame">
+                <picture>
+                  <source
+                    media="(prefers-color-scheme: dark)"
+                    srcset="assets/screens/step-1-dark.png"
+                  />
+                  <img
+                    class="shot-img"
+                    src="assets/screens/step-1-light.png"
+                    alt="Connect your cameras screen in the SureSight app"
+                    width="780"
+                    height="860"
+                    loading="lazy"
+                  />
+                </picture>
+              </div>
               <span class="step-number">1</span>
-              <h3 class="card-title">Connect Ring</h3>
-              <p class="card-body">
-                Link SureSight to your Ring account through the Ring Appstore.
+              <h3 class="item-title">Connect Ring</h3>
+              <p class="item-body">
+                Connect in the Ring Appstore.
               </p>
             </li>
-            <li class="step-card">
+            <li class="step-item">
+              <div class="shot-frame">
+                <picture>
+                  <source
+                    media="(prefers-color-scheme: dark)"
+                    srcset="assets/screens/step-2-dark.png"
+                  />
+                  <img
+                    class="shot-img"
+                    src="assets/screens/step-2-light.png"
+                    alt="Choose cameras to connect screen in the SureSight app"
+                    width="780"
+                    height="780"
+                    loading="lazy"
+                  />
+                </picture>
+              </div>
               <span class="step-number">2</span>
-              <h3 class="card-title">Choose what to keep in view</h3>
-              <p class="card-body">
-                Pick the cameras you want Pip to keep an eye on.
+              <h3 class="item-title">Pick your cameras</h3>
+              <p class="item-body">
+                Choose the views Pip watches.
               </p>
             </li>
-            <li class="step-card">
+            <li class="step-item">
+              <div class="shot-frame">
+                <picture>
+                  <source
+                    media="(prefers-color-scheme: dark)"
+                    srcset="assets/screens/step-3-dark.png"
+                  />
+                  <img
+                    class="shot-img"
+                    src="assets/screens/step-3-light.png"
+                    alt="Home dashboard screen showing Connected and 2 of 2 online in SureSight"
+                    width="780"
+                    height="764"
+                    loading="lazy"
+                  />
+                </picture>
+              </div>
               <span class="step-number">3</span>
-              <h3 class="card-title">Let SureSight keep watch</h3>
-              <p class="card-body">
-                Pip checks in through the day and night and only speaks up when a camera can't
-                see or a package is waiting.
+              <h3 class="item-title">Let Pip keep watch</h3>
+              <p class="item-body">
+                Get alerts only when needed.
               </p>
             </li>
           </ol>
@@ -258,7 +374,7 @@
 
       <section class="section-block" aria-labelledby="bottom-cta-heading">
         <div class="page-shell bottom-cta-layout">
-          <div>
+          <div class="bottom-cta-intro">
             <div class="lantern-wrap">
               <span class="lantern-glow pip-glow" aria-hidden="true"></span>
               <img
@@ -266,13 +382,13 @@
                 data-pip-pose="lantern"
                 src="assets/mascot/neutral/pip-lantern.png"
                 alt="Pip holding a warm porch lantern"
-                width="112"
-                height="112"
+                width="136"
+                height="136"
               />
             </div>
-            <h2 id="bottom-cta-heading" class="section-heading">Keep every camera in view.</h2>
+            <h2 id="bottom-cta-heading" class="bottom-heading">Keep every camera in view.</h2>
             <p class="bottom-copy">
-              Join the waitlist and your first 7 days of SureSight are free.
+              Join the waitlist for 7 free days.
             </p>
           </div>
 
@@ -313,7 +429,7 @@
               </div>
               <div class="turnstile-slot" data-turnstile-slot></div>
               <p class="reassurance">
-                We'll only email you about your spot and your free week.
+                Only emails about your spot and free week.
               </p>
               <p class="inline-status" data-form-status role="status" aria-live="polite"></p>
             </form>
@@ -325,23 +441,22 @@
                   data-pip-pose="wave"
                   src="assets/mascot/neutral/pip-wave.png"
                   alt="Pip waving"
-                  width="68"
-                  height="68"
+                  width="64"
+                  height="64"
                 />
                 <div>
                   <h3 class="survey-title">You're on the list!</h3>
                   <p class="survey-copy">
-                    Your spot and your 7 free days are saved. Want an earlier invite? Tell us a
-                    little about your setup so we can bring SureSight to homes like yours first.
+                    Your 7 free days are saved. Share your setup for an earlier invite.
                   </p>
                 </div>
               </div>
 
               <fieldset class="survey-group">
-                <legend class="survey-legend">Which Ring cameras do you have?</legend>
+                <legend class="survey-legend">Which cameras do you have?</legend>
                 <div class="chip-grid" data-chip-group="ring_camera_types">
                   <button type="button" class="chip-button" data-value="doorbell" aria-pressed="false">Doorbell</button>
-                  <button type="button" class="chip-button" data-value="outdoor" aria-pressed="false">Outdoor or Floodlight</button>
+                  <button type="button" class="chip-button" data-value="outdoor" aria-pressed="false">Outdoor</button>
                   <button type="button" class="chip-button" data-value="indoor" aria-pressed="false">Indoor</button>
                   <button type="button" class="chip-button" data-value="battery" aria-pressed="false">Battery</button>
                   <button type="button" class="chip-button" data-value="wired" aria-pressed="false">Wired</button>
@@ -350,21 +465,21 @@
               </fieldset>
 
               <fieldset class="survey-group">
-                <legend class="survey-legend">Do you use Alexa or an Echo?</legend>
+                <legend class="survey-legend">Do you use Alexa?</legend>
                 <div class="chip-grid" data-chip-group="uses_alexa">
                   <button type="button" class="chip-button" data-value="yes" aria-pressed="false">Yes</button>
                   <button type="button" class="chip-button" data-value="no" aria-pressed="false">No</button>
-                  <button type="button" class="chip-button" data-value="considering" aria-pressed="false">Thinking about it</button>
+                  <button type="button" class="chip-button" data-value="considering" aria-pressed="false">Maybe soon</button>
                 </div>
               </fieldset>
 
               <fieldset class="survey-group">
-                <legend class="survey-legend">What would help you most?</legend>
+                <legend class="survey-legend">What helps you most?</legend>
                 <div class="chip-grid" data-chip-group="top_priority">
-                  <button type="button" class="chip-button" data-value="camera_health" aria-pressed="false">Knowing when a camera loses its view</button>
-                  <button type="button" class="chip-button" data-value="package_waiting" aria-pressed="false">Knowing when a package has been sitting too long</button>
-                  <button type="button" class="chip-button" data-value="fewer_alerts" aria-pressed="false">Fewer alerts that don't matter</button>
-                  <button type="button" class="chip-button" data-value="plain_english_answers" aria-pressed="false">Quick answers without digging through clips</button>
+                  <button type="button" class="chip-button" data-value="camera_health" aria-pressed="false">Camera health</button>
+                  <button type="button" class="chip-button" data-value="package_waiting" aria-pressed="false">Waiting packages</button>
+                  <button type="button" class="chip-button" data-value="fewer_alerts" aria-pressed="false">Fewer alerts</button>
+                  <button type="button" class="chip-button" data-value="plain_english_answers" aria-pressed="false">Quick answers</button>
                 </div>
               </fieldset>
 
@@ -385,10 +500,12 @@
 
     <footer class="site-footer">
       <div class="page-shell footer-inner">
-        <span class="footer-brand">SureSight</span>
-        <p class="footer-copy">
-          SureSight helps keep your Ring cameras in view. It isn't an emergency service.
-        </p>
+        <div class="footer-meta">
+          <span class="footer-brand">SureSight</span>
+          <p class="footer-copy">
+            Keeping your cameras in view.
+          </p>
+        </div>
         <div class="footer-links" data-footer-links>
           <a href="support.html">Support</a>
           <a href="privacy.html">Privacy</a>
@@ -397,6 +514,7 @@
       </div>
     </footer>
 
+    <script src="theme.js"></script>
     <script src="config.js"></script>
     <script src="landing.js"></script>
   </body>

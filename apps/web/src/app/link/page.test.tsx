@@ -18,7 +18,7 @@ describe("Ring camera selection page", () => {
     apiMocks.ringPasswordlessSession.mockRejectedValue(new Error("Unauthorized"));
     apiMocks.httpStatus.mockReturnValue(400);
     render(<LinkPage />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn’t load cameras for this Ring account. Sign in as the home holder and try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn’t load cameras for this account. Sign in as the home holder and try again.");
     expect(screen.getByRole("link", { name: "Try email sign-in instead" })).toHaveAttribute(
       "href", "/login?returnTo=%2Flink%3Ftime%3D1780000000000%26nonce%3Dring-nonce",
     );
@@ -34,7 +34,7 @@ describe("Ring camera selection page", () => {
     render(<LinkPage />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This page is missing the Ring authorization details. Return to Ring and try again.",
+      "This page is missing the authorization details. Return to your camera app and try again.",
     );
     expect(screen.queryByRole("link", { name: "Try email sign-in instead" })).not.toBeInTheDocument();
     expect(apiMocks.ringPasswordlessSession).not.toHaveBeenCalled();
@@ -58,7 +58,7 @@ describe("Ring camera selection page", () => {
     await waitFor(() => expect(apiMocks.completeRingLink).toHaveBeenCalledWith(
       "4c0e73c9-d714-4cca-8179-d4df8c039338", 1780000000000, "ring-nonce", ["ring-camera-a"],
     ));
-    expect(await screen.findByText("Your selected Ring cameras are connected to SureSight.")).toHaveAttribute("role", "status");
+    expect(await screen.findByText("Your selected cameras are connected to SureSight.")).toHaveAttribute("role", "status");
   });
 
   it("surfaces active-link cameras as uncovered until the holder adds each one", async () => {
@@ -71,11 +71,21 @@ describe("Ring camera selection page", () => {
     apiMocks.addRingCamera.mockResolvedValue({ status: "added" });
     render(<LinkPage />);
     expect(await screen.findAllByText("Not added to SureSight")).toHaveLength(2);
-    expect(screen.getByRole("link", { name: "See Ring’s device access instructions" })).toHaveAttribute("href", "https://pa.ring.com/support/articles/e2sg9/Ring-appstore-third-party-integrations");
+    expect(screen.getByRole("link", { name: "See device access instructions" })).toHaveAttribute("href", "https://pa.ring.com/support/articles/e2sg9/Ring-appstore-third-party-integrations");
     fireEvent.click(await screen.findByRole("button", { name: "Add camera to SureSight" }));
     await waitFor(() => expect(apiMocks.addRingCamera).toHaveBeenCalledWith(
       "4c0e73c9-d714-4cca-8179-d4df8c039338", "ring-camera-new",
     ));
     expect(await screen.findByText("Added to SureSight")).toBeInTheDocument();
+  });
+
+  it("shows calm guidance instead of an error alert when no Ring link is connected yet", async () => {
+    params = new URLSearchParams();
+    apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home" });
+    apiMocks.ringManagedCameraCandidates.mockRejectedValue(new Error("not found"));
+    apiMocks.httpStatus.mockReturnValue(404);
+    render(<LinkPage />);
+    expect(await screen.findByText("Connect your camera account above to see your cameras here.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

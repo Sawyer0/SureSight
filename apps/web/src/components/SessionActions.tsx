@@ -48,7 +48,7 @@ export function SessionActions() {
     <div className="flex items-center">
       {authenticated ? (
         <button
-          className="inline-flex min-h-touch items-center gap-1.5 rounded-control px-3 text-sm font-semibold text-inkMuted transition-colors hover:bg-surfaceSubtle hover:text-ink disabled:opacity-55 pressable"
+          className="inline-flex min-h-touch items-center gap-2 rounded-pill px-3.5 text-sm font-semibold text-inkMuted transition-colors hover:bg-surfaceSubtle hover:text-ink disabled:opacity-55 pressable"
           disabled={busy}
           onClick={() => void signOut()}
           type="button"
@@ -58,7 +58,7 @@ export function SessionActions() {
         </button>
       ) : (
         <Link
-          className="inline-flex min-h-touch items-center gap-1.5 rounded-control bg-accentSoft px-3.5 text-sm font-semibold text-accent no-underline transition-colors hover:brightness-95 pressable"
+          className="inline-flex min-h-touch items-center gap-2 rounded-pill bg-accentSoft px-3.5 text-sm font-semibold text-accent no-underline transition-colors hover:brightness-95 pressable"
           href="/login"
         >
           <Icon name="logIn" size={18} />

@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#FAF8F5" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F8F7F4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#15171C" media="(prefers-color-scheme: dark)" />
     <title>Leaving the waitlist? - SureSight</title>
     <link rel="icon" type="image/png" href="assets/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
@@ -22,11 +22,33 @@
     <header class="site-header">
       <div class="page-shell header-inner">
         <a class="brand-mark" href="index.html">
-          <img class="brand-icon" src="assets/mascot/pip-base.png" alt="Pip, the SureSight owl" />
-          <span>SureSight</span>
+          <span class="brand-icon-wrap" aria-hidden="true">
+            <img class="brand-icon" src="assets/icons/icon-192.png" alt="" width="36" height="36" />
+          </span>
+          <span>Sure<span class="brand-accent">Sight</span></span>
         </a>
       </div>
     </header>
+
+    <button
+      class="sky-toggle"
+      type="button"
+      data-theme-toggle
+      aria-label="Switch color theme"
+      title="Switch color theme"
+    >
+      <svg class="sky-icon sky-icon--moon" viewBox="0 0 96 96" aria-hidden="true">
+        <path
+          d="M60 8 a40 40 0 1 0 28 62 a32 32 0 1 1 -28 -62 z"
+          fill="#DCE5F7"
+          opacity="0.72"
+        />
+      </svg>
+      <svg class="sky-icon sky-icon--sun" viewBox="0 0 96 96" aria-hidden="true">
+        <circle cx="48" cy="48" r="42" fill="#E8BE6D" opacity="0.24" />
+        <circle cx="48" cy="48" r="26" fill="#E6B85C" opacity="0.9" />
+      </svg>
+    </button>
 
     <main class="standalone-main page-shell">
       <section class="standalone-card" aria-labelledby="unsubscribe-heading">
@@ -66,6 +88,7 @@
       </div>
     </footer>
 
+    <script src="theme.js"></script>
     <script src="config.js"></script>
     <script src="unsubscribe.js"></script>
   </body>

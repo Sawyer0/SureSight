@@ -6,7 +6,7 @@ import { AlexaRoutineTemplates } from "@/components/AlexaRoutineTemplates";
 describe("Alexa routine guidance", () => {
   it("shows the three supported voice actions and keeps routine execution disabled", () => {
     render(<AlexaRoutineTemplates />);
-    expect(screen.getByRole("heading", { name: "Optional Alexa setup" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Alexa setup" })).toBeVisible();
     expect(screen.getByText(/Alexa, ask SureSight if all my cameras are watching/)).toBeVisible();
     expect(screen.getByText(/Alexa, ask SureSight which camera needs attention/)).toBeVisible();
     expect(screen.getByText(/Alexa, ask SureSight if a package is waiting/)).toBeVisible();

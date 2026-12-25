@@ -20,6 +20,7 @@ vi.mock("@/components/ConditionAlertSettings", () => ({
   ConditionAlertSettings: () => <div>Condition alert preferences</div>,
 }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a> }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 
 const holder = {
   user_id: "6c0e73c9-d714-4cca-8179-d4df8c039338",

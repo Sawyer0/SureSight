@@ -6,7 +6,7 @@ import { api, type AuthMe } from "@/lib/api";
 import { PushNotificationsPanel } from "@/components/PushNotificationsPanel";
 import { ConditionAlertSettings } from "@/components/ConditionAlertSettings";
 import { ThemeToggle } from "@/components/shell/ThemeToggle";
-import { Card } from "@/components/ui/Card";
+import { SessionActions } from "@/components/SessionActions";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -52,40 +52,38 @@ export function SettingsView() {
 
   if (loading) {
     return (
-      <div aria-live="polite" className="mt-6 grid gap-5 sm:grid-cols-2" role="status">
+      <div aria-live="polite" className="mt-6 grid gap-6" role="status">
         <span className="sr-only">{strings.loading}</span>
-        <Card className="grid gap-3 p-6 sm:col-span-2">
+        <div className="grid gap-3">
           <Skeleton className="h-6 w-36" />
           <Skeleton className="h-12 w-full" />
-        </Card>
-        <Card className="grid gap-3 p-6">
+        </div>
+        <div className="grid gap-3 border-t border-line pt-6">
           <Skeleton className="h-6 w-48" />
           <Skeleton className="h-12 w-full" />
-        </Card>
-        <Card className="grid gap-3 p-6">
-          <Skeleton className="h-6 w-48" />
-          <Skeleton className="h-12 w-full" />
-        </Card>
+        </div>
       </div>
     );
   }
 
   if (member === null) {
     return (
-      <div className="mt-6 grid gap-5">
-        <Card className="p-6">
-          <h2 className="text-lg font-bold text-ink">{strings.appearanceTitle}</h2>
+      <div className="mt-6 grid gap-8">
+        <section aria-labelledby="appearance-guest-title">
+          <h2 className="text-lg font-bold text-ink" id="appearance-guest-title">
+            {strings.appearanceTitle}
+          </h2>
           <p className="mt-1.5 text-sm text-inkMuted">{strings.appearanceDescription}</p>
           <div className="mt-4">
             <ThemeToggle />
           </div>
-        </Card>
-        <Card className="p-6">
+        </section>
+        <section className="border-t border-line pt-7">
           <p className="text-ink">{strings.authRequired}</p>
-          <Link className={buttonClasses("primary", "mt-4")} href="/login">
+          <Link className={buttonClasses("primary", "mt-4 rounded-pill px-6")} href="/login">
             {strings.signIn}
           </Link>
-        </Card>
+        </section>
       </div>
     );
   }
@@ -127,33 +125,39 @@ export function SettingsView() {
   }
 
   return (
-    <div className="mt-6 grid gap-5 sm:grid-cols-2">
+    <div className="mt-6 grid gap-9 pb-6">
       {/* Appearance */}
-      <Card aria-labelledby="appearance-title" className="p-5 sm:col-span-2 sm:p-6">
-        <h2 className="text-lg font-bold text-ink" id="appearance-title">
+      <section aria-labelledby="appearance-title">
+        <h2 className="text-lg font-bold tracking-tight text-ink" id="appearance-title">
           {strings.appearanceTitle}
         </h2>
         <p className="mt-1.5 text-sm text-inkMuted">{strings.appearanceDescription}</p>
         <div className="mt-4">
           <ThemeToggle />
         </div>
-      </Card>
+      </section>
 
       {/* Notifications */}
-      <PushNotificationsPanel member={member} />
-      {holderHome !== undefined && <ConditionAlertSettings homeId={holderHome.home_id} />}
+      <div className="border-t border-line pt-7">
+        <PushNotificationsPanel member={member} />
+      </div>
+      {holderHome !== undefined && (
+        <div className="border-t border-line pt-7">
+          <ConditionAlertSettings homeId={holderHome.home_id} />
+        </div>
+      )}
 
       {/* Change Review */}
-      <Card aria-labelledby="change-review-title" className="p-5 sm:col-span-2 sm:p-6">
+      <section aria-labelledby="change-review-title" className="border-t border-line pt-7">
         <div className="flex items-start gap-3">
           <span
             aria-hidden="true"
-            className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-accentSoft text-accent"
+            className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-pill bg-accentSoft text-accent"
           >
             <Icon name="shield" size={20} />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-bold text-ink" id="change-review-title">
+            <h2 className="text-lg font-bold tracking-tight text-ink" id="change-review-title">
               {strings.changeReviewTitle}
             </h2>
             <p className="mt-1.5 text-sm leading-6 text-inkMuted">
@@ -164,7 +168,7 @@ export function SettingsView() {
                 {reviewError ? strings.changeReviewLoadError : strings.loading}
               </p>
             ) : (
-              <label className="mt-4 flex min-h-touch cursor-pointer items-center gap-3 rounded-control border border-line bg-surfaceSubtle px-4 py-3 text-sm font-semibold text-ink">
+              <label className="mt-4 flex min-h-touch cursor-pointer items-center gap-3 text-sm font-semibold text-ink">
                 <input
                   checked={requireChangeReview}
                   disabled={reviewSaving}
@@ -188,12 +192,12 @@ export function SettingsView() {
             )}
           </div>
         </div>
-      </Card>
+      </section>
 
-      {/* Danger Zone */}
-      <Card
+      {/* Danger Zone (single tinted focal area) */}
+      <section
         aria-labelledby="account-deletion-title"
-        className="border-statusDanger/35 bg-statusDangerSoft/30 p-5 sm:col-span-2 sm:p-6"
+        className="rounded-card bg-statusDangerSoft/40 p-5 sm:p-6"
       >
         <div className="flex items-start gap-3">
           <span
@@ -264,7 +268,12 @@ export function SettingsView() {
             )}
           </div>
         </div>
-      </Card>
+      </section>
+
+      {/* Mobile sign out (desktop lives at bottom of left rail) */}
+      <div className="border-t border-line pt-5 md:hidden">
+        <SessionActions />
+      </div>
     </div>
   );
 }

@@ -77,7 +77,7 @@ export function ConfirmationView({ id }: ConfirmationViewProps) {
   return (
     <div className="mt-5">
       <p className="text-lg leading-7 text-ink">{confirmation.summary}</p>
-      <dl className="mt-5 grid gap-4 rounded-control border border-line bg-surfaceSubtle p-4 text-sm sm:grid-cols-2">
+      <dl className="mt-6 grid gap-4 border-y border-line py-4 text-sm sm:grid-cols-2">
         <div>
           <dt className="font-semibold text-inkMuted">{strings.requestedBy}</dt>
           <dd className="mt-1 font-medium text-ink">{confirmation.requestedBy}</dd>

@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -55,27 +54,27 @@ export function ConditionAlertSettings({ homeId }: { homeId: string }) {
 
   if (loading) {
     return (
-      <Card aria-labelledby="condition-alert-settings-title" className="grid gap-3 p-5 sm:p-6">
-        <h2 className="text-lg font-bold text-ink" id="condition-alert-settings-title">
+      <section aria-labelledby="condition-alert-settings-title" className="grid gap-3">
+        <h2 className="text-lg font-bold tracking-tight text-ink" id="condition-alert-settings-title">
           {strings.alertSettingsTitle}
         </h2>
         <span className="sr-only" role="status">{strings.loading}</span>
         <Skeleton className="h-12 w-full" />
         <Skeleton className="h-12 w-full" />
-      </Card>
+      </section>
     );
   }
 
   if (value === null) {
     return (
-      <Card aria-labelledby="condition-alert-settings-title" className="p-5 sm:p-6">
-        <h2 className="text-lg font-bold text-ink" id="condition-alert-settings-title">
+      <section aria-labelledby="condition-alert-settings-title">
+        <h2 className="text-lg font-bold tracking-tight text-ink" id="condition-alert-settings-title">
           {strings.alertSettingsTitle}
         </h2>
         <InlineAlert className="mt-4" role="alert" tone="warn">
           {strings.alertSettingsError}
         </InlineAlert>
-      </Card>
+      </section>
     );
   }
 
@@ -85,8 +84,8 @@ export function ConditionAlertSettings({ homeId }: { homeId: string }) {
   }
 
   return (
-    <Card aria-labelledby="condition-alert-settings-title" className="p-5 sm:p-6">
-      <h2 className="text-lg font-bold text-ink" id="condition-alert-settings-title">
+    <section aria-labelledby="condition-alert-settings-title">
+      <h2 className="text-lg font-bold tracking-tight text-ink" id="condition-alert-settings-title">
         {strings.alertSettingsTitle}
       </h2>
       <form
@@ -195,7 +194,7 @@ export function ConditionAlertSettings({ homeId }: { homeId: string }) {
           </InlineAlert>
         )}
       </form>
-    </Card>
+    </section>
   );
 }
 

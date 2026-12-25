@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -54,7 +53,7 @@ export function CameraConsent({ homeId }: { homeId: string }) {
 
   if (holder === false) return null;
   return (
-    <Card aria-labelledby="camera-consent-title" as="article" className="p-5" subtle>
+    <article aria-labelledby="camera-consent-title" className="border-t border-line pt-5">
       <h2 className="text-lg font-bold text-ink" id="camera-consent-title">
         {strings.cameraConsentTitle}
       </h2>
@@ -99,6 +98,6 @@ export function CameraConsent({ homeId }: { homeId: string }) {
           {strings.cameraConsentError}
         </InlineAlert>
       )}
-    </Card>
+    </article>
   );
 }
