@@ -854,19 +854,12 @@ input {
   padding: 0 8px;
 }
 
-.step-number {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  margin-bottom: 14px;
-  border-radius: var(--radius-pill);
-  background-color: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 700;
-  font-size: 0.9375rem;
-  font-variant-numeric: tabular-nums;
+.steps-grid .shot-frame {
+  padding: 20px;
+}
+
+.steps-grid .shot-img {
+  border-radius: 10px;
 }
 
 /* Bottom CTA */
