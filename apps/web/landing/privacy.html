@@ -34,6 +34,26 @@
       </div>
     </header>
 
+    <button
+      class="sky-toggle"
+      type="button"
+      data-theme-toggle
+      aria-label="Switch color theme"
+      title="Switch color theme"
+    >
+      <svg class="sky-icon sky-icon--moon" viewBox="0 0 96 96" aria-hidden="true">
+        <path
+          d="M58 18 a32 32 0 1 0 22 50 a26 26 0 1 1 -22 -50 z"
+          fill="#DCE5F7"
+          opacity="0.72"
+        />
+      </svg>
+      <svg class="sky-icon sky-icon--sun" viewBox="0 0 96 96" aria-hidden="true">
+        <circle cx="48" cy="48" r="38" fill="#E8BE6D" opacity="0.24" />
+        <circle cx="48" cy="48" r="22" fill="#E6B85C" opacity="0.9" />
+      </svg>
+    </button>
+
     <main class="doc-main page-shell">
       <article class="doc-shell">
         <div class="doc-header">
@@ -145,6 +165,7 @@
       </div>
     </footer>
 
+    <script src="theme.js"></script>
     <script src="config.js"></script>
     <script src="pages.js"></script>
   </body>
