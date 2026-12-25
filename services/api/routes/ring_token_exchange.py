@@ -49,7 +49,9 @@ class RingTokenExchangeRoute:
 
     async def exchange(self, request: Request) -> dict[str, str]:
         """Validate Ring identity, then store a bounded unclaimed account row."""
-        code = await _authorization_code(request)
+        code = await _authorization_code(
+            request, self.ring_settings.oauth_client_id.get_secret_value()
+        )
         token_id = uuid4()
         tokens, account_id, access_token = await _exchange_and_verify(
             self.ring_settings, code, token_id
@@ -112,14 +114,15 @@ class RingTokenExchangeRoute:
         return {"status": "received"}
 
 
-async def _authorization_code(request: Request) -> str:
-    """Decode Ring's form body without accepting duplicate authorization codes."""
+async def _authorization_code(request: Request, expected_client_id: str) -> str:
+    """Decode Ring's form body and verify its configured client identity."""
     try:
         values = parse_qs((await request.body()).decode("ascii"), strict_parsing=True)
         codes = values.get("code", [])
-        if len(codes) == 1 and codes[0]:
+        client_ids = values.get("client_id", [])
+        if len(codes) == 1 and codes[0] and client_ids == [expected_client_id]:
             return codes[0]
-        raise ValueError("one authorization code is required")
+        raise ValueError("one authorization code and configured client ID are required")
     except (UnicodeDecodeError, ValueError) as error:
         raise HTTPException(status_code=400, detail="Invalid Ring token exchange form") from error
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import cast
 from uuid import UUID
 
@@ -19,6 +19,7 @@ from suresight_core.billing.coverage import load_device_coverage
 from suresight_core.channels.delivery_types import Channel, NotificationProvider
 from suresight_core.home_consents import look_in_consent_active
 from suresight_core.jobs.job_records import WorkerJob
+from suresight_core.ring.webhook_events import parse_ring_provider_timestamp
 from suresight_core.vision.encryption_modes import metadata_only_media_status
 
 _EVENT_QUESTIONS = {
@@ -226,15 +227,12 @@ def _required_event_id(payload: Mapping[str, object]) -> str:
 
 def _required_event_time(payload: Mapping[str, object], now: datetime) -> datetime:
     value = payload.get("provider_timestamp")
-    if not isinstance(value, str) or not value:
+    if value is None:
         raise ValueError("Camera event-check job is missing its provider timestamp")
     try:
-        timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        timestamp = parse_ring_provider_timestamp(value)
     except ValueError as error:
         raise ValueError("Camera event-check provider timestamp is invalid") from error
-    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
-        raise ValueError("Camera event-check provider timestamp must include a timezone")
-    timestamp = timestamp.astimezone(UTC)
     if timestamp > now + timedelta(seconds=5):
         raise ValueError("Camera event-check provider timestamp is in the future")
     if timestamp < now - timedelta(hours=24):

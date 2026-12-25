@@ -8,7 +8,11 @@ from uuid import UUID, uuid4
 
 from psycopg import Connection
 
-from suresight_core.ring.webhook_events import RingWebhookEvent, ring_webhook_event_source_time
+from suresight_core.ring.webhook_events import (
+    RingWebhookEvent,
+    ring_provider_timestamp_text,
+    ring_webhook_event_source_time,
+)
 
 KNOWN_RING_MOTION_SUBTYPES = (
     "human",
@@ -153,6 +157,4 @@ def _provider_timestamp(attributes: Mapping[str, object] | None) -> str | None:
     value = attributes.get("timestamp")
     if value is None:
         return None
-    if not isinstance(value, str):
-        raise ValueError("Ring provider timestamp must be a string when present")
-    return value
+    return ring_provider_timestamp_text(value)

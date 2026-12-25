@@ -101,12 +101,13 @@ def _login_endpoint(
                 receipt = sender.send_code(email, code, mail_connection)
         except Exception:
             logger.exception("auth_email_code_send_failed")
-            return {"status": _GENERIC_STATUS}
+            raise HTTPException(status_code=503, detail="Sign-in code could not be sent") from None
         if getattr(receipt, "state", None) != "sent":
             logger.warning(
                 "auth_email_code_not_sent",
                 extra={"error_code": getattr(receipt, "error_code", "unknown")},
             )
+            raise HTTPException(status_code=503, detail="Sign-in code could not be sent")
         return {"status": _GENERIC_STATUS}
 
     return request_login_code

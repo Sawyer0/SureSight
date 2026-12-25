@@ -20,7 +20,7 @@ from psycopg import connect
 from pydantic import BaseModel, SecretStr
 from services.api.main import create_app
 from services.api.routes.ring_oauth import RingOAuthRoutes
-from services.api.routes.ring_oauth_contract import LinkRequest
+from services.api.routes.ring_oauth_contract import LinkRequest, validate_link_request
 from services.api.settings import Settings as ApiSettings
 from services.worker.ring_token_expiry import sweep_expired_ring_tokens
 from services.worker.settings import Settings as WorkerSettings
@@ -59,6 +59,8 @@ class RingServerState:
 
     def __init__(self) -> None:
         self.integration_methods: list[str] = []
+        self.oauth_exchange_requests = 0
+        self.integration_bodies: list[object] = []
         self.device_inventory_requests = 0
         self.expired_code = False
         self.user_error_status: int | None = None
@@ -71,6 +73,7 @@ class RingServerState:
     def post(self, path: str, body: bytes) -> tuple[int, object]:
         """Return a scripted response for one OAuth or app-integration POST."""
         if path == "/oauth/token":
+            self.oauth_exchange_requests += 1
             form = parse_qs(body.decode("ascii"))
             if self.expired_code or form.get("code") == ["expired-code"]:
                 return 400, {"error": "invalid_grant"}
@@ -85,6 +88,7 @@ class RingServerState:
         if path == "/v1/accounts/me/app-integrations":
             with self.lock:
                 self.integration_methods.append("POST")
+                self.integration_bodies.append(json.loads(body))
                 if self.link_persisted is not None:
                     self.integration_persistence_checks.append(self.link_persisted())
             return 200, {"data": {"type": "app-integrations", "id": "integration"}}
@@ -328,7 +332,9 @@ def _api_client(
 
 def _exchange(client: TestClient, code: str = "valid-code") -> None:
     """Submit Ring's form-encoded authorization code to the direct API route."""
-    response = client.post("/ring/token-exchange", data={"code": code})
+    response = client.post(
+        "/ring/token-exchange", data={"code": code, "client_id": "synthetic-client-id"}
+    )
     assert response.status_code == 200, response.text
     assert response.json() == {"status": "received"}
 
@@ -384,7 +390,11 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     assert result.camera_ids
     assert result.integration_status == "completed"
     assert state.integration_methods == ["POST", "PATCH"]
-    assert state.integration_persistence_checks == [False, True]
+    assert state.integration_persistence_checks == [True, True]
+    assert len(state.integration_bodies) == 1
+    posted_body = cast(dict[str, object], state.integration_bodies[0])
+    assert posted_body["account_identifier"] == "r***@example.invalid"
+    assert isinstance(posted_body["nonce"], str)
     assert state.device_inventory_requests == 1
     with connect(database_url) as connection:
         staged = connection.execute(
@@ -468,7 +478,7 @@ def test_ring_integration_completion_retries_after_post_link_patch_failure(
     result = LinkResponse.model_validate(response_body)
     assert result.integration_status == "pending"
     assert state.integration_methods == ["POST", "PATCH", "PATCH", "PATCH"]
-    assert state.integration_persistence_checks == [False, True, True, True]
+    assert state.integration_persistence_checks == [True, True, True, True]
     with connect(database_url) as connection:
         row = connection.execute(
             """
@@ -726,10 +736,45 @@ def test_ring_account_verification_error_returns_gateway_status(
     state.user_error_status = 401
 
     with _api_client(database_url, settings, user_id) as client:
-        response = client.post("/ring/token-exchange", data={"code": "valid-code"})
+        response = client.post(
+            "/ring/token-exchange",
+            data={"code": "valid-code", "client_id": "synthetic-client-id"},
+        )
 
     assert response.status_code == 502
     assert response.json()["detail"] == "Ring account could not be verified"
+
+
+def test_token_exchange_rejects_wrong_or_missing_client_id_before_ring_call(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """OpenSpec ring-account-linking: reject an unconfigured Ring client identity."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, _, _ = ring_identity
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    with _api_client(DatabaseSettings.load().database_url, settings, user_id) as client:
+        missing = client.post("/ring/token-exchange", data={"code": "valid-code"})
+        wrong = client.post(
+            "/ring/token-exchange", data={"code": "valid-code", "client_id": "wrong"}
+        )
+    assert missing.status_code == 400
+    assert wrong.status_code == 400
+    assert state.oauth_exchange_requests == 0
+
+
+def test_future_link_timestamp_is_rejected() -> None:
+    """OpenSpec ring-account-linking: reject timestamps ahead of server time."""
+    now = datetime.now(UTC)
+    body = LinkRequest(
+        time=int((now + timedelta(milliseconds=1)).timestamp() * 1000),
+        nonce="ring-nonce",
+        home_id=uuid4(),
+        camera_device_ids=["camera"],
+    )
+    with pytest.raises(HTTPException, match="Ring link nonce has expired"):
+        validate_link_request(body, now)
 
 
 def test_ring_nonce_mismatch_does_not_claim_token_or_complete_integration(
@@ -824,7 +869,10 @@ def test_expired_authorization_code_is_rejected_without_staging_tokens(
     database_url = DatabaseSettings.load().database_url
     settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
     with _api_client(database_url, settings, user_id) as client:
-        response = client.post("/ring/token-exchange", data={"code": "expired-code"})
+        response = client.post(
+            "/ring/token-exchange",
+            data={"code": "expired-code", "client_id": "synthetic-client-id"},
+        )
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Ring authorization code expired"

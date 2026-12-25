@@ -388,12 +388,27 @@ def test_scheduled_package_jobs_fail_loudly() -> None:
 
 @pytest.mark.parametrize(
     "provider_timestamp",
-    ["not-a-timestamp", "2026-12-01T12:00:00", "2026-12-01T12:00:00+05:00"],
+    ["not-a-timestamp", "2026-12-01T12:00:00"],
 )
 def test_malformed_present_ring_timestamp_fails_loudly(provider_timestamp: str) -> None:
     """OpenSpec package-waiting / Apply package-look resource and quality gates."""
     with pytest.raises(ValueError, match="Ring provider timestamp"):
         _event_timestamp(_worker_job(_camera(), provider_timestamp=provider_timestamp))
+
+
+def test_epoch_millisecond_text_from_ring_job_is_parsed() -> None:
+    """OpenSpec ring-event-ingestion: worker jobs accept preserved epoch-ms text."""
+    timestamp_text = "1699457230000"
+    assert _event_timestamp(
+        _worker_job(_camera(), provider_timestamp=timestamp_text)
+    ) == datetime.fromtimestamp(1_699_457_230_000 / 1000, UTC)
+
+
+def test_non_utc_iso_ring_timestamp_is_normalized_to_utc() -> None:
+    """Keep prior support for timezone-aware provider timestamps."""
+    assert _event_timestamp(
+        _worker_job(_camera(), provider_timestamp="2026-12-01T12:00:00+05:00")
+    ) == datetime(2026, 12, 1, 7, tzinfo=UTC)
 
 
 def test_absent_ring_timestamp_remains_missing_evidence() -> None:

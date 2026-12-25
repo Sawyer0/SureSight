@@ -23,6 +23,7 @@ from services.api.routes.ring_oauth_contract import (
     ManagedCameraCandidatesResponse,
     link_response,
     validate_link_request,
+    validate_link_timestamp,
 )
 from services.api.routes.ring_token_exchange import register_ring_token_exchange_route
 from services.api.settings import Settings
@@ -77,8 +78,7 @@ class RingOAuthRoutes:
         """Return only Ring cameras covered by an active device or location plan."""
         user_id = trusted_user_id(request)
         now = datetime.now(UTC)
-        if abs(int(now.timestamp() * 1000) - body.time) > 600_000:
-            raise HTTPException(status_code=400, detail="Ring link nonce has expired")
+        validate_link_timestamp(body.time, now)
         try:
             context = _load_claim_context(self.settings, self.ring_settings, body, user_id, now)
             access = decrypt_token(
@@ -263,12 +263,7 @@ class RingOAuthRoutes:
                 cameras=cameras,
                 client=None,
                 now=now,
-            )
-            await run_in_threadpool(
-                _verify_ring_integration,
-                discovery_client,
-                context.owner_email,
-                body.nonce,
+                nonce=body.nonce,
             )
             synced, completion_job_id = _persist_claim(self.settings, claim)
             integration_status = await run_in_threadpool(
@@ -374,12 +369,3 @@ def _persist_claim(
     """Persist the token claim, devices, and durable Ring completion job."""
     with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
         return persist_ring_link_claim(connection, claim)
-
-
-def _verify_ring_integration(client: RingClient, account_identifier: str, nonce: str) -> None:
-    """Validate Ring's time-limited nonce before committing the local link."""
-    client.request_json(
-        "POST",
-        "/v1/accounts/me/app-integrations",
-        payload={"account_identifier": account_identifier, "nonce": nonce},
-    )

@@ -25,6 +25,7 @@ from suresight_core.channels.condition_alerts import (
 )
 from suresight_core.home_consents import look_in_consent_active, virtual_sensor_consent_active
 from suresight_core.jobs.job_records import WorkerJob
+from suresight_core.ring.webhook_events import parse_ring_provider_timestamp
 from suresight_core.vision.encryption_modes import metadata_only_media_status
 from suresight_core.vision.package_detection import (
     PackageClassification,
@@ -632,15 +633,10 @@ def _event_timestamp(job: WorkerJob) -> datetime | None:
     raw_timestamp = job.payload.get("provider_timestamp")
     if raw_timestamp is None:
         return None
-    if not isinstance(raw_timestamp, str):
-        raise ValueError("Ring provider timestamp must be a string when present")
     try:
-        parsed = datetime.fromisoformat(raw_timestamp.replace("Z", "+00:00"))
+        return parse_ring_provider_timestamp(raw_timestamp)
     except ValueError:
-        raise ValueError("Ring provider timestamp must be a valid ISO timestamp") from None
-    if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
-        raise ValueError("Ring provider timestamp must be timezone-aware UTC")
-    return parsed
+        raise ValueError("Ring provider timestamp must be a valid UTC timestamp") from None
 
 
 def _optional_datetime(value: object, field: str) -> datetime | None:

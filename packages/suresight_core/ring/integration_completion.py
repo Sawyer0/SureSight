@@ -17,6 +17,7 @@ from suresight_core.jobs.worker_jobs import (
     claim_worker_job,
     complete_worker_job,
     fail_worker_job,
+    update_worker_job_payload,
 )
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.settings import RingSettings
@@ -36,7 +37,7 @@ def process_ring_integration_completion(
     job_id: int | None = None,
     observe_refresh_failure: Callable[[], None] | None = None,
 ) -> CompletionAttempt | None:
-    """Claim one durable job, PATCH Ring, and fence the completion or retry."""
+    """Claim one durable job and resume Ring POST/PATCH under its worker lease."""
     with connect_worker_database(database_url) as connection:
         job = claim_worker_job(
             connection,
@@ -56,6 +57,7 @@ def process_ring_integration_completion(
     ) as job_span:
         try:
             link_id = _ring_link_id(job)
+            account_identifier, nonce, ring_posted = _completion_inputs(job)
             client = RingClient(
                 ring_settings,
                 link_id,
@@ -67,6 +69,19 @@ def process_ring_integration_completion(
                     observe_refresh_failure,
                 ),
             )
+            if not ring_posted:
+                client.request_json(
+                    "POST",
+                    "/v1/accounts/me/app-integrations",
+                    payload={"account_identifier": account_identifier, "nonce": nonce},
+                )
+                next_payload = dict(job.payload)
+                next_payload["ring_posted"] = True
+                with connect_worker_database(database_url) as connection:
+                    if not update_worker_job_payload(
+                        connection, job.id, worker_id, next_payload, now
+                    ):
+                        raise RuntimeError("Ring integration completion lease was lost")
             client.request_json(
                 "PATCH",
                 "/v1/accounts/me/app-integrations",
@@ -114,6 +129,21 @@ def _ring_link_id(job: WorkerJob) -> UUID:
         return UUID(raw_link_id)
     except ValueError as error:
         raise ValueError("Ring integration completion job has an invalid link ID") from error
+
+
+def _completion_inputs(job: WorkerJob) -> tuple[str, str, bool]:
+    """Validate the non-secret Ring confirmation fields persisted with the claim."""
+    payload: Mapping[str, object] = job.payload
+    account_identifier = payload.get("account_identifier")
+    nonce = payload.get("nonce")
+    ring_posted = payload.get("ring_posted")
+    if not isinstance(account_identifier, str) or not account_identifier:
+        raise ValueError("Ring integration completion job has no account identifier")
+    if not isinstance(nonce, str) or not nonce:
+        raise ValueError("Ring integration completion job has no nonce")
+    if not isinstance(ring_posted, bool):
+        raise ValueError("Ring integration completion job has invalid POST progress")
+    return account_identifier, nonce, ring_posted
 
 
 def _provide_ring_auth(

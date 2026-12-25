@@ -67,6 +67,7 @@ export const strings = {
   loginCode: "Six-digit code", verifyCode: "Verify code", codeSent: "If the address can sign in, a code will be sent.",
   loginCodeHelp: "Enter the six-digit code. It expires in 10 minutes and can be tried up to five times.",
   loginGenericError: "We couldn’t sign you in. Check the code or wait before trying again.",
+  loginCodeSendError: "We couldn’t send a sign-in code. Please try again.",
   signIn: "Sign in", signOut: "Sign out", signOutError: "We couldn’t sign you out. Please try again.",
   settingsTitle: "Contact and notifications", pushTitle: "Browser notifications",
   changeReviewTitle: "Change Assistant review",

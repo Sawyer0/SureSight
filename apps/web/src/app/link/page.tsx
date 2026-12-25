@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { strings } from "@/strings";
 
@@ -23,7 +23,9 @@ export default function LinkPage() {
 }
 
 function LinkPageContent() {
+  const router = useRouter();
   const params = useSearchParams();
+  const search = params.toString();
   const timeValue = params.get("time");
   const nonce = params.get("nonce");
   const time = useMemo(() => timeValue !== null && /^\d+$/.test(timeValue) ? Number(timeValue) : null, [timeValue]);
@@ -36,6 +38,16 @@ function LinkPageContent() {
   const [busy, setBusy] = useState(false);
   const [complete, setComplete] = useState(false);
 
+  const handleLoadError = useCallback((loadError: unknown, fallback: string, isActive: boolean) => {
+    if (!isActive) return;
+    if (api.httpStatus(loadError) === 401) {
+      const returnTo = `/link${search ? `?${search}` : ""}`;
+      router.replace(`/login?returnTo=${encodeURIComponent(returnTo)}`);
+      return;
+    }
+    setError(fallback);
+  }, [router, search]);
+
   useEffect(() => {
     let active = true;
     if (time === null && nonce === null) {
@@ -45,7 +57,7 @@ function LinkPageContent() {
         return api.ringManagedCameraCandidates(status.homeId).then((result) => {
           if (active) setManagedCameras(result.cameras);
         });
-      }).catch(() => { if (active) setError(strings.ringManagedLoadError); });
+      }).catch((loadError: unknown) => handleLoadError(loadError, strings.ringManagedLoadError, active));
       return () => { active = false; };
     }
     if (time === null || nonce === null || nonce.length === 0) {
@@ -63,9 +75,9 @@ function LinkPageContent() {
           .filter((camera) => camera.location_id === firstLocation)
           .map((camera) => camera.device_id));
       });
-    }).catch(() => { if (active) setError(strings.ringSelectionLoadError); });
+    }).catch((loadError: unknown) => handleLoadError(loadError, strings.ringSelectionLoadError, active));
     return () => { active = false; };
-  }, [nonce, time]);
+  }, [handleLoadError, nonce, time]);
 
   async function submit() {
     if (homeId === null || time === null || nonce === null || selected.length === 0) return;
