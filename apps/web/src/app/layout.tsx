@@ -1,10 +1,19 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import localFont from "next/font/local";
 import "./globals.css";
 import { AppShell } from "@/components/shell/AppShell";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { palette } from "@/shared/design-tokens";
 import { strings } from "@/strings";
+
+const plusJakartaSans = localFont({
+  src: "./fonts/plus-jakarta-sans-latin.woff2",
+  weight: "400 700",
+  style: "normal",
+  variable: "--font-sans",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: strings.brand,
@@ -35,7 +44,7 @@ type RootLayoutProps = Readonly<{ children: ReactNode }>;
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html className={plusJakartaSans.variable} lang="en" suppressHydrationWarning>
       <head>
         <meta content="light dark" name="color-scheme" />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
