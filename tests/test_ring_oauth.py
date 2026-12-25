@@ -177,14 +177,20 @@ class RingServerState:
                     ]
                 },
             )
-        if path == f"/v1/devices/{_CAMERA_ID}/status":
+        if path in {
+            f"/v1/devices/{_CAMERA_ID}/status",
+            f"/v1/devices/{_UNCOVERED_CAMERA_ID}/status",
+        }:
             return 200, {
                 "data": {
                     "type": "device-status",
                     "attributes": {"online": True, "power_source": "wired"},
                 }
             }
-        if path == f"/v1/devices/{_CAMERA_ID}/configurations":
+        if path in {
+            f"/v1/devices/{_CAMERA_ID}/configurations",
+            f"/v1/devices/{_UNCOVERED_CAMERA_ID}/configurations",
+        }:
             if self.fail_camera_configuration:
                 return 200, {"data": {"type": "device-configurations", "attributes": []}}
             return 200, {
@@ -988,6 +994,47 @@ def test_ring_link_reactivates_existing_inactive_home_link(
             (prior_link_id,),
         ).fetchone()
     assert row == ("active", _ACCOUNT_ID, _LOCATION_ID)
+
+
+@pytest.mark.parametrize("endpoint", ["/ring/candidates", "/link"])
+def test_active_different_ring_account_returns_conflict(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    endpoint: str,
+) -> None:
+    """ring-account-linking: account mismatch is a conflict on candidate and claim routes."""
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    link_id = uuid4()
+    with connect(database_url) as connection:
+        connection.execute(
+            """
+            INSERT INTO app.ring_links (
+                id, home_id, ring_account_id, ring_location_id, status
+            ) VALUES (%s, %s, %s, %s, 'active')
+            """,
+            (link_id, home_id, f"other-account-{link_id}", f"other-location-{link_id}"),
+        )
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        payload: dict[str, object] = {
+            "time": now_ms,
+            "nonce": nonce,
+            "home_id": str(home_id),
+        }
+        if endpoint == "/link":
+            payload["camera_device_ids"] = [_CAMERA_ID]
+        response = client.post(endpoint, json=payload)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == "This home is linked to a different Ring account."
 
 
 def test_ring_location_owned_by_another_home_returns_conflict(

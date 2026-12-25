@@ -28,6 +28,7 @@ def test_canonical_dispositions_separate_client_and_upstream_failures() -> None:
         "NOTIFICATION_UNAVAILABLE": (503, True),
         "RING_INVALID_RESPONSE": (502, False),
         "RING_LINK_ALREADY_ACTIVE": (409, False),
+        "RING_ACCOUNT_MISMATCH": (409, False),
         "RING_UNAVAILABLE": (503, True),
     }
     for code, expected in cases.items():
@@ -46,6 +47,17 @@ def test_subscription_inactive_retains_safe_entitlement_message() -> None:
     assert disposition_for_code("SUBSCRIPTION_INACTIVE").http_status == 402
     assert error.public_code == "SUBSCRIPTION_INACTIVE"
     assert error.safe_message == "Paid camera features require an active subscription"
+
+
+def test_ring_account_mismatch_is_a_conflict() -> None:
+    """Ring account mismatch remains a safe client conflict in telemetry and HTTP mapping."""
+    error = SureSightError("RING_ACCOUNT_MISMATCH", "Different Ring account")
+
+    assert disposition_for_code("RING_ACCOUNT_MISMATCH").http_status == 409
+    assert error.http_status == 409
+    assert error.retryable is False
+    assert error.public_code == "RING_ACCOUNT_MISMATCH"
+    assert error.safe_message == "Different Ring account"
 
 
 def test_unmapped_code_fails_closed_to_internal_error() -> None:

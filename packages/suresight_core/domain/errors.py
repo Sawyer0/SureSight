@@ -59,6 +59,7 @@ ERROR_DISPOSITIONS: Mapping[str, ErrorDisposition] = MappingProxyType(
         "RING_REQUEST_FAILED": ErrorDisposition(502, True, "RING_REQUEST_FAILED"),
         "RING_TOKEN_REFRESH_FAILED": ErrorDisposition(502, True, "RING_TOKEN_REFRESH_FAILED"),
         "RING_INVALID_RESPONSE": ErrorDisposition(502, False, "RING_INVALID_RESPONSE"),
+        "RING_ACCOUNT_MISMATCH": ErrorDisposition(409, False, "RING_ACCOUNT_MISMATCH"),
         "RING_LINK_ALREADY_ACTIVE": ErrorDisposition(409, False, "RING_LINK_ALREADY_ACTIVE"),
         "RING_LINK_BROKEN": ErrorDisposition(409, False, "RING_LINK_BROKEN"),
         "RING_LINK_NOT_FOUND": ErrorDisposition(404, False, "RING_LINK_NOT_FOUND"),

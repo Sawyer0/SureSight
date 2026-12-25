@@ -234,6 +234,11 @@ class RingOAuthRoutes:
         except HTTPException:
             raise
         except SureSightError as error:
+            if error.code == "RING_ACCOUNT_MISMATCH":
+                raise HTTPException(
+                    status_code=409,
+                    detail="This home is linked to a different Ring account.",
+                ) from error
             logger.warning(
                 "ring_candidates_upstream_failed",
                 extra={"error_code": error.code},
@@ -426,6 +431,13 @@ class RingOAuthRoutes:
                 raise RuntimeError("Ring integration completion job was not claimable")
         except HTTPException:
             raise
+        except SureSightError as error:
+            if error.code == "RING_ACCOUNT_MISMATCH":
+                raise HTTPException(
+                    status_code=409,
+                    detail="This home is linked to a different Ring account.",
+                ) from error
+            raise HTTPException(status_code=error.http_status, detail=error.safe_message) from error
         except ValueError as error:
             raise HTTPException(status_code=422, detail="Ring link selection is invalid") from error
         except UniqueViolation as error:
