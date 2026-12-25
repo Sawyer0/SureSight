@@ -1,11 +1,12 @@
 import { createRef } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Checkbox } from "./Checkbox";
 import { Field, fieldHintId, fieldErrorId } from "./Field";
 import { TextInput } from "./TextInput";
 
 describe("Field, TextInput, and Checkbox wrappers", () => {
+  afterEach(() => cleanup());
   it("associates Field label, hint, and error alert with the input", () => {
     render(
       <Field
@@ -43,6 +44,11 @@ describe("Field, TextInput, and Checkbox wrappers", () => {
     expect(ref.current).not.toHaveAttribute("aria-invalid", "true");
     expect(ref.current?.className).toContain("min-h-touch");
     expect(ref.current?.className).toContain("rounded-control");
+  });
+
+  it("forces aria-invalid='true' when hasError is set even if aria-invalid={false} is passed", () => {
+    render(<TextInput aria-invalid={false} aria-label="Validated name" hasError />);
+    expect(screen.getByLabelText("Validated name")).toHaveAttribute("aria-invalid", "true");
   });
 
   it("renders accessible Checkbox with 48px minimum touch target and toggles state", () => {

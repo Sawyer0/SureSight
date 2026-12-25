@@ -302,24 +302,28 @@ a, button, summary {
   outline-offset: 2px;
 }
 
-input[type="text"],
-input[type="email"],
-input[type="time"],
-input:not([type]),
-select,
-textarea {
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  min-height: 48px;
-}
+@layer base {
+  :where(
+    input[type="text"],
+    input[type="email"],
+    input[type="time"],
+    input:not([type]),
+    select,
+    textarea
+  ) {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    min-height: 48px;
+  }
 
-input[type="checkbox"] {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--accent);
-  flex-shrink: 0;
+  :where(input[type="checkbox"]) {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
 }
 
 .page-shell {
@@ -340,63 +344,63 @@ input[type="checkbox"] {
     background: var(--surface);
     box-shadow: var(--shadow-card);
   }
-}
 
-.button {
-  display: inline-flex;
-  min-height: 48px;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 12px;
-  padding: 12px 18px;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-  transition:
-    transform 120ms var(--ease-out),
-    background-color 160ms var(--ease-out),
-    border-color 160ms var(--ease-out),
-    opacity 160ms var(--ease-out);
-}
+  .button {
+    display: inline-flex;
+    min-height: 48px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 12px;
+    padding: 12px 18px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      transform 120ms var(--ease-out),
+      background-color 160ms var(--ease-out),
+      border-color 160ms var(--ease-out),
+      opacity 160ms var(--ease-out);
+  }
 
-.button:active:not(:disabled) {
-  transform: scale(0.97);
-}
+  .button:active:not(:disabled) {
+    transform: scale(0.97);
+  }
 
-.button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
+  .button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
 
-.button-primary {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border: 1px solid transparent;
-}
+  .button-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border: 1px solid transparent;
+  }
 
-.button-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
+  .button-primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
 
-.button-secondary {
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--line);
-}
+  .button-secondary {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+  }
 
-.button-secondary:hover:not(:disabled) {
-  background: var(--surface-subtle);
-}
+  .button-secondary:hover:not(:disabled) {
+    background: var(--surface-subtle);
+  }
 
-.button-danger {
-  background: var(--status-danger-soft);
-  color: var(--status-danger);
-  border: 1px solid var(--status-danger);
-}
+  .button-danger {
+    background: var(--status-danger-soft);
+    color: var(--status-danger);
+    border: 1px solid var(--status-danger);
+  }
 
-.button-danger:hover:not(:disabled) {
-  filter: brightness(0.97);
+  .button-danger:hover:not(:disabled) {
+    filter: brightness(0.97);
+  }
 }
 
 .pressable {
