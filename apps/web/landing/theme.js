@@ -33,17 +33,7 @@
   let current = resolveInitialTheme();
   applyTheme(current);
 
-  const toggleButtons = document.querySelectorAll("[data-theme-toggle]");
-  const syncScrollState = () => {
-    const isScrolled = window.scrollY > 24;
-    toggleButtons.forEach((button) => {
-      button.classList.toggle("is-scrolled", isScrolled);
-    });
-  };
-  syncScrollState();
-  window.addEventListener("scroll", syncScrollState, { passive: true });
-
-  toggleButtons.forEach((button) => {
+  document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
     button.addEventListener("click", () => {
       current = current === "dark" ? "light" : "dark";
       try {

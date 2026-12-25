@@ -19,17 +19,13 @@ function resolveIsDark(): boolean {
 export function AmbientBackdrop() {
   const [mounted, setMounted] = useState(false);
   const [isDark, setIsDark] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
 
   useEffect(() => {
     setMounted(true);
     const sync = () => setIsDark(resolveIsDark());
-    const syncScroll = () => setIsScrolled(window.scrollY > 24);
     sync();
-    syncScroll();
 
     window.addEventListener(THEME_CHANGE_EVENT, sync);
-    window.addEventListener("scroll", syncScroll, { passive: true });
     const media =
       typeof window.matchMedia === "function"
         ? window.matchMedia("(prefers-color-scheme: dark)")
@@ -37,7 +33,6 @@ export function AmbientBackdrop() {
     media?.addEventListener("change", sync);
     return () => {
       window.removeEventListener(THEME_CHANGE_EVENT, sync);
-      window.removeEventListener("scroll", syncScroll);
       media?.removeEventListener("change", sync);
     };
   }, []);
@@ -149,9 +144,7 @@ export function AmbientBackdrop() {
       {mounted && (
         <button
           aria-label={isDark ? strings.skyToggleToLight : strings.skyToggleToDark}
-          className={`fixed right-4 top-4 z-20 flex h-14 w-14 items-center justify-center rounded-pill transition-[transform,opacity] duration-200 hover:scale-105 hover:opacity-100 active:scale-95 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focusRing focus-visible:ring-offset-2 focus-visible:ring-offset-bg motion-reduce:transition-none md:right-10 md:top-6 md:h-28 md:w-28 ${
-            isScrolled ? "opacity-[0.12]" : "opacity-100"
-          }`}
+          className="absolute right-4 top-4 z-20 flex h-14 w-14 items-center justify-center rounded-pill transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focusRing focus-visible:ring-offset-2 focus-visible:ring-offset-bg motion-reduce:transition-none md:right-10 md:top-6 md:h-28 md:w-28"
           data-sky-toggle="true"
           onClick={handleToggle}
           title={isDark ? strings.skyToggleToLight : strings.skyToggleToDark}

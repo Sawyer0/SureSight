@@ -169,34 +169,23 @@ input {
   padding: 0 20px;
 }
 
-/* Sticky top sky theme toggle (moon in dark, sun in light) */
+/* Hero sky theme toggle (stays at top of page; scrolls away with hero) */
 .sky-toggle {
-  position: fixed;
-  top: 12px;
+  position: absolute;
+  top: 76px;
   right: 12px;
-  z-index: 25;
+  z-index: 15;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 60px;
+  height: 60px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
   cursor: pointer;
-  opacity: 1;
-  transition: transform var(--duration-fast) var(--ease-out),
-    opacity 200ms var(--ease-out);
-}
-
-.sky-toggle.is-scrolled {
-  opacity: 0.35;
-}
-
-.sky-toggle.is-scrolled:hover,
-.sky-toggle.is-scrolled:focus-visible {
-  opacity: 1;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .sky-toggle:hover {
@@ -208,8 +197,8 @@ input {
 }
 
 .sky-icon {
-  width: 42px;
-  height: 42px;
+  width: 52px;
+  height: 52px;
   display: block;
 }
 
@@ -1263,19 +1252,15 @@ input {
 /* Desktop Layout */
 @media (min-width: 768px) {
   .sky-toggle {
-    top: 16px;
-    right: clamp(20px, 3vw, 40px);
-    width: 60px;
-    height: 60px;
-  }
-
-  .sky-toggle.is-scrolled {
-    opacity: 0.85;
+    top: 84px;
+    right: clamp(24px, 6vw, 88px);
+    width: 112px;
+    height: 112px;
   }
 
   .sky-icon {
-    width: 50px;
-    height: 50px;
+    width: 96px;
+    height: 96px;
   }
 
   .page-shell {
