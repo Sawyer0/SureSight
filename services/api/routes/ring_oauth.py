@@ -65,7 +65,10 @@ from suresight_core.ring.link_claims import (
     persist_ring_link_claim,
 )
 from suresight_core.ring.linking import SyncedCamera, sync_devices
-from suresight_core.ring.oauth import find_unclaimed_ring_token
+from suresight_core.ring.oauth import (
+    find_unclaimed_ring_token,
+    is_claimed_ring_nonce_for_home,
+)
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import get_ring_token
 
@@ -189,8 +192,13 @@ class RingOAuthRoutes:
         now = datetime.now(UTC)
         validate_link_timestamp(body.time, now)
         try:
-            client, expected_location = _resolve_candidates_client(
-                self.settings, self.ring_settings, body, user_id, now
+            client, expected_location = await run_in_threadpool(
+                _resolve_candidates_client,
+                self.settings,
+                self.ring_settings,
+                body,
+                user_id,
+                now,
             )
             raw_count, candidates, subscriptions = await run_in_threadpool(
                 _load_camera_inventory_and_subscriptions, client
@@ -229,7 +237,6 @@ class RingOAuthRoutes:
             logger.warning(
                 "ring_candidates_upstream_failed",
                 extra={"error_code": error.code},
-                exc_info=True,
             )
             raise HTTPException(
                 status_code=502,
@@ -242,7 +249,6 @@ class RingOAuthRoutes:
                     "error_type": type(error).__name__,
                     "validation_errors": _safe_validation_errors(error),
                 },
-                exc_info=True,
             )
             raise HTTPException(
                 status_code=422, detail="Ring camera candidates are invalid"
@@ -553,29 +559,25 @@ def _resolve_candidates_client(
     user_id: UUID,
     now: datetime,
 ) -> tuple[RingClient, str | None]:
-    """Use the matched nonce's token, or fall back to an existing active link on retry."""
+    """Use the matched nonce's token, or fall back to an active link for valid retries."""
     try:
         context = _load_claim_context(settings, ring_settings, body, user_id, now)
     except HTTPException as error:
-        if error.status_code != 400:
+        if error.status_code != 400 or not _is_claimed_nonce_for_home(
+            settings, ring_settings, body, user_id
+        ):
             raise
-        logger.info("ring_candidates_retry_active_link_lookup")
-        try:
-            return _active_candidates_client(settings, ring_settings, body.home_id, user_id)
-        except HTTPException as fallback_error:
-            if fallback_error.status_code == 404:
-                raise error from None
-            raise
+        logger.info("ring_candidates_retry_claimed_nonce")
+        return _fallback_active_candidates_client(
+            settings, ring_settings, body.home_id, user_id, error
+        )
     except SureSightError as error:
         if error.code != "CONFLICT":
             raise
         logger.info("ring_candidates_existing_active_link")
-        try:
-            return _active_candidates_client(settings, ring_settings, body.home_id, user_id)
-        except HTTPException as fallback_error:
-            if fallback_error.status_code == 404:
-                raise error from None
-            raise
+        return _fallback_active_candidates_client(
+            settings, ring_settings, body.home_id, user_id, error
+        )
     access = decrypt_token(
         ring_settings.token_keyring,
         context.token.id,
@@ -587,6 +589,43 @@ def _resolve_candidates_client(
         ring_client_with_access_token(ring_settings, access, context.link_id),
         context.token.ring_location_id,
     )
+
+
+def _is_claimed_nonce_for_home(
+    settings: Settings,
+    ring_settings: RingSettings,
+    body: CameraCandidatesRequest,
+    user_id: UUID,
+) -> bool:
+    """Check whether a nonce matches a claimed token belonging to this holder's active link."""
+    with connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection:
+        try:
+            account_holder_member_id(connection, body.home_id, user_id)
+        except SureSightError:
+            return False
+        return is_claimed_ring_nonce_for_home(
+            connection,
+            body.home_id,
+            body.time,
+            body.nonce,
+            ring_settings.appstore_hmac_key.get_secret_value(),
+        )
+
+
+def _fallback_active_candidates_client(
+    settings: Settings,
+    ring_settings: RingSettings,
+    home_id: UUID,
+    user_id: UUID,
+    original_error: HTTPException | SureSightError,
+) -> tuple[RingClient, str]:
+    """Return the active link client or preserve the original error when no link exists."""
+    try:
+        return _active_candidates_client(settings, ring_settings, home_id, user_id)
+    except HTTPException as fallback_error:
+        if fallback_error.status_code == 404:
+            raise original_error from None
+        raise
 
 
 def _active_candidates_client(

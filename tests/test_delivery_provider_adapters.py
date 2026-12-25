@@ -436,7 +436,7 @@ def test_resend_waitlist_rejects_non_positive_cap_and_invalid_email() -> None:
 def test_resend_provider_logs_http_error_status_and_truncated_body(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    error_body = b"cloudflare-block-" + (b"x" * 350)
+    error_body = b"cloudflare-block-\nperson@example.test-" + (b"x" * 350)
 
     class FailingHttpTransport:
         def post(self, url: str, headers: dict[str, str], body: bytes) -> bytes:
@@ -466,10 +466,55 @@ def test_resend_provider_logs_http_error_status_and_truncated_body(
     record = next(item for item in caplog.records if item.getMessage() == "resend_http_error")
     assert record.__dict__["status"] == 403
     logged_body = str(record.__dict__["body"])
-    assert logged_body.startswith("cloudflare-block-")
+    assert logged_body.startswith("cloudflare-block- [REDACTED]-")
+    assert "\n" not in logged_body
     assert len(logged_body) == 300
     assert "person@example.test" not in logged_body
     assert "test-key" not in logged_body
+
+
+def test_resend_provider_logs_safe_json_error_fields_without_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    json_error = json.dumps(
+        {
+            "statusCode": 422,
+            "name": "validation_error",
+            "message": "Invalid email address person@example.test",
+        }
+    ).encode("utf-8")
+
+    class FailingJsonTransport:
+        def post(self, url: str, headers: dict[str, str], body: bytes) -> bytes:
+            del url, headers, body
+            raise HTTPError(
+                "https://api.resend.com/emails",
+                422,
+                "Unprocessable Entity",
+                Message(),
+                BytesIO(json_error),
+            )
+
+    settings = DeliveryProviderSettings(
+        environment="production",
+        email_provider="resend",
+        resend_api_key=SecretStr("test-key"),
+        resend_from="SureSight <updates@example.test>",
+    )
+    provider = ResendEmailProvider(settings, FailingJsonTransport())
+    connection = cast(Connection[tuple[object, ...]], FakeConnection())
+
+    with caplog.at_level("WARNING", logger="suresight_core.channels.resend_provider"):
+        receipt = provider.send_code("person@example.test", "123456", connection)
+
+    assert receipt.state == "failed"
+    assert receipt.error_code == "email_provider_error"
+    record = next(item for item in caplog.records if item.getMessage() == "resend_http_error")
+    assert record.__dict__["status"] == 422
+    assert record.__dict__["error_name"] == "validation_error"
+    assert record.__dict__["error_status_code"] == 422
+    assert "body" not in record.__dict__
+    assert "person@example.test" not in str(record.__dict__)
 
 
 def test_resend_provider_logs_transport_error_type(

@@ -1400,17 +1400,47 @@ def test_ring_candidates_logs_counts_and_is_idempotent_after_link(
         assert filtered.__dict__["subscription_count"] == 1
         assert filtered.__dict__["covered_count"] == 1
         assert filtered.__dict__["final_count"] == 1
+        assert filtered.__dict__["has_expected_location"] is False
 
         claim_status, claim_text, _ = _claim_link(client, settings, home_id)
         assert claim_status == 200, claim_text
 
-        retry_ms = int(datetime.now(UTC).timestamp() * 1000)
-        retry = client.post(
+        bogus_retry = client.post(
             "/ring/candidates",
-            json={"time": retry_ms, "nonce": "claimed-or-new-nonce", "home_id": str(home_id)},
+            json={"time": now_ms, "nonce": "bogus-nonce-after-link", "home_id": str(home_id)},
         )
-        assert retry.status_code == 200, retry.text
-        assert [camera["device_id"] for camera in retry.json()["cameras"]] == [_CAMERA_ID]
+        assert bogus_retry.status_code == 400
+
+        caplog.clear()
+        with caplog.at_level("INFO", logger="services.api.routes.ring_oauth"):
+            claimed_retry = client.post(
+                "/ring/candidates",
+                json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+            )
+        assert claimed_retry.status_code == 200, claimed_retry.text
+        assert [camera["device_id"] for camera in claimed_retry.json()["cameras"]] == [_CAMERA_ID]
+        claimed_filtered = next(
+            item for item in caplog.records if item.getMessage() == "ring_candidates_filtered"
+        )
+        assert claimed_filtered.__dict__["has_expected_location"] is True
+
+        _exchange(client)
+        retry_ms = int(datetime.now(UTC).timestamp() * 1000)
+        retry_nonce = expected_ring_nonce(
+            retry_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        caplog.clear()
+        with caplog.at_level("INFO", logger="services.api.routes.ring_oauth"):
+            conflict_retry = client.post(
+                "/ring/candidates",
+                json={"time": retry_ms, "nonce": retry_nonce, "home_id": str(home_id)},
+            )
+        assert conflict_retry.status_code == 200, conflict_retry.text
+        assert [camera["device_id"] for camera in conflict_retry.json()["cameras"]] == [_CAMERA_ID]
+        conflict_filtered = next(
+            item for item in caplog.records if item.getMessage() == "ring_candidates_filtered"
+        )
+        assert conflict_filtered.__dict__["has_expected_location"] is True
 
 
 def test_ring_candidates_surfaces_upstream_error_as_502(
@@ -1449,4 +1479,60 @@ def test_ring_candidates_surfaces_upstream_error_as_502(
         )
 
     assert response.status_code == 502
-    assert any(item.getMessage() == "ring_candidates_upstream_failed" for item in caplog.records)
+    upstream_record = next(
+        item for item in caplog.records if item.getMessage() == "ring_candidates_upstream_failed"
+    )
+    assert upstream_record.exc_info is None
+
+
+def test_ring_candidates_validation_error_logs_only_safe_metadata(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Validation errors log loc/type only without exc_info or untrusted input values."""
+    from pydantic import ValidationError
+
+    from suresight_core.billing.subscriptions import RingSubscriptionsResponse
+
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+
+    def fail_validation(_client: object) -> object:
+        try:
+            RingSubscriptionsResponse.model_validate(
+                {"data": [{"type": "subscriptions", "secret_hint": "untrusted-secret-value"}]}
+            )
+        except ValidationError as error:
+            raise error
+        raise AssertionError("Expected ValidationError")
+
+    with (
+        _api_client(database_url, settings, user_id) as client,
+        patch(
+            "services.api.routes.ring_oauth._load_camera_inventory_and_subscriptions",
+            side_effect=fail_validation,
+        ),
+        caplog.at_level("WARNING", logger="services.api.routes.ring_oauth"),
+    ):
+        _exchange(client)
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        response = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+        )
+
+    assert response.status_code == 422
+    record = next(
+        item for item in caplog.records if item.getMessage() == "ring_candidates_validation_failed"
+    )
+    assert record.exc_info is None
+    assert "untrusted-secret-value" not in str(record.__dict__)
+    assert isinstance(record.__dict__["validation_errors"], list)
+    assert record.__dict__["validation_errors"]

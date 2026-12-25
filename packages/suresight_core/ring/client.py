@@ -200,8 +200,8 @@ class RingClient:
                 client_span("ring.api.media_request"),
                 self._opener.open(request, timeout=self._settings.api_timeout_seconds) as response,
             ):
-                latency_ms = round((time.monotonic() - started) * 1000, 1)
                 if response.status not in {200, 206}:
+                    latency_ms = round((time.monotonic() - started) * 1000, 1)
                     logger.warning(
                         "ring_api_http_error",
                         extra={
@@ -221,6 +221,7 @@ class RingClient:
                 if captured_at_ms is not None and captured_at_ms <= 0:
                     captured_at_ms = None
                 media_body = response.read()
+                latency_ms = round((time.monotonic() - started) * 1000, 1)
                 logger.info(
                     "ring_api_request",
                     extra={

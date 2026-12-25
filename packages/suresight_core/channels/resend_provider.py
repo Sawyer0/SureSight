@@ -5,8 +5,9 @@ from __future__ import annotations
 import html
 import json
 import logging
+import re
 from datetime import UTC, date, datetime
-from typing import Protocol
+from typing import Protocol, cast
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import UUID
@@ -16,10 +17,13 @@ from pydantic import BaseModel, ConfigDict
 
 from suresight_core.channels.delivery_types import Notification, ProviderReceipt
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
+from suresight_core.redaction import redact_sensitive_data
 
 _RESEND_EMAILS_URL = "https://api.resend.com/emails"
 _RESEND_USER_AGENT = "suresight/1.0 (+https://suresight.app)"
 _EMAIL_CAP = 100
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
+_RESEND_ERROR_READ_BYTES = 4096
 logger = logging.getLogger(__name__)
 
 
@@ -165,16 +169,7 @@ class ResendEmailProvider:
                 payload,
             )
         except HTTPError as error:
-            try:
-                error_body = error.read()[:300].decode("utf-8", errors="replace")
-            except OSError:
-                error_body = ""
-            finally:
-                error.close()
-            logger.warning(
-                "resend_http_error",
-                extra={"status": error.code, "body": error_body},
-            )
+            logger.warning("resend_http_error", extra=_safe_resend_error_extra(error))
             return ProviderReceipt("failed", error_code="email_provider_error")
         except (URLError, TimeoutError, RuntimeError) as error:
             logger.warning(
@@ -317,6 +312,34 @@ def _reserve_daily_cap_for_provider(
         (provider, day, cap),
     ).fetchone()
     return row is not None
+
+
+def _safe_resend_error_extra(error: HTTPError) -> dict[str, object]:
+    """Extract safe Resend error metadata without echoing email addresses or newlines."""
+    try:
+        raw_text = error.read(_RESEND_ERROR_READ_BYTES).decode("utf-8", errors="replace")
+    except OSError:
+        raw_text = ""
+    finally:
+        error.close()
+    extra: dict[str, object] = {"status": error.code}
+    if not raw_text:
+        return extra
+    try:
+        parsed: object = json.loads(raw_text)
+    except ValueError:
+        cleaned = _CONTROL_CHARS.sub(" ", raw_text).strip()
+        extra["body"] = str(redact_sensitive_data(cleaned))[:300]
+        return extra
+    if isinstance(parsed, dict):
+        fields = cast(dict[str, object], parsed)
+        error_name = fields.get("name")
+        if isinstance(error_name, str) and error_name:
+            extra["error_name"] = _CONTROL_CHARS.sub(" ", error_name).strip()[:80]
+        status_code = fields.get("statusCode")
+        if isinstance(status_code, int) and not isinstance(status_code, bool):
+            extra["error_status_code"] = status_code
+    return extra
 
 
 def _provider_receipt(response: bytes) -> ProviderReceipt:
