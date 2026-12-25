@@ -82,30 +82,28 @@ export function ActivityView() {
       <div
         aria-label={strings.activityTitle}
         className="grid grid-cols-2 gap-1 rounded-control bg-surfaceSubtle p-1 lg:hidden"
-        role="tablist"
+        role="group"
       >
         <button
-          aria-selected={mobileTab === "alerts"}
+          aria-pressed={mobileTab === "alerts"}
           className={`min-h-touch rounded-control px-3 text-sm font-semibold transition-colors ${
             mobileTab === "alerts"
               ? "bg-surface text-ink shadow-card"
               : "text-inkMuted hover:text-ink"
           }`}
           onClick={() => setMobileTab("alerts")}
-          role="tab"
           type="button"
         >
           {strings.activityTabAlerts}
         </button>
         <button
-          aria-selected={mobileTab === "checks"}
+          aria-pressed={mobileTab === "checks"}
           className={`min-h-touch rounded-control px-3 text-sm font-semibold transition-colors ${
             mobileTab === "checks"
               ? "bg-surface text-ink shadow-card"
               : "text-inkMuted hover:text-ink"
           }`}
           onClick={() => setMobileTab("checks")}
-          role="tab"
           type="button"
         >
           {strings.activityTabChecks}

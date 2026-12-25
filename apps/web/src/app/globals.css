@@ -43,6 +43,23 @@
   --shadow-card-dark: 0 1px 2px rgb(0 0 0 / 28%), 0 8px 24px rgb(0 0 0 / 22%);
   --shadow-nav-dark: 0 -2px 18px rgb(0 0 0 / 32%);
 
+  --bg-rgb: 250 248 245;
+  --surface-rgb: 255 255 255;
+  --surface-subtle-rgb: 242 239 234;
+  --line-rgb: 228 223 214;
+  --ink-rgb: 28 36 34;
+  --ink-muted-rgb: 90 99 96;
+  --accent-rgb: 20 114 103;
+  --accent-soft-rgb: 227 242 239;
+  --accent-ink-rgb: 255 255 255;
+  --status-ok-rgb: 28 124 84;
+  --status-ok-soft-rgb: 228 244 236;
+  --status-warn-rgb: 168 84 20;
+  --status-warn-soft-rgb: 253 240 228;
+  --status-danger-rgb: 173 52 52;
+  --status-danger-soft-rgb: 251 234 234;
+  --focus-ring-rgb: 20 114 103;
+
   --bg: var(--bg-light);
   --surface: var(--surface-light);
   --surface-subtle: var(--surface-subtle-light);
@@ -67,6 +84,23 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --bg-rgb: 18 20 19;
+    --surface-rgb: 27 30 29;
+    --surface-subtle-rgb: 35 39 38;
+    --line-rgb: 47 53 51;
+    --ink-rgb: 243 241 236;
+    --ink-muted-rgb: 164 171 168;
+    --accent-rgb: 57 183 167;
+    --accent-soft-rgb: 22 51 47;
+    --accent-ink-rgb: 11 26 24;
+    --status-ok-rgb: 76 208 150;
+    --status-ok-soft-rgb: 19 46 34;
+    --status-warn-rgb: 240 164 90;
+    --status-warn-soft-rgb: 51 35 20;
+    --status-danger-rgb: 242 124 124;
+    --status-danger-soft-rgb: 54 25 25;
+    --focus-ring-rgb: 92 212 196;
+
     --bg: var(--bg-dark);
     --surface: var(--surface-dark);
     --surface-subtle: var(--surface-subtle-dark);
@@ -90,6 +124,22 @@
 
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
   color-scheme: light;
+  --bg-rgb: 250 248 245;
+  --surface-rgb: 255 255 255;
+  --surface-subtle-rgb: 242 239 234;
+  --line-rgb: 228 223 214;
+  --ink-rgb: 28 36 34;
+  --ink-muted-rgb: 90 99 96;
+  --accent-rgb: 20 114 103;
+  --accent-soft-rgb: 227 242 239;
+  --accent-ink-rgb: 255 255 255;
+  --status-ok-rgb: 28 124 84;
+  --status-ok-soft-rgb: 228 244 236;
+  --status-warn-rgb: 168 84 20;
+  --status-warn-soft-rgb: 253 240 228;
+  --status-danger-rgb: 173 52 52;
+  --status-danger-soft-rgb: 251 234 234;
+  --focus-ring-rgb: 20 114 103;
   --bg: var(--bg-light);
   --surface: var(--surface-light);
   --surface-subtle: var(--surface-subtle-light);
@@ -112,6 +162,22 @@
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
   color-scheme: dark;
+  --bg-rgb: 18 20 19;
+  --surface-rgb: 27 30 29;
+  --surface-subtle-rgb: 35 39 38;
+  --line-rgb: 47 53 51;
+  --ink-rgb: 243 241 236;
+  --ink-muted-rgb: 164 171 168;
+  --accent-rgb: 57 183 167;
+  --accent-soft-rgb: 22 51 47;
+  --accent-ink-rgb: 11 26 24;
+  --status-ok-rgb: 76 208 150;
+  --status-ok-soft-rgb: 19 46 34;
+  --status-warn-rgb: 240 164 90;
+  --status-warn-soft-rgb: 51 35 20;
+  --status-danger-rgb: 242 124 124;
+  --status-danger-soft-rgb: 54 25 25;
+  --focus-ring-rgb: 92 212 196;
   --bg: var(--bg-dark);
   --surface: var(--surface-dark);
   --surface-subtle: var(--surface-subtle-dark);

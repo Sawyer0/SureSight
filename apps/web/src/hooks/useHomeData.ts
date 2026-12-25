@@ -30,10 +30,21 @@ export function useHomeData() {
 
   const camerasRef = useRef<DashboardCamera[]>([]);
   const isRefreshing = useRef(false);
+  const mountedRef = useRef(true);
+  const selectedCameraIdRef = useRef<string | null>(null);
+  const liveRequestSeqRef = useRef(0);
   const latestStatus = useRef<HomeStatus | null>(status);
   latestStatus.current = status;
+  const homeId = status?.homeId;
 
   const selectedCamera = cameras.find((camera) => camera.deviceId === selectedCameraId) ?? null;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const markCameraOffline = useCallback((deviceId: string) => {
     const updated = camerasRef.current.map((camera) =>
@@ -127,36 +138,57 @@ export function useHomeData() {
   }, []);
 
   useEffect(() => {
-    if (status === null) return;
-    void refreshCameras(status.homeId);
+    if (homeId === undefined) return;
+    void refreshCameras(homeId);
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refreshCameras(status.homeId);
+      if (document.visibilityState === "visible") void refreshCameras(homeId);
     }, CAMERA_STATUS_REFRESH_INTERVAL_MS);
     return () => window.clearInterval(interval);
-  }, [refreshCameras, status]);
+  }, [refreshCameras, homeId]);
 
   const startLive = useCallback(
     async (camera: DashboardCamera): Promise<void> => {
-      const homeId = latestStatus.current?.homeId;
-      if (homeId === undefined) {
+      const currentHomeId = latestStatus.current?.homeId;
+      if (currentHomeId === undefined) {
         setLiveIssue("unavailable");
         return;
       }
+      const requestSeq = liveRequestSeqRef.current + 1;
+      liveRequestSeqRef.current = requestSeq;
       setLiveIssue(null);
       setLiveTicket(null);
       setLiveStarting(true);
       try {
-        const result = await api.cameraLiveTicket(homeId, camera.deviceId);
+        const result = await api.cameraLiveTicket(currentHomeId, camera.deviceId);
+        if (
+          !mountedRef.current ||
+          liveRequestSeqRef.current !== requestSeq ||
+          selectedCameraIdRef.current !== camera.deviceId
+        ) {
+          return;
+        }
         setLiveTicket(result.ticket);
       } catch (error) {
         if (api.httpStatus(error) === 503) {
           markCameraOffline(camera.deviceId);
-          setLiveIssue("offline");
-        } else {
+          if (
+            mountedRef.current &&
+            liveRequestSeqRef.current === requestSeq &&
+            selectedCameraIdRef.current === camera.deviceId
+          ) {
+            setLiveIssue("offline");
+          }
+        } else if (
+          mountedRef.current &&
+          liveRequestSeqRef.current === requestSeq &&
+          selectedCameraIdRef.current === camera.deviceId
+        ) {
           setLiveIssue("unavailable");
         }
       } finally {
-        setLiveStarting(false);
+        if (mountedRef.current && liveRequestSeqRef.current === requestSeq) {
+          setLiveStarting(false);
+        }
       }
     },
     [markCameraOffline],
@@ -164,35 +196,40 @@ export function useHomeData() {
 
   const refreshSnapshot = useCallback(
     async (camera: DashboardCamera): Promise<void> => {
-      const homeId = latestStatus.current?.homeId;
-      if (homeId === undefined) {
+      const currentHomeId = latestStatus.current?.homeId;
+      if (currentHomeId === undefined) {
         setSnapshotRefreshFailed(true);
         return;
       }
       setSnapshotRefreshFailed(false);
       try {
-        const updated = await api.refreshCameraSnapshot(homeId, camera.deviceId);
+        const updated = await api.refreshCameraSnapshot(currentHomeId, camera.deviceId);
+        if (!mountedRef.current) return;
         const current = camerasRef.current.map((item) => (item.deviceId === updated.deviceId ? updated : item));
         camerasRef.current = current;
         setCameras(current);
       } catch (error) {
+        if (!mountedRef.current) return;
         if (api.httpStatus(error) === 503) markCameraOffline(camera.deviceId);
-        else setSnapshotRefreshFailed(true);
+        else if (selectedCameraIdRef.current === camera.deviceId) setSnapshotRefreshFailed(true);
       }
     },
     [markCameraOffline],
   );
 
   const acceptChangedView = useCallback(async (camera: DashboardCamera): Promise<void> => {
-    const homeId = latestStatus.current?.homeId;
-    if (homeId === undefined) {
+    const currentHomeId = latestStatus.current?.homeId;
+    if (currentHomeId === undefined) {
       setAcceptViewFailed(true);
       return;
     }
     setAcceptViewFailed(false);
     try {
-      const result = await api.acceptCameraView(homeId, camera.deviceId);
-      setAcceptedViewPreview({ url: URL.createObjectURL(result.frame), capturedAt: result.capturedAt });
+      const result = await api.acceptCameraView(currentHomeId, camera.deviceId);
+      if (!mountedRef.current) return;
+      if (selectedCameraIdRef.current === camera.deviceId) {
+        setAcceptedViewPreview({ url: URL.createObjectURL(result.frame), capturedAt: result.capturedAt });
+      }
       const updated = camerasRef.current.map((item) =>
         item.deviceId === camera.deviceId
           ? { ...item, status: "online" as const, online: true, viewChanged: false }
@@ -202,13 +239,20 @@ export function useHomeData() {
       setCameras(updated);
       setRefreshAnnouncement(strings.cameraNewViewAccepted);
     } catch {
-      setAcceptViewFailed(true);
+      if (mountedRef.current && selectedCameraIdRef.current === camera.deviceId) {
+        setAcceptViewFailed(true);
+      }
     }
   }, []);
 
   const selectCamera = useCallback(
     (camera: DashboardCamera) => {
+      selectedCameraIdRef.current = camera.deviceId;
+      liveRequestSeqRef.current += 1;
       setSelectedCameraId(camera.deviceId);
+      setAcceptedViewPreview(null);
+      setAcceptViewFailed(false);
+      setSnapshotRefreshFailed(false);
       setLiveTicket(null);
       setLiveIssue(null);
       setLiveStarting(false);

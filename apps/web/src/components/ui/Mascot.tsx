@@ -1,4 +1,11 @@
-import { getMascotAssetSrc, resolveMascotSeason } from "@/shared/mascot-season";
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  getMascotAssetSrc,
+  resolveMascotSeason,
+  type MascotSeasonConfig,
+} from "@/shared/mascot-season";
 import { strings } from "@/strings";
 
 export type MascotPose = "wave" | "clear" | "package" | "lantern" | "zzz" | "inspect" | "lost";
@@ -30,9 +37,16 @@ const POSE_ANIMATION_CLASS: Record<MascotPose, string> = {
   lost: "mascot-lost",
 };
 
+const DEFAULT_SEASON = resolveMascotSeason(new Date(Date.UTC(2026, 5, 1)));
+
 /* eslint-disable @next/next/no-img-element -- Static local transparent PNG mascot poses sized via width/height. */
 export function Mascot({ pose, size = 96, decorative = false, className }: MascotProps) {
-  const season = resolveMascotSeason();
+  const [season, setSeason] = useState<MascotSeasonConfig>(DEFAULT_SEASON);
+
+  useEffect(() => {
+    setSeason(resolveMascotSeason(new Date()));
+  }, []);
+
   const src = getMascotAssetSrc(pose, season);
 
   return (

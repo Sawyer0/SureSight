@@ -175,7 +175,7 @@ export function LiveCameraView({ ticket, onOffline, onStateChange }: LiveCameraV
     {state === "connecting" && <p className="text-inkMuted" role="status" aria-live="polite">{strings.liveConnecting}</p>}
     {state === "live" && <p className="mb-3 tabular-nums text-sm font-semibold text-statusWarn" role="status">{strings.liveTimeRemaining(secondsLeft ?? 0)}</p>}
     <div className="relative">
-      <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-control bg-ink" aria-label={strings.liveVideoLabel} />
+      <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-control bg-black" aria-label={strings.liveVideoLabel} />
     </div>
     {state === "live" && <button className="button button-secondary mt-4" onClick={() => { void stop(); }} type="button">{strings.liveStop}</button>}
     {(state === "failed" || state === "ended") && <div className="mt-5" role="status" aria-live="polite">
