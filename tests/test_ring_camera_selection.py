@@ -149,7 +149,7 @@ def test_discovery_with_omitted_relationships_is_classified_and_counted(
     )
     extra = cast(dict[str, object], classification_log.__dict__)
     assert extra["failed_check"] == "capabilities_missing"
-    assert "ring_device_inventory_filtered" in [record.message for record in caplog.records]
+    assert "ring_device_inventory_filtered" in [record.getMessage() for record in caplog.records]
 
 
 def test_discovery_rejects_malformed_relationships() -> None:
