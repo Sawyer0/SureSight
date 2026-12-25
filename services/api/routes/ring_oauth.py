@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import cast
@@ -45,10 +46,12 @@ from starlette.concurrency import run_in_threadpool
 from suresight_core.billing.coverage import cache_subscription_coverage
 from suresight_core.billing.subscriptions import fetch_ring_subscriptions
 from suresight_core.db.refs import allocate_short_ref
+from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.crypto import decrypt_token, encrypt_token
 from suresight_core.ring.device_discovery import (
     discover_camera_candidates,
+    discover_camera_inventory,
     discover_cameras,
     validate_ring_account,
 )
@@ -66,6 +69,7 @@ from suresight_core.ring.oauth import find_unclaimed_ring_token
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import get_ring_token
 
+logger = logging.getLogger(__name__)
 _RING_PASSWORDLESS_IP_LIMIT = 20
 _RING_PASSWORDLESS_NONCE_LIMIT = 5
 
@@ -185,31 +189,61 @@ class RingOAuthRoutes:
         now = datetime.now(UTC)
         validate_link_timestamp(body.time, now)
         try:
-            context = _load_claim_context(self.settings, self.ring_settings, body, user_id, now)
-            access = decrypt_token(
-                self.ring_settings.token_keyring,
-                context.token.id,
-                "access",
-                context.token.key_version,
-                context.token.access_token_enc,
+            client, expected_location = _resolve_candidates_client(
+                self.settings, self.ring_settings, body, user_id, now
             )
-            client = ring_client_with_access_token(self.ring_settings, access, context.link_id)
-            candidates, subscriptions = await run_in_threadpool(_load_camera_candidates, client)
-            covered = subscriptions.covered_camera_ids(candidates)
-            return CameraCandidatesResponse(
-                cameras=[
-                    CameraCandidate(
-                        device_id=camera.ring_device_id,
-                        name=camera.name,
-                        location_id=camera.location_id,
-                    )
-                    for camera in candidates
-                    if camera.ring_device_id in covered
-                ]
+            raw_count, candidates, subscriptions = await run_in_threadpool(
+                _load_camera_inventory_and_subscriptions, client
             )
+            location_candidates = (
+                tuple(c for c in candidates if c.location_id == expected_location)
+                if expected_location is not None
+                else candidates
+            )
+            covered = subscriptions.covered_camera_ids(location_candidates)
+            filtered = [
+                CameraCandidate(
+                    device_id=camera.ring_device_id,
+                    name=camera.name,
+                    location_id=camera.location_id,
+                )
+                for camera in location_candidates
+                if camera.ring_device_id in covered
+            ]
+            logger.info(
+                "ring_candidates_filtered",
+                extra={
+                    "raw_device_count": raw_count,
+                    "camera_count": len(candidates),
+                    "location_filtered_count": len(location_candidates),
+                    "subscription_count": len(subscriptions.data),
+                    "covered_count": len(covered),
+                    "final_count": len(filtered),
+                    "has_expected_location": expected_location is not None,
+                },
+            )
+            return CameraCandidatesResponse(cameras=filtered)
         except HTTPException:
             raise
+        except SureSightError as error:
+            logger.warning(
+                "ring_candidates_upstream_failed",
+                extra={"error_code": error.code},
+                exc_info=True,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="We couldn't load cameras from Ring right now. Please try again.",
+            ) from error
         except ValueError as error:
+            logger.warning(
+                "ring_candidates_validation_failed",
+                extra={
+                    "error_type": type(error).__name__,
+                    "validation_errors": _safe_validation_errors(error),
+                },
+                exc_info=True,
+            )
             raise HTTPException(
                 status_code=422, detail="Ring camera candidates are invalid"
             ) from error
@@ -503,6 +537,81 @@ def _active_ring_client(
 def _load_camera_candidates(client: RingClient):
     """Fetch camera inventory and Ring's current subscription snapshot."""
     return discover_camera_candidates(client), fetch_ring_subscriptions(client)
+
+
+def _load_camera_inventory_and_subscriptions(client: RingClient):
+    """Fetch raw device count, camera candidates, and Ring subscriptions."""
+    raw_count, candidates = discover_camera_inventory(client)
+    subscriptions = fetch_ring_subscriptions(client)
+    return raw_count, candidates, subscriptions
+
+
+def _resolve_candidates_client(
+    settings: Settings,
+    ring_settings: RingSettings,
+    body: CameraCandidatesRequest,
+    user_id: UUID,
+    now: datetime,
+) -> tuple[RingClient, str | None]:
+    """Use the matched nonce's token, or fall back to an existing active link on retry."""
+    try:
+        context = _load_claim_context(settings, ring_settings, body, user_id, now)
+    except HTTPException as error:
+        if error.status_code != 400:
+            raise
+        logger.info("ring_candidates_retry_active_link_lookup")
+        try:
+            return _active_candidates_client(settings, ring_settings, body.home_id, user_id)
+        except HTTPException as fallback_error:
+            if fallback_error.status_code == 404:
+                raise error from None
+            raise
+    except SureSightError as error:
+        if error.code != "CONFLICT":
+            raise
+        logger.info("ring_candidates_existing_active_link")
+        try:
+            return _active_candidates_client(settings, ring_settings, body.home_id, user_id)
+        except HTTPException as fallback_error:
+            if fallback_error.status_code == 404:
+                raise error from None
+            raise
+    access = decrypt_token(
+        ring_settings.token_keyring,
+        context.token.id,
+        "access",
+        context.token.key_version,
+        context.token.access_token_enc,
+    )
+    return (
+        ring_client_with_access_token(ring_settings, access, context.link_id),
+        context.token.ring_location_id,
+    )
+
+
+def _active_candidates_client(
+    settings: Settings,
+    ring_settings: RingSettings,
+    home_id: UUID,
+    user_id: UUID,
+) -> tuple[RingClient, str]:
+    """Load the already-active Ring link client for idempotent candidate retries."""
+    link_id, location_id, client = _active_ring_client(settings, ring_settings, home_id, user_id)
+    del link_id
+    return client, location_id
+
+
+def _safe_validation_errors(error: ValueError) -> list[dict[str, str]]:
+    """Extract only field locations and error types without leaking untrusted values."""
+    if not isinstance(error, ValidationError):
+        return []
+    return [
+        {
+            "loc": ".".join(str(part) for part in item["loc"]),
+            "type": item["type"],
+        }
+        for item in error.errors()
+    ]
 
 
 def _encrypted_link_values(

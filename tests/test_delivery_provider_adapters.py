@@ -6,7 +6,10 @@ import base64
 import hmac
 import json
 from datetime import UTC, datetime
+from email.message import Message
+from io import BytesIO
 from typing import cast
+from urllib.error import HTTPError, URLError
 from uuid import uuid4
 
 import pytest
@@ -140,6 +143,7 @@ def test_resend_provider_posts_local_subject_html_and_text() -> None:
     url, headers, body = transport.calls[0]
     assert url == "https://api.resend.com/emails"
     assert headers["Authorization"] == "Bearer test-key"
+    assert headers["User-Agent"] == "suresight/1.0 (+https://suresight.app)"
     payload = json.loads(body)
     assert payload["to"] == ["member@example.test"]
     assert payload["subject"] == "A camera was checked at home"
@@ -427,3 +431,68 @@ def test_resend_waitlist_rejects_non_positive_cap_and_invalid_email() -> None:
             connection,
             daily_cap=0,
         )
+
+
+def test_resend_provider_logs_http_error_status_and_truncated_body(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    error_body = b"cloudflare-block-" + (b"x" * 350)
+
+    class FailingHttpTransport:
+        def post(self, url: str, headers: dict[str, str], body: bytes) -> bytes:
+            del url, headers, body
+            raise HTTPError(
+                "https://api.resend.com/emails",
+                403,
+                "Forbidden",
+                Message(),
+                BytesIO(error_body),
+            )
+
+    settings = DeliveryProviderSettings(
+        environment="production",
+        email_provider="resend",
+        resend_api_key=SecretStr("test-key"),
+        resend_from="SureSight <updates@example.test>",
+    )
+    provider = ResendEmailProvider(settings, FailingHttpTransport())
+    connection = cast(Connection[tuple[object, ...]], FakeConnection())
+
+    with caplog.at_level("WARNING", logger="suresight_core.channels.resend_provider"):
+        receipt = provider.send_code("person@example.test", "123456", connection)
+
+    assert receipt.state == "failed"
+    assert receipt.error_code == "email_provider_error"
+    record = next(item for item in caplog.records if item.getMessage() == "resend_http_error")
+    assert record.__dict__["status"] == 403
+    logged_body = str(record.__dict__["body"])
+    assert logged_body.startswith("cloudflare-block-")
+    assert len(logged_body) == 300
+    assert "person@example.test" not in logged_body
+    assert "test-key" not in logged_body
+
+
+def test_resend_provider_logs_transport_error_type(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class FailingTransport:
+        def post(self, url: str, headers: dict[str, str], body: bytes) -> bytes:
+            del url, headers, body
+            raise URLError("network unreachable")
+
+    settings = DeliveryProviderSettings(
+        environment="local",
+        email_provider="resend",
+        resend_api_key=SecretStr("test-key"),
+        resend_from="SureSight <updates@example.test>",
+    )
+    provider = ResendEmailProvider(settings, FailingTransport())
+    connection = cast(Connection[tuple[object, ...]], FakeConnection())
+
+    with caplog.at_level("WARNING", logger="suresight_core.channels.resend_provider"):
+        receipt = provider.send_code("person@example.test", "123456", connection)
+
+    assert receipt.state == "failed"
+    assert receipt.error_code == "email_provider_error"
+    record = next(item for item in caplog.records if item.getMessage() == "resend_transport_error")
+    assert record.__dict__["error_type"] == "URLError"

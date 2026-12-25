@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 from datetime import UTC, date, datetime
 from typing import Protocol
 from urllib.error import HTTPError, URLError
@@ -17,7 +18,9 @@ from suresight_core.channels.delivery_types import Notification, ProviderReceipt
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
 
 _RESEND_EMAILS_URL = "https://api.resend.com/emails"
+_RESEND_USER_AGENT = "suresight/1.0 (+https://suresight.app)"
 _EMAIL_CAP = 100
+logger = logging.getLogger(__name__)
 
 
 class HttpTransport(Protocol):
@@ -157,10 +160,27 @@ class ResendEmailProvider:
                 {
                     "Authorization": f"Bearer {self._api_key}",
                     "Content-Type": "application/json",
+                    "User-Agent": _RESEND_USER_AGENT,
                 },
                 payload,
             )
-        except (HTTPError, URLError, TimeoutError, RuntimeError):
+        except HTTPError as error:
+            try:
+                error_body = error.read()[:300].decode("utf-8", errors="replace")
+            except OSError:
+                error_body = ""
+            finally:
+                error.close()
+            logger.warning(
+                "resend_http_error",
+                extra={"status": error.code, "body": error_body},
+            )
+            return ProviderReceipt("failed", error_code="email_provider_error")
+        except (URLError, TimeoutError, RuntimeError) as error:
+            logger.warning(
+                "resend_transport_error",
+                extra={"error_type": type(error).__name__},
+            )
             return ProviderReceipt("failed", error_code="email_provider_error")
         return _provider_receipt(response)
 

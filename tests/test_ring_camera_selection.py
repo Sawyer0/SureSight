@@ -1,19 +1,29 @@
 """Camera selection uses one documented classifier and Ring plan coverage."""
 
+from __future__ import annotations
+
+from collections.abc import Iterable
+from io import BytesIO
 from typing import cast
+from urllib.request import OpenerDirector
+from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
 
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
+from support_keys import SureSightTestKeys
 from suresight_core.billing.subscriptions import RingSubscriptionsResponse
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.device_discovery import (
     RingCameraCandidate,
     discover_camera_candidates,
+    discover_camera_inventory,
     discover_cameras,
     is_ring_camera,
 )
+from suresight_core.ring.settings import RingSettings
 
 pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
 
@@ -150,3 +160,75 @@ def test_subscription_union_covers_device_and_location_scopes() -> None:
         RingCameraCandidate(ring_device_id="camera-c", location_id="uncovered", name="C"),
     ]
     assert subscriptions.covered_camera_ids(candidates) == frozenset({"camera-a", "camera-b"})
+
+
+def test_ring_client_logs_outbound_request_without_query_string(
+    caplog: pytest.LogCaptureFixture,
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """Ring API logging records method, stripped path, status, latency, and item count."""
+
+    class FakeResponse(BytesIO):
+        status = 200
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            self.close()
+
+    class FakeOpener:
+        def open(self, _request: object, *, timeout: float) -> FakeResponse:
+            assert timeout > 0
+            return FakeResponse(b'{"data":[{"id":"cam-1"},{"id":"cam-2"}]}')
+
+    settings = RingSettings(
+        oauth_client_id=SecretStr("client-id"),
+        oauth_client_secret=SecretStr("client-secret"),
+        appstore_hmac_key=suresight_test_keys.secret("ring-appstore-hmac"),
+        webhook_signing_key=suresight_test_keys.secret("ring-webhook-signing"),
+        app_name="SureSight-Test",
+        app_version="0.1.0",
+        hardware_id=uuid4(),
+        token_encryption_keys={1: SecretStr(suresight_test_keys.base64("ring-token-encryption"))},
+        current_key_version=1,
+        token_endpoint_url="https://ring.example.test/oauth/token",
+        api_base_url="https://ring.example.test",
+    )
+    client = RingClient(
+        settings,
+        uuid4(),
+        lambda _link_id: "secret-access-token",
+        opener=cast(OpenerDirector, FakeOpener()),
+    )
+
+    with caplog.at_level("INFO", logger="suresight_core.ring.client"):
+        client.request_json("GET", "/v1/devices?include=capabilities&token=should-not-log")
+
+    record = next(item for item in caplog.records if item.getMessage() == "ring_api_request")
+    assert record.__dict__["method"] == "GET"
+    assert record.__dict__["path"] == "/v1/devices"
+    assert record.__dict__["status"] == 200
+    assert isinstance(record.__dict__["latency_ms"], float)
+    assert record.__dict__["item_count"] == 2
+    assert "should-not-log" not in str(record.__dict__)
+    assert "secret-access-token" not in str(record.__dict__)
+
+
+def test_discover_camera_inventory_logs_filter_counts(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Inventory logging records raw, accepted camera, and dropped counts."""
+    client = InventoryClient()
+    with caplog.at_level("INFO", logger="suresight_core.ring.device_discovery"):
+        raw_count, cameras = discover_camera_inventory(cast(RingClient, client))
+
+    assert raw_count == 2
+    assert len(cameras) == 1
+    record = next(
+        item for item in caplog.records if item.getMessage() == "ring_device_inventory_filtered"
+    )
+    assert record.__dict__["raw_device_count"] == 2
+    assert record.__dict__["camera_count"] == 1
+    assert record.__dict__["dropped_non_camera_count"] == 1
+    assert isinstance(cameras, Iterable)

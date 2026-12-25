@@ -333,6 +333,7 @@ def test_waitlist_rate_limits_turnstile_failure_and_email_failure(monkeypatch: A
         "/waitlist", json={"email": "b@example.com", "turnstile_token": "bad"}
     )
     assert rejected.status_code == 400
+    assert rejected.json()["detail"]["code"] == "turnstile_failed"
     assert fresh_store.rows_by_email == {}
     assert not any(scope == "waitlist_email" for scope, _, _ in fresh_store.rate_limits)
 

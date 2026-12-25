@@ -74,6 +74,7 @@ def test_waitlist_postgres_end_to_end_and_turnstile_ordering(
         for _ in range(3):
             failed = client.post("/waitlist", json={"email": email, "turnstile_token": "bad-token"})
             assert failed.status_code == 400
+            assert failed.json()["detail"]["code"] == "turnstile_failed"
 
         turnstile_allow = True
         joined = client.post(

@@ -1358,3 +1358,95 @@ async def test_link_route_requires_verified_cookie_session(
         await route.claim_ring_link(body, request)
 
     assert unauthenticated.value.status_code == 401
+
+
+def test_ring_candidates_logs_counts_and_is_idempotent_after_link(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Candidates logs stage counts and retries return covered cameras after linking."""
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+
+    with _api_client(database_url, settings, user_id) as client:
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        invalid = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": "invalid-nonce", "home_id": str(home_id)},
+        )
+        assert invalid.status_code == 400
+
+        _exchange(client)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        with caplog.at_level("INFO", logger="services.api.routes.ring_oauth"):
+            first = client.post(
+                "/ring/candidates",
+                json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+            )
+        assert first.status_code == 200, first.text
+        assert [camera["device_id"] for camera in first.json()["cameras"]] == [_CAMERA_ID]
+        filtered = next(
+            item for item in caplog.records if item.getMessage() == "ring_candidates_filtered"
+        )
+        assert filtered.__dict__["raw_device_count"] == 2
+        assert filtered.__dict__["camera_count"] == 2
+        assert filtered.__dict__["location_filtered_count"] == 2
+        assert filtered.__dict__["subscription_count"] == 1
+        assert filtered.__dict__["covered_count"] == 1
+        assert filtered.__dict__["final_count"] == 1
+
+        claim_status, claim_text, _ = _claim_link(client, settings, home_id)
+        assert claim_status == 200, claim_text
+
+        retry_ms = int(datetime.now(UTC).timestamp() * 1000)
+        retry = client.post(
+            "/ring/candidates",
+            json={"time": retry_ms, "nonce": "claimed-or-new-nonce", "home_id": str(home_id)},
+        )
+        assert retry.status_code == 200, retry.text
+        assert [camera["device_id"] for camera in retry.json()["cameras"]] == [_CAMERA_ID]
+
+
+def test_ring_candidates_surfaces_upstream_error_as_502(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Upstream Ring failures return 502 instead of an empty camera list."""
+    from suresight_core.domain.errors import SureSightError
+
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+
+    def fail_upstream(_client: object) -> object:
+        raise SureSightError("RING_UNAVAILABLE", "Ring upstream down")
+
+    with (
+        _api_client(database_url, settings, user_id) as client,
+        patch(
+            "services.api.routes.ring_oauth._load_camera_inventory_and_subscriptions",
+            side_effect=fail_upstream,
+        ),
+        caplog.at_level("WARNING", logger="services.api.routes.ring_oauth"),
+    ):
+        _exchange(client)
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        response = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+        )
+
+    assert response.status_code == 502
+    assert any(item.getMessage() == "ring_candidates_upstream_failed" for item in caplog.records)

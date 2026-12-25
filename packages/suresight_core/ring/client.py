@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import random
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 from urllib.request import OpenerDirector, Request
 from uuid import UUID
 
@@ -17,6 +18,8 @@ from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.http_transport import build_ring_http_opener
 from suresight_core.ring.settings import RingSettings
 from suresight_core.telemetry import client_span
+
+logger = logging.getLogger(__name__)
 
 
 class RingAuthorizationError(SureSightError):
@@ -93,16 +96,19 @@ class RingClient:
         """Request a Ring API resource and validate its JSON syntax."""
         if not path.startswith("/"):
             raise ValueError("Ring API path must be absolute")
+        upper_method = method.upper()
+        safe_path = urlsplit(path).path
         body = None if payload is None else json.dumps(payload).encode("utf-8")
         for attempt in range(self._settings.api_max_attempts):
             request = Request(
                 urljoin(f"{self._settings.api_base_url}/", path.lstrip("/")),
                 data=body,
                 headers=self._headers(),
-                method=method.upper(),
+                method=upper_method,
             )
             if body is not None:
                 request.add_header("Content-Type", "application/json")
+            started = time.monotonic()
             try:
                 with (
                     client_span("ring.api.request"),
@@ -110,18 +116,62 @@ class RingClient:
                         request, timeout=self._settings.api_timeout_seconds
                     ) as response,
                 ):
+                    raw_body = response.read()
+                    latency_ms = round((time.monotonic() - started) * 1000, 1)
                     try:
-                        return json.loads(response.read())
+                        parsed: object = json.loads(raw_body)
                     except (ValueError, UnicodeDecodeError) as error:
+                        logger.warning(
+                            "ring_api_invalid_json",
+                            extra={
+                                "method": upper_method,
+                                "path": safe_path,
+                                "status": response.status,
+                                "latency_ms": latency_ms,
+                            },
+                        )
                         raise SureSightError(
                             "RING_INVALID_RESPONSE", "Ring returned invalid JSON"
                         ) from error
+                    logger.info(
+                        "ring_api_request",
+                        extra={
+                            "method": upper_method,
+                            "path": safe_path,
+                            "status": response.status,
+                            "latency_ms": latency_ms,
+                            "item_count": _response_item_count(parsed),
+                        },
+                    )
+                    return parsed
             except HTTPError as error:
+                latency_ms = round((time.monotonic() - started) * 1000, 1)
+                logger.warning(
+                    "ring_api_http_error",
+                    extra={
+                        "method": upper_method,
+                        "path": safe_path,
+                        "status": error.code,
+                        "latency_ms": latency_ms,
+                        "attempt": attempt + 1,
+                    },
+                )
                 try:
                     self._raise_or_retry(error, attempt)
                 finally:
                     error.close()
             except (TimeoutError, URLError, OSError) as error:
+                latency_ms = round((time.monotonic() - started) * 1000, 1)
+                logger.warning(
+                    "ring_api_transport_error",
+                    extra={
+                        "method": upper_method,
+                        "path": safe_path,
+                        "error_type": type(error).__name__,
+                        "latency_ms": latency_ms,
+                        "attempt": attempt + 1,
+                    },
+                )
                 self._retry_transport(error, attempt)
         raise SureSightError("RING_UNAVAILABLE", "Ring API request failed after retries")
 
@@ -135,19 +185,33 @@ class RingClient:
         """Download media and preserve Ring's capture timestamp and origin headers."""
         if not path.startswith("/"):
             raise ValueError("Ring API path must be absolute")
+        upper_method = method.upper()
+        safe_path = urlsplit(path).path
         body = json.dumps(payload).encode("utf-8")
         request = Request(
             urljoin(f"{self._settings.api_base_url}/", path.lstrip("/")),
             data=body,
             headers={**self._headers(), "Content-Type": "application/json"},
-            method=method.upper(),
+            method=upper_method,
         )
+        started = time.monotonic()
         try:
             with (
                 client_span("ring.api.media_request"),
                 self._opener.open(request, timeout=self._settings.api_timeout_seconds) as response,
             ):
+                latency_ms = round((time.monotonic() - started) * 1000, 1)
                 if response.status not in {200, 206}:
+                    logger.warning(
+                        "ring_api_http_error",
+                        extra={
+                            "method": upper_method,
+                            "path": safe_path,
+                            "status": response.status,
+                            "latency_ms": latency_ms,
+                            "attempt": 1,
+                        },
+                    )
                     raise SureSightError("RING_INVALID_RESPONSE", "Ring returned invalid media")
                 raw_timestamp = response.headers.get("X-Media-Timestamp")
                 try:
@@ -156,12 +220,34 @@ class RingClient:
                     captured_at_ms = None
                 if captured_at_ms is not None and captured_at_ms <= 0:
                     captured_at_ms = None
+                media_body = response.read()
+                logger.info(
+                    "ring_api_request",
+                    extra={
+                        "method": upper_method,
+                        "path": safe_path,
+                        "status": response.status,
+                        "latency_ms": latency_ms,
+                        "item_count": None,
+                    },
+                )
                 return RingMediaResponse(
-                    body=response.read(),
+                    body=media_body,
                     captured_at_ms=captured_at_ms,
                     media_origin=response.headers.get("X-Media-Origin"),
                 )
         except HTTPError as error:
+            latency_ms = round((time.monotonic() - started) * 1000, 1)
+            logger.warning(
+                "ring_api_http_error",
+                extra={
+                    "method": upper_method,
+                    "path": safe_path,
+                    "status": error.code,
+                    "latency_ms": latency_ms,
+                    "attempt": 1,
+                },
+            )
             if error.code == 416:
                 raise SureSightError(
                     "MEDIA_NOT_FOUND", "No Ring media exists at the requested time"
@@ -176,6 +262,17 @@ class RingClient:
                 "RING_REQUEST_FAILED", f"Ring media returned HTTP {error.code}"
             ) from error
         except (TimeoutError, URLError, OSError) as error:
+            latency_ms = round((time.monotonic() - started) * 1000, 1)
+            logger.warning(
+                "ring_api_transport_error",
+                extra={
+                    "method": upper_method,
+                    "path": safe_path,
+                    "error_type": type(error).__name__,
+                    "latency_ms": latency_ms,
+                    "attempt": 1,
+                },
+            )
             raise SureSightError("RING_UNAVAILABLE", "Ring media download failed") from error
 
     def authorization_token(self) -> str:
@@ -225,3 +322,16 @@ class RingClient:
             self._settings.api_retry_base_seconds * (2**attempt),
         )
         self._sleep(self._jitter(0.0, ceiling))
+
+
+def _response_item_count(payload: object) -> int | None:
+    """Count top-level records in a Ring JSON response without inspecting values."""
+    if isinstance(payload, list):
+        return len(cast(list[object], payload))
+    if isinstance(payload, dict):
+        data = cast(dict[str, object], payload).get("data")
+        if isinstance(data, list):
+            return len(cast(list[object], data))
+        if data is not None:
+            return 1
+    return None
