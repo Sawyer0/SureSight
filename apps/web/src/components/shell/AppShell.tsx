@@ -59,11 +59,20 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <span
               aria-hidden="true"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-control bg-accentSoft text-accent"
+              className="inline-block h-9 w-9 shrink-0 overflow-hidden rounded-control border border-line bg-[#FAF8F5] shadow-sm"
             >
-              <Icon name="shield" size={18} />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                alt=""
+                className="block h-[142%] w-[142%] max-w-none translate-y-[8%] object-cover object-[50%_24%]"
+                height={36}
+                src="/icons/icon-192.png"
+                width={36}
+              />
             </span>
-            <span>{strings.brand}</span>
+            <span>
+              Sure<span className="text-accent">Sight</span>
+            </span>
           </Link>
 
           <nav
