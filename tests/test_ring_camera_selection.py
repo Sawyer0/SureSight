@@ -96,7 +96,7 @@ def test_replaceable_camera_classifier_requires_video_fields(
     record = next(
         item
         for item in caplog.records
-        if item.message == "ring_device_camera_classification_ambiguous"
+        if item.getMessage() == "ring_device_camera_classification_ambiguous"
     )
     extra = cast(dict[str, object], record.__dict__)
     assert extra["failed_check"] == "codecs_missing_or_empty"
@@ -145,7 +145,7 @@ def test_discovery_with_omitted_relationships_is_classified_and_counted(
     classification_log = next(
         record
         for record in caplog.records
-        if record.message == "ring_device_camera_classification_ambiguous"
+        if record.getMessage() == "ring_device_camera_classification_ambiguous"
     )
     extra = cast(dict[str, object], classification_log.__dict__)
     assert extra["failed_check"] == "capabilities_missing"

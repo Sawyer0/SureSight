@@ -333,6 +333,8 @@ def _configure_log_output(log_level: str) -> None:
         raise ValueError("SURESIGHT_LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, or CRITICAL")
     level = logging.getLevelNamesMapping()[log_level]
     logging.getLogger().setLevel(level)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     root = logging.getLogger()
     if not any(isinstance(selected, logging.StreamHandler) for selected in root.handlers):
         root.addHandler(logging.StreamHandler())
