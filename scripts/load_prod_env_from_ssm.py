@@ -70,6 +70,7 @@ OPTIONAL_PARAMETERS = frozenset(
         "SURESIGHT_ALEXA_SMART_HOME_SKILL_ID",
         "SURESIGHT_ALEXA_TOKEN_KEYS",
         "SURESIGHT_AGENT_BEDROCK_FALLBACK_MODEL_ID",
+        "AWS_BEARER_TOKEN_BEDROCK",
         "SURESIGHT_RING_STATIC_EGRESS_PROXY_URL",
         "SURESIGHT_VISION_BEDROCK_MODEL_ID",
         "SURESIGHT_VISION_STREAM_PROTOCOL",
@@ -155,9 +156,17 @@ def main() -> int:
     parser.add_argument("--path", required=True, help="SSM Parameter Store path")
     parser.add_argument("--region", required=True, help="AWS region containing the parameters")
     parser.add_argument("--output", required=True, type=Path, help="Destination .env file")
+    parser.add_argument(
+        "--image-tag-output",
+        required=True,
+        type=Path,
+        help="Separate Compose env file for the per-release image tag",
+    )
     args = parser.parse_args()
     if not args.path.startswith("/") or args.path == "/":
         parser.error("--path must be a non-root absolute Parameter Store path")
+    if args.output.resolve() == args.image_tag_output.resolve():
+        parser.error("--output and --image-tag-output must name different files")
 
     command = [
         "aws",
@@ -183,12 +192,17 @@ def main() -> int:
 
     try:
         values = _parse_parameters(json.loads(result.stdout), args.path)
+        image_tag = values.pop("SURESIGHT_IMAGE_TAG")
         _write_private_env_file(values, args.output)
+        _write_private_env_file({"SURESIGHT_IMAGE_TAG": image_tag}, args.image_tag_output)
     except (json.JSONDecodeError, OSError, ValueError) as error:
         print(f"Could not write production environment file: {error}", file=sys.stderr)
         return 1
 
-    print(f"Wrote {len(values)} parameter values to {args.output} with mode 0600")
+    print(
+        f"Wrote {len(values)} application parameters to {args.output} and the image tag to "
+        f"{args.image_tag_output}; both files have mode 0600"
+    )
     return 0
 
 
