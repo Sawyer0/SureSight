@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -44,18 +43,18 @@ export function ActivityView() {
 
   if (loading) {
     return (
-      <div aria-live="polite" className="mt-6 grid gap-5 lg:grid-cols-2" role="status">
+      <div aria-live="polite" className="mt-6 grid gap-8 lg:grid-cols-2" role="status">
         <span className="sr-only">{strings.loading}</span>
-        <Card className="grid gap-3 p-6">
+        <div className="grid gap-4">
           <Skeleton className="h-6 w-48" />
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
-        </Card>
-        <Card className="hidden gap-3 p-6 lg:grid">
+        </div>
+        <div className="hidden gap-4 lg:grid">
           <Skeleton className="h-6 w-48" />
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
-        </Card>
+        </div>
       </div>
     );
   }
@@ -110,12 +109,12 @@ export function ActivityView() {
         </button>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card
+      <div className="grid gap-10 lg:grid-cols-2">
+        <section
           aria-labelledby="alert-history-title"
-          className={`p-5 sm:p-6 ${mobileTab === "checks" ? "hidden lg:block" : ""}`}
+          className={mobileTab === "checks" ? "hidden lg:block" : ""}
         >
-          <h2 className="text-xl font-bold text-ink" id="alert-history-title">
+          <h2 className="text-xl font-bold tracking-tight text-ink" id="alert-history-title">
             {strings.alertHistoryTitle}
           </h2>
           {activity.alerts.length === 0 ? (
@@ -123,12 +122,9 @@ export function ActivityView() {
               <EmptyState description={strings.alertHistoryEmpty} pose="clear" />
             </div>
           ) : (
-            <ol className="mt-4 grid gap-3">
+            <ol className="mt-4 divide-y divide-line border-t border-line">
               {activity.alerts.map((alert) => (
-                <li
-                  key={alert.event_id}
-                  className="rounded-control border border-line bg-surfaceSubtle p-4"
-                >
+                <li key={alert.event_id} className="py-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <p className="font-semibold text-ink">
                       {alert.camera_name}: {alert.message}
@@ -138,33 +134,33 @@ export function ActivityView() {
                       tone={transitionTone(alert.transition)}
                     />
                   </div>
-                  <p className="mt-2 tabular-nums text-sm text-inkMuted">
+                  <p className="mt-1.5 tabular-nums text-sm text-inkMuted">
                     {formatInHomeTimezone(alert.delivered_at, timeZone)} · {alert.channel}
                   </p>
                 </li>
               ))}
             </ol>
           )}
-        </Card>
+        </section>
 
-        <Card
+        <section
           aria-labelledby="coverage-check-history-title"
-          className={`p-5 sm:p-6 ${mobileTab === "alerts" ? "hidden lg:block" : ""}`}
+          className={mobileTab === "alerts" ? "hidden lg:block" : ""}
         >
-          <h2 className="text-xl font-bold text-ink" id="coverage-check-history-title">
+          <h2 className="text-xl font-bold tracking-tight text-ink" id="coverage-check-history-title">
             {strings.coverageCheckHistoryTitle}
           </h2>
-          <p className="mt-2 text-sm text-inkMuted">{strings.coverageCheckHistoryPrivacy}</p>
+          <p className="mt-1.5 text-sm text-inkMuted">{strings.coverageCheckHistoryPrivacy}</p>
           {activity.coverage_checks.length === 0 ? (
             <div className="mt-4">
               <EmptyState description={strings.coverageCheckHistoryEmpty} pose="inspect" />
             </div>
           ) : (
-            <ol className="mt-4 grid gap-3">
+            <ol className="mt-4 divide-y divide-line border-t border-line">
               {activity.coverage_checks.map((check, index) => (
                 <li
                   key={`${check.camera_name}-${check.checked_at}-${index}`}
-                  className="rounded-control border border-line bg-surfaceSubtle p-4"
+                  className="py-4"
                 >
                   <p className="font-semibold text-ink">
                     {check.camera_name}: {check.outcome}
@@ -176,7 +172,7 @@ export function ActivityView() {
               ))}
             </ol>
           )}
-        </Card>
+        </section>
       </div>
     </div>
   );

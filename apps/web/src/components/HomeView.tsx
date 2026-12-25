@@ -9,7 +9,6 @@ import { CameraConsent } from "@/components/CameraConsent";
 import { PackageWaitingClear } from "@/components/PackageWaitingClear";
 import { LiveCameraView } from "@/components/LiveCameraView";
 import { ChangeAssistant } from "@/components/ChangeAssistant";
-import { Card } from "@/components/ui/Card";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Icon } from "@/components/ui/Icon";
@@ -58,32 +57,22 @@ export function HomeView() {
 
   if (data.authRequired || data.status === null) {
     return (
-      <div aria-live="polite" className="mt-6 grid gap-4" role="status">
+      <div aria-live="polite" className="mt-6 grid gap-6" role="status">
         <span className="sr-only">{strings.loading}</span>
-        <Card className="p-6">
-          <div className="flex items-center gap-4">
-            <Skeleton className="h-20 w-20 shrink-0 rounded-card" />
-            <div className="grid flex-1 gap-2.5">
-              <Skeleton className="h-6 w-48" />
-              <Skeleton className="h-4 w-64 max-w-full" />
-            </div>
+        <div className="flex flex-col items-center gap-4 pt-4">
+          <Skeleton className="h-44 w-44 rounded-pill" />
+          <Skeleton className="h-7 w-48" />
+          <Skeleton className="h-5 w-64 max-w-full" />
+        </div>
+        <div className="grid gap-5 border-t border-line pt-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-2.5">
+            <Skeleton className="aspect-video w-full rounded-card" />
+            <Skeleton className="h-5 w-32" />
           </div>
-        </Card>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Card className="overflow-hidden">
-            <Skeleton className="aspect-video w-full rounded-none" />
-            <div className="grid gap-2 p-4">
-              <Skeleton className="h-5 w-32" />
-              <Skeleton className="h-6 w-20 rounded-pill" />
-            </div>
-          </Card>
-          <Card className="hidden overflow-hidden sm:block">
-            <Skeleton className="aspect-video w-full rounded-none" />
-            <div className="grid gap-2 p-4">
-              <Skeleton className="h-5 w-32" />
-              <Skeleton className="h-6 w-20 rounded-pill" />
-            </div>
-          </Card>
+          <div className="hidden gap-2.5 sm:grid">
+            <Skeleton className="aspect-video w-full rounded-card" />
+            <Skeleton className="h-5 w-32" />
+          </div>
         </div>
       </div>
     );
@@ -108,61 +97,56 @@ export function HomeView() {
             : "clear";
 
   return (
-    <section aria-label={strings.homeStatus} className="mt-6 grid gap-5">
-      {/* Hero home summary */}
-      <Card className="p-5 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="shrink-0 rounded-card bg-surfaceSubtle p-2">
-              <Mascot decorative pose={heroPose} size={80} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-inkMuted">{status.name}</p>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                <StatusBadge
-                  icon={ringMeta.tone === "ok" ? "check" : ringMeta.tone === "danger" ? "alert" : "link"}
-                  label={strings[ringMeta.labelKey]}
-                  tone={ringMeta.tone}
-                />
-                <span className="tabular-nums text-sm font-medium text-inkMuted">
-                  {cameras.length > 0
-                    ? strings.camerasOnlineSummary(onlineCount, cameras.length)
-                    : strings.camerasNoneSummary}
-                </span>
-              </div>
-              <p className="mt-1.5 text-xs text-inkMuted">
-                {strings.timezone}: {status.timezone}
-              </p>
-            </div>
-          </div>
-          <Link
-            className={buttonClasses(
-              status.ring.status === "active" ? "secondary" : "primary",
-              "w-full sm:w-auto",
-            )}
-            href="/link"
-          >
-            <Icon name="link" size={18} />
-            <span>{strings.connectRing}</span>
-          </Link>
+    <section aria-label={strings.homeStatus} className="mt-4 grid gap-9 pb-4">
+      {/* Open-canvas Hero Pip stage */}
+      <div className="flex flex-col items-center gap-4 pt-2 text-center sm:pt-4">
+        <div className="relative flex h-44 w-44 items-center justify-center rounded-pill bg-accentSoft sm:h-48 sm:w-48">
+          <Mascot decorative pose={heroPose} size={156} />
         </div>
-      </Card>
+        <div className="flex flex-col items-center gap-2">
+          <h2 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">{status.name}</h2>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <StatusBadge
+              icon={ringMeta.tone === "ok" ? "check" : ringMeta.tone === "danger" ? "alert" : "link"}
+              label={strings[ringMeta.labelKey]}
+              tone={ringMeta.tone}
+            />
+            <span className="tabular-nums text-sm font-medium text-inkMuted">
+              {cameras.length > 0
+                ? strings.camerasOnlineSummary(onlineCount, cameras.length)
+                : strings.camerasNoneSummary}
+            </span>
+          </div>
+          <p className="text-xs text-inkMuted">
+            {strings.timezone}: {status.timezone}
+          </p>
+        </div>
+        <Link
+          className={buttonClasses(
+            status.ring.status === "active" ? "secondary" : "primary",
+            "rounded-pill px-6",
+          )}
+          href="/link"
+        >
+          <Icon name="link" size={18} />
+          <span>{strings.connectRing}</span>
+        </Link>
+      </div>
 
-      {/* Package Waiting spotlight */}
-      <Card
+      {/* Package Waiting spotlight (only elevated when active) */}
+      <article
         aria-labelledby="package-waiting-title"
-        as="article"
-        className={`p-5 sm:p-6 ${
+        className={
           status.packageWaiting.status === "waiting"
-            ? "border-statusWarn/40 bg-statusWarnSoft"
-            : ""
-        }`}
+            ? "rounded-card bg-statusWarnSoft p-5 sm:p-6"
+            : "border-t border-line pt-6"
+        }
       >
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3.5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3.5">
             <span
               aria-hidden="true"
-              className={`mt-0.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control ${
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-pill ${
                 status.packageWaiting.status === "waiting"
                   ? "bg-surface text-statusWarn"
                   : status.packageWaiting.status === "clear"
@@ -170,15 +154,15 @@ export function HomeView() {
                     : "bg-surfaceSubtle text-inkMuted"
               }`}
             >
-              <Icon name="package" size={22} />
+              <Icon name="package" size={20} />
             </span>
             <div className="min-w-0">
-              <h2 className="text-lg font-bold text-ink" id="package-waiting-title">
+              <h2 className="text-base font-bold text-ink" id="package-waiting-title">
                 {strings.packageWaitingTitle}
               </h2>
               <p
                 aria-live="polite"
-                className="mt-1 text-sm font-medium text-inkMuted"
+                className="text-sm font-medium text-inkMuted"
                 role="status"
               >
                 {strings[packageMeta.labelKey]}
@@ -194,13 +178,12 @@ export function HomeView() {
             </div>
           )}
         </div>
-      </Card>
+      </article>
 
-      {/* Camera grid & detail */}
-      <Card
+      {/* Camera grid & detail directly on open canvas */}
+      <article
         aria-labelledby="camera-dashboard-title"
-        as="article"
-        className="p-5 sm:p-6"
+        className="border-t border-line pt-6"
         onTouchEnd={(event) => {
           const startY = touchStartY.current;
           touchStartY.current = null;
@@ -220,15 +203,16 @@ export function HomeView() {
         }}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-bold text-ink" id="camera-dashboard-title">
+          <h2 className="text-xl font-bold tracking-tight text-ink" id="camera-dashboard-title">
             {strings.cameraDashboard}
           </h2>
           <Button
+            className="rounded-pill"
             disabled={data.refreshing}
             onClick={() => {
               void data.refreshCameras(status.homeId);
             }}
-            variant="secondary"
+            variant="ghost"
           >
             <Icon className={data.refreshing ? "animate-spin" : undefined} name="refresh" size={18} />
             <span>{data.refreshing ? strings.loading : strings.refresh}</span>
@@ -249,7 +233,7 @@ export function HomeView() {
           <div className="mt-4">
             <EmptyState
               action={
-                <Link className={buttonClasses("primary")} href="/link">
+                <Link className={buttonClasses("primary", "rounded-pill px-6")} href="/link">
                   <Icon name="link" size={18} />
                   <span>{strings.connectRing}</span>
                 </Link>
@@ -261,7 +245,7 @@ export function HomeView() {
         )}
 
         {cameras.length > 0 && (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {cameras.map((camera) => {
               const presentation = getCameraStatusPresentation(camera.status, camera.viewChanged);
               const isSelected = data.selectedCameraId === camera.deviceId;
@@ -269,50 +253,45 @@ export function HomeView() {
                 <button
                   key={camera.deviceId}
                   aria-pressed={isSelected}
-                  className={`group overflow-hidden rounded-card border bg-surface text-left shadow-card transition-colors pressable ${
-                    isSelected
-                      ? "border-accent ring-2 ring-accent/35"
-                      : "border-line hover:border-accent/50"
-                  }`}
+                  className="group flex flex-col gap-2.5 text-left pressable"
                   onClick={() => data.selectCamera(camera)}
                   type="button"
                 >
-                  {camera.snapshotUrl !== null ? (
-                    <img
-                      alt={`${camera.name} snapshot`}
-                      className="aspect-video w-full bg-surfaceSubtle object-cover"
-                      src={camera.snapshotUrl}
+                  <div
+                    className={`overflow-hidden rounded-card bg-surfaceSubtle transition-shadow ${
+                      isSelected
+                        ? "ring-2 ring-accent ring-offset-2 ring-offset-bg"
+                        : "group-hover:ring-2 group-hover:ring-line"
+                    }`}
+                  >
+                    {camera.snapshotUrl !== null ? (
+                      <img
+                        alt={`${camera.name} snapshot`}
+                        className="aspect-video w-full object-cover"
+                        src={camera.snapshotUrl}
+                      />
+                    ) : (
+                      <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 px-4 text-center text-sm text-inkMuted">
+                        <Icon name="cameraOff" size={24} />
+                        <span>{strings.cameraSnapshotUnavailable}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span className="text-base font-semibold text-ink">{camera.name}</span>
+                    <StatusBadge
+                      icon={
+                        camera.status === "offline"
+                          ? "cameraOff"
+                          : camera.status === "needs_light"
+                            ? "lightbulb"
+                            : camera.viewChanged || camera.status === "needs_attention"
+                              ? "alert"
+                              : "check"
+                      }
+                      label={strings[presentation.labelKey]}
+                      tone={presentation.tone}
                     />
-                  ) : (
-                    <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 bg-surfaceSubtle px-4 text-center text-sm text-inkMuted">
-                      <Icon name="cameraOff" size={24} />
-                      <span>{strings.cameraSnapshotUnavailable}</span>
-                    </div>
-                  )}
-                  <div className="flex flex-col gap-2 p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-base font-semibold text-ink">{camera.name}</span>
-                      <Icon
-                        className="shrink-0 text-inkMuted transition-transform group-hover:translate-x-0.5"
-                        name="chevronRight"
-                        size={18}
-                      />
-                    </div>
-                    <div>
-                      <StatusBadge
-                        icon={
-                          camera.status === "offline"
-                            ? "cameraOff"
-                            : camera.status === "needs_light"
-                              ? "lightbulb"
-                              : camera.viewChanged || camera.status === "needs_attention"
-                                ? "alert"
-                                : "check"
-                        }
-                        label={strings[presentation.labelKey]}
-                        tone={presentation.tone}
-                      />
-                    </div>
                   </div>
                 </button>
               );
@@ -438,10 +417,10 @@ export function HomeView() {
             </section>
           );
         })()}
-      </Card>
+      </article>
 
-      {/* Home name */}
-      <Card aria-labelledby="home-name-title" as="article" className="p-5 sm:p-6">
+      {/* Home name directly on open canvas */}
+      <article aria-labelledby="home-name-title" className="border-t border-line pt-6">
         <h2 className="text-lg font-bold text-ink" id="home-name-title">
           {strings.homeNameTitle}
         </h2>
@@ -480,13 +459,13 @@ export function HomeView() {
             {strings.homeNameError}
           </InlineAlert>
         )}
-      </Card>
+      </article>
 
       {/* Collapsible consent & Change Assistant */}
-      <details className="card group overflow-hidden">
-        <summary className="flex min-h-touch cursor-pointer list-none items-center justify-between gap-3 p-5 text-base font-bold text-ink sm:p-6">
+      <details className="group border-t border-line pt-2">
+        <summary className="flex min-h-touch cursor-pointer list-none items-center justify-between gap-3 py-4 text-base font-bold text-ink">
           <span className="flex items-center gap-2.5">
-            <Icon className="text-accent" name="shield" size={20} />
+            <Icon className="text-accent" name="sparkles" size={20} />
             <span>{strings.homeSettingsGroup}</span>
           </span>
           <Icon
@@ -495,7 +474,7 @@ export function HomeView() {
             size={20}
           />
         </summary>
-        <div className="grid gap-5 border-t border-line p-5 sm:grid-cols-2 sm:p-6">
+        <div className="grid gap-6 pb-4 pt-3 sm:grid-cols-2">
           <CameraConsent homeId={status.homeId} />
           <VirtualSensorConsent homeId={status.homeId} />
           <ChangeAssistant homeId={status.homeId} />

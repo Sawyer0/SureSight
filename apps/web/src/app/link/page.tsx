@@ -3,7 +3,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { Card } from "@/components/ui/Card";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Icon } from "@/components/ui/Icon";
@@ -21,13 +20,13 @@ export default function LinkPage() {
   return (
     <Suspense
       fallback={
-        <main className="page-shell py-6 sm:py-12">
-          <Card aria-labelledby="link-title" className="mx-auto max-w-2xl p-6 sm:p-8">
-            <h1 className="text-2xl font-bold text-ink sm:text-3xl" id="link-title">
+        <main className="page-shell py-8 sm:py-12">
+          <div aria-labelledby="link-title" className="mx-auto max-w-xl">
+            <h1 className="text-3xl font-bold tracking-tight text-ink" id="link-title">
               {strings.linkTitle}
             </h1>
             <p className="mt-4 text-base leading-7 text-inkMuted">{strings.ringSelectionLoading}</p>
-          </Card>
+          </div>
         </main>
       }
     >
@@ -126,42 +125,37 @@ function LinkPageContent() {
   }
 
   return (
-    <main className="page-shell py-6 sm:py-12">
-      <Card aria-labelledby="link-title" className="mx-auto max-w-2xl p-6 sm:p-8">
-        <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-accent">
-              {strings.brand}
-            </p>
-            <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-ink sm:text-3xl" id="link-title">
-              {strings.linkTitle}
-            </h1>
+    <main className="page-shell py-8 sm:py-12">
+      <div aria-labelledby="link-title" className="mx-auto max-w-xl">
+        <div className="flex flex-col items-center text-center">
+          <div className="flex h-36 w-36 items-center justify-center rounded-pill bg-accentSoft">
+            <Mascot decorative pose="lantern" size={124} />
           </div>
-          <Mascot className="shrink-0" pose="clear" size={64} />
+          <h1 className="mt-5 text-3xl font-bold tracking-tight text-ink sm:text-4xl" id="link-title">
+            {strings.linkTitle}
+          </h1>
+          <p className="mt-3 max-w-md text-base leading-7 text-inkMuted">{strings.linkDescription}</p>
+          <a
+            className={buttonClasses("primary", "mt-6 w-full rounded-pill px-7 sm:w-auto")}
+            href={strings.linkStartUrl}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            <Icon name="link" size={18} />
+            {strings.linkStart}
+          </a>
         </div>
 
-        <p className="mt-3 text-base leading-7 text-inkMuted">{strings.linkDescription}</p>
-
-        <a
-          className={buttonClasses("primary", "mt-5 w-full sm:w-auto")}
-          href={strings.linkStartUrl}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          <Icon name="link" size={18} />
-          {strings.linkStart}
-        </a>
-
         {time === null && nonce === null && (
-          <div className="mt-8">
+          <div className="mt-10 border-t border-line pt-7">
             <h2 className="text-xl font-bold text-ink">{strings.ringManagedTitle}</h2>
             {managedCameras.length === 0 && !error && (
               <p className="mt-3 text-sm text-inkMuted">{strings.ringSelectionLoading}</p>
             )}
-            <ul className="mt-4 space-y-3">
+            <ul className="mt-4 divide-y divide-line">
               {managedCameras.map((camera) => (
                 <li
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-surfaceSubtle p-4"
+                  className="flex flex-wrap items-center justify-between gap-3 py-4"
                   key={camera.device_id}
                 >
                   <span className="font-semibold text-ink">{camera.name}</span>
@@ -197,18 +191,18 @@ function LinkPageContent() {
         )}
 
         {stagedSelection && !complete && (
-          <div className="mt-7">
+          <div className="mt-10 border-t border-line pt-7">
             <h2 className="text-xl font-bold text-ink">{strings.ringSelectionTitle}</h2>
             <p className="mt-1.5 text-sm text-inkMuted">{strings.ringSelectionOneLocation}</p>
             {cameras.length === 0 && !error && (
               <p className="mt-3 text-sm text-inkMuted">{strings.ringSelectionLoading}</p>
             )}
-            <fieldset className="mt-4 space-y-3" disabled={busy || complete}>
+            <fieldset className="mt-4 divide-y divide-line" disabled={busy || complete}>
               <legend className="sr-only">{strings.ringSelectionTitle}</legend>
               {cameras.map((camera) => (
                 <label
                   key={camera.device_id}
-                  className="flex min-h-touch cursor-pointer items-center gap-3 rounded-control border border-line bg-surfaceSubtle p-4 font-medium text-ink transition-colors hover:border-accent/50"
+                  className="flex min-h-touch cursor-pointer items-center gap-3 py-4 font-medium text-ink transition-colors hover:text-accent"
                 >
                   <input
                     checked={selected.includes(camera.device_id)}
@@ -266,7 +260,7 @@ function LinkPageContent() {
         <InlineAlert className="mt-6" role="status" tone="accent">
           {strings.linkNotice}
         </InlineAlert>
-      </Card>
+      </div>
     </main>
   );
 }

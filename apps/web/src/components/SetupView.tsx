@@ -5,7 +5,6 @@ import Link from "next/link";
 import { api, type AuthMe, type DashboardCamera, type HomeStatus } from "@/lib/api";
 import { PushNotificationsPanel } from "@/components/PushNotificationsPanel";
 import { AlexaRoutineTemplates } from "@/components/AlexaRoutineTemplates";
-import { Card } from "@/components/ui/Card";
 import { buttonClasses } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Icon } from "@/components/ui/Icon";
@@ -49,14 +48,12 @@ export function SetupView() {
 
   if (member === null || status === null || cameras === null) {
     return (
-      <div aria-live="polite" className="mt-6 grid gap-5" role="status">
+      <div aria-live="polite" className="mt-6 grid gap-4" role="status">
         <span className="sr-only">{strings.loading}</span>
-        <Card className="grid gap-3 p-6">
-          <Skeleton className="h-6 w-52" />
-          <Skeleton className="h-2.5 w-full rounded-pill" />
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-20 w-full" />
-        </Card>
+        <Skeleton className="h-6 w-52" />
+        <Skeleton className="h-2.5 w-full rounded-pill" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
       </div>
     );
   }
@@ -92,10 +89,10 @@ export function SetupView() {
   const progressPercent = Math.round((completedCount / steps.length) * 100);
 
   return (
-    <div className="mt-6 grid gap-5">
-      <Card aria-labelledby="setup-steps-heading" className="p-5 sm:p-6">
+    <div className="mt-6 grid gap-10 pb-4">
+      <section aria-labelledby="setup-steps-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-bold text-ink" id="setup-steps-heading">
+          <h2 className="text-xl font-bold tracking-tight text-ink" id="setup-steps-heading">
             {strings.setupStepsTitle}
           </h2>
           <span className="tabular-nums text-sm font-semibold text-accent">
@@ -109,7 +106,7 @@ export function SetupView() {
           aria-valuemax={steps.length}
           aria-valuemin={0}
           aria-valuenow={completedCount}
-          className="mt-4 h-2.5 w-full overflow-hidden rounded-pill bg-surfaceSubtle"
+          className="mt-4 h-2 w-full overflow-hidden rounded-pill bg-surfaceSubtle"
           role="progressbar"
         >
           <div
@@ -118,24 +115,17 @@ export function SetupView() {
           />
         </div>
 
-        <ol className="mt-5 grid gap-3">
+        <ol className="mt-6 divide-y divide-line border-t border-line">
           {steps.map((step, index) => (
-            <li
-              key={step.title}
-              className={`rounded-control border p-4 ${
-                step.done
-                  ? "border-statusOk/30 bg-statusOkSoft/40"
-                  : "border-line bg-surfaceSubtle"
-              }`}
-            >
+            <li key={step.title} className="py-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-3.5">
                   <span
                     aria-hidden="true"
                     className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-pill tabular-nums text-xs font-bold ${
                       step.done
                         ? "bg-statusOk text-accentInk"
-                        : "border border-line bg-surface text-inkMuted"
+                        : "bg-surfaceSubtle text-inkMuted"
                     }`}
                   >
                     {step.done ? <Icon name="check" size={14} /> : index + 1}
@@ -153,7 +143,7 @@ export function SetupView() {
                 />
               </div>
               {!step.done && step.href !== undefined && (
-                <Link className={buttonClasses("secondary", "mt-3")} href={step.href}>
+                <Link className={buttonClasses("secondary", "mt-3 ml-10 rounded-pill px-5")} href={step.href}>
                   <span>{index === 1 ? strings.connectRing : strings.setupChooseCameras}</span>
                   <Icon name="chevronRight" size={16} />
                 </Link>
@@ -161,10 +151,10 @@ export function SetupView() {
             </li>
           ))}
         </ol>
-      </Card>
+      </section>
 
-      <Card aria-labelledby="setup-iphone-heading" className="p-5 sm:p-6">
-        <h2 className="text-xl font-bold text-ink" id="setup-iphone-heading">
+      <section aria-labelledby="setup-iphone-heading" className="border-t border-line pt-7">
+        <h2 className="text-xl font-bold tracking-tight text-ink" id="setup-iphone-heading">
           {strings.setupIphoneTitle}
         </h2>
         <p className="mt-2 text-sm leading-6 text-inkMuted">{strings.setupIphoneDescription}</p>
@@ -173,11 +163,15 @@ export function SetupView() {
           <li>{strings.setupIphoneStepTwo}</li>
           <li>{strings.setupIphoneStepThree}</li>
         </ol>
-      </Card>
+      </section>
 
-      <PushNotificationsPanel member={member} />
+      <div className="border-t border-line pt-7">
+        <PushNotificationsPanel member={member} />
+      </div>
 
-      <AlexaRoutineTemplates />
+      <div className="border-t border-line pt-7">
+        <AlexaRoutineTemplates />
+      </div>
 
       <p className="text-sm text-inkMuted">
         {strings.setupFirstCheckNote}{" "}

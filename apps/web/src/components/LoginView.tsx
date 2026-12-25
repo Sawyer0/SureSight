@@ -3,7 +3,6 @@
 import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Mascot } from "@/components/ui/Mascot";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -49,10 +48,12 @@ export function LoginView() {
   }
 
   return (
-    <Card aria-labelledby="login-title" className="mx-auto mt-6 max-w-md p-6 sm:mt-10 sm:p-8">
+    <section aria-labelledby="login-title" className="mx-auto mt-6 max-w-sm px-2 sm:mt-12">
       <div className="flex flex-col items-center text-center">
-        <Mascot decorative pose="wave" size={96} />
-        <h1 className="mt-4 text-2xl font-bold tracking-tight text-ink" id="login-title">
+        <div className="flex h-36 w-36 items-center justify-center rounded-pill bg-accentSoft">
+          <Mascot decorative pose="wave" size={124} />
+        </div>
+        <h1 className="mt-5 text-3xl font-bold tracking-tight text-ink" id="login-title">
           {strings.loginTitle}
         </h1>
       </div>
@@ -123,7 +124,7 @@ export function LoginView() {
           {errorMessage}
         </InlineAlert>
       )}
-    </Card>
+    </section>
   );
 }
 

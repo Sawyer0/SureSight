@@ -51,7 +51,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {strings.skipToContent}
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 border-b border-line/70 bg-bg/90 backdrop-blur-sm">
         <div className="page-shell flex min-h-16 items-center justify-between gap-4">
           <Link
             className="inline-flex min-h-touch items-center gap-2.5 text-lg font-bold tracking-tight text-ink no-underline"

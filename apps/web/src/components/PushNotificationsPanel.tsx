@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { api, type AuthMe } from "@/lib/api";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -105,15 +104,15 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
   }
 
   return (
-    <Card aria-labelledby="push-heading" className="p-5 sm:p-6">
+    <section aria-labelledby="push-heading">
       <div className="flex items-center gap-2.5">
         <span
           aria-hidden="true"
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-accentSoft text-accent"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-pill bg-accentSoft text-accent"
         >
           <Icon name="bell" size={20} />
         </span>
-        <h2 className="text-lg font-bold text-ink" id="push-heading">
+        <h2 className="text-lg font-bold tracking-tight text-ink" id="push-heading">
           {strings.pushTitle}
         </h2>
       </div>
@@ -183,6 +182,6 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
           )}
         </>
       )}
-    </Card>
+    </section>
   );
 }

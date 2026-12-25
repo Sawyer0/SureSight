@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -54,7 +53,7 @@ export function VirtualSensorConsent({ homeId }: { homeId: string }) {
 
   if (holder === false) return null;
   return (
-    <Card aria-labelledby="virtual-sensor-consent-title" as="article" className="p-5" subtle>
+    <article aria-labelledby="virtual-sensor-consent-title" className="border-t border-line pt-5">
       <h2 className="text-lg font-bold text-ink" id="virtual-sensor-consent-title">
         {strings.virtualSensorConsentTitle}
       </h2>
@@ -101,6 +100,6 @@ export function VirtualSensorConsent({ homeId }: { homeId: string }) {
           {strings.virtualSensorConsentError}
         </InlineAlert>
       )}
-    </Card>
+    </article>
   );
 }

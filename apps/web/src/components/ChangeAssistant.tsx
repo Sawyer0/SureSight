@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import { api, type AgentCard } from "@/lib/api";
-import { Card } from "@/components/ui/Card";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -50,10 +49,9 @@ export function ChangeAssistant({ homeId }: ChangeAssistantProps) {
   }
 
   return (
-    <Card
+    <section
       aria-labelledby="change-assistant-title"
-      className="p-5 sm:col-span-2"
-      subtle
+      className="border-t border-line pt-5 sm:col-span-2"
     >
       <div className="flex items-center gap-2.5">
         <Icon className="text-accent" name="sparkles" size={20} />
@@ -120,6 +118,6 @@ export function ChangeAssistant({ homeId }: ChangeAssistantProps) {
           {strings.changeAssistantLink}
         </a>
       )}
-    </Card>
+    </section>
   );
 }
