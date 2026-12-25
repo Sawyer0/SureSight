@@ -17,6 +17,7 @@ describe("HomeView", () => {
   it("shows Ring and package status without check-in or emergency surfaces (single-holder-home-account)", async () => {
     apiMocks.homeStatus.mockResolvedValue({
       homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338",
+      name: "Ring Home",
       timezone: "America/New_York", ring: { status: "active" },
       packageWaiting: { enabled: false, status: "disabled" },
     });
@@ -33,6 +34,7 @@ describe("HomeView", () => {
   it("shows confirmed darkness as Needs light on the camera tile", async () => {
     apiMocks.homeStatus.mockResolvedValue({
       homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", timezone: "America/New_York",
+      name: "Ring Home",
       ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" },
     });
     apiMocks.cameraDashboard.mockResolvedValue({ cameras: [{
@@ -49,6 +51,7 @@ describe("HomeView", () => {
     vi.useFakeTimers();
     apiMocks.homeStatus.mockResolvedValue({
       homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338",
+      name: "Ring Home",
       timezone: "America/New_York", ring: { status: "active" },
       packageWaiting: { enabled: false, status: "disabled" },
     });
@@ -77,6 +80,7 @@ describe("HomeView", () => {
     };
     apiMocks.homeStatus.mockResolvedValue({
       homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", timezone: "America/New_York",
+      name: "Ring Home",
       ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" },
     });
     apiMocks.cameraDashboard
@@ -126,6 +130,7 @@ describe("HomeView", () => {
     };
     apiMocks.homeStatus.mockResolvedValue({
       homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", timezone: "America/New_York",
+      name: "Ring Home",
       ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" },
     });
     apiMocks.cameraDashboard
@@ -159,6 +164,7 @@ describe("HomeView", () => {
   it("supports pull-to-refresh and announces the update accessibly", async () => {
     apiMocks.homeStatus.mockResolvedValue({
       homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", timezone: "America/New_York",
+      name: "Ring Home",
       ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" },
     });
     apiMocks.cameraDashboard.mockResolvedValue({ cameras: [] });
@@ -178,6 +184,7 @@ describe("HomeView", () => {
   it("shows one camera snapshot and starts one browser live view only after Live is pressed", async () => {
     apiMocks.homeStatus.mockResolvedValue({
       homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", timezone: "America/New_York",
+      name: "Ring Home",
       ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" },
     });
     apiMocks.cameraDashboard.mockResolvedValue({ cameras: [{
@@ -215,6 +222,7 @@ describe("HomeView", () => {
     // OpenSpec camera-health-monitoring: View changes require confirmation.
     apiMocks.homeStatus.mockResolvedValue({
       homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", timezone: "America/New_York",
+      name: "Ring Home",
       ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" },
     });
     apiMocks.cameraDashboard.mockResolvedValue({ cameras: [{
@@ -249,6 +257,7 @@ describe("HomeView", () => {
   it("shows a 503 from Ring as offline while retaining the snapshot", async () => {
     apiMocks.homeStatus.mockResolvedValue({
       homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", timezone: "America/New_York",
+      name: "Ring Home",
       ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" },
     });
     apiMocks.cameraDashboard.mockResolvedValue({ cameras: [{

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type DashboardCamera, type HomeStatus } from "@/lib/api";
 import { VirtualSensorConsent } from "@/components/VirtualSensorConsent";
 import { CameraConsent } from "@/components/CameraConsent";
@@ -27,6 +27,10 @@ export function HomeView() {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshAnnouncement, setRefreshAnnouncement] = useState("");
   const [failed, setFailed] = useState(false);
+  const [homeName, setHomeName] = useState("");
+  const [homeNameBusy, setHomeNameBusy] = useState(false);
+  const [homeNameSaved, setHomeNameSaved] = useState(false);
+  const [homeNameFailed, setHomeNameFailed] = useState(false);
   const camerasRef = useRef<DashboardCamera[]>([]);
   const touchStartY = useRef<number | null>(null);
   const isRefreshing = useRef(false);
@@ -45,7 +49,12 @@ export function HomeView() {
   }, [markCameraOffline, selectedCameraId]);
   useEffect(() => {
     let active = true;
-    void api.homeStatus().then((value) => { if (active) setStatus(value); }).catch(() => { if (active) setFailed(true); });
+    void api.homeStatus().then((value) => {
+      if (active) {
+        setStatus(value);
+        setHomeName(value.name);
+      }
+    }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, []);
   useEffect(() => () => {
@@ -184,7 +193,43 @@ export function HomeView() {
       setAcceptViewFailed(true);
     }
   }
+  async function saveHomeName(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (homeNameBusy || homeName.trim().length === 0 || homeName.trim().length > 80) return;
+    const homeId = latestStatus.current?.homeId;
+    if (homeId === undefined) return;
+    setHomeNameBusy(true);
+    setHomeNameSaved(false);
+    setHomeNameFailed(false);
+    try {
+      const updated = await api.updateHomeName(homeId, homeName.trim());
+      setHomeName(updated.name);
+      setStatus((current) => current === null ? current : { ...current, name: updated.name });
+      setHomeNameSaved(true);
+    } catch {
+      setHomeNameFailed(true);
+    } finally {
+      setHomeNameBusy(false);
+    }
+  }
   return <section aria-label={strings.homeStatus} className="mt-8 grid gap-4 sm:grid-cols-2">
+    <article className="card p-6 sm:col-span-2" aria-labelledby="home-name-title">
+      <h2 id="home-name-title" className="text-xl font-bold">{strings.homeNameTitle}</h2>
+      <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={(event) => { void saveHomeName(event); }}>
+        <label className="grid min-w-48 flex-1 gap-2 text-sm font-semibold">
+          {strings.homeNameLabel}
+          <input maxLength={80} required value={homeName} onChange={(event) => {
+            setHomeName(event.target.value);
+            setHomeNameSaved(false);
+          }} />
+        </label>
+        <button className="button button-secondary" type="submit" disabled={homeNameBusy || homeName.trim().length === 0}>
+          {homeNameBusy ? strings.homeNameSaving : strings.homeNameSave}
+        </button>
+      </form>
+      {homeNameSaved && <p className="mt-3 text-sm" role="status">{strings.homeNameSaved}</p>}
+      {homeNameFailed && <p className="mt-3 text-sm text-warning" role="alert">{strings.homeNameError}</p>}
+    </article>
     <article className="card p-6 sm:col-span-2" aria-labelledby="camera-dashboard-title"
       onTouchStart={(event) => {
         touchStartY.current = window.scrollY <= 0 ? event.touches[0]?.clientY ?? null : null;

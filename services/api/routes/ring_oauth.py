@@ -5,11 +5,14 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Request
-from psycopg import connect
+from fastapi import FastAPI, HTTPException, Request, Response
+from psycopg import Connection, connect
 from psycopg.errors import UniqueViolation
+from pydantic import ValidationError
 from services.api.account_access import account_holder_member_id
-from services.api.authentication import trusted_user_id
+from services.api.authentication import require_session_key, trusted_user_id
+from services.api.login_challenges import LoginRequest
+from services.api.routes.auth import COOKIE_NAME
 from services.api.routes.ring_clients import (
     ring_client_with_access_token,
 )
@@ -21,19 +24,26 @@ from services.api.routes.ring_oauth_contract import (
     LinkRequest,
     ManagedCameraCandidate,
     ManagedCameraCandidatesResponse,
+    RingPasswordlessSessionRequest,
     link_response,
     validate_link_request,
     validate_link_timestamp,
 )
 from services.api.routes.ring_token_exchange import register_ring_token_exchange_route
 from services.api.settings import Settings
+from services.api.web_sessions import create_session, revoke_cookie
 from starlette.concurrency import run_in_threadpool
 
 from suresight_core.billing.coverage import cache_subscription_coverage
 from suresight_core.billing.subscriptions import fetch_ring_subscriptions
+from suresight_core.db.refs import allocate_short_ref
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.crypto import decrypt_token, encrypt_token
-from suresight_core.ring.device_discovery import discover_camera_candidates, discover_cameras
+from suresight_core.ring.device_discovery import (
+    discover_camera_candidates,
+    discover_cameras,
+    validate_ring_account,
+)
 from suresight_core.ring.integration_completion import (
     process_ring_integration_completion,
 )
@@ -58,6 +68,7 @@ def register_ring_oauth_routes(
     register_ring_token_exchange_route(app, settings, ring_settings)
     route = RingOAuthRoutes(settings, ring_settings)
     app.add_api_route("/link", route.claim_ring_link, methods=["POST"])
+    app.add_api_route("/ring/passwordless-session", route.passwordless_session, methods=["POST"])
     app.add_api_route("/ring/candidates", route.camera_candidates, methods=["POST"])
     app.add_api_route(
         "/homes/{home_id}/ring/cameras", route.managed_camera_candidates, methods=["GET"]
@@ -71,6 +82,70 @@ class RingOAuthRoutes:
     def __init__(self, settings: Settings, ring_settings: RingSettings) -> None:
         self.settings = settings
         self.ring_settings = ring_settings
+
+    async def passwordless_session(
+        self,
+        body: RingPasswordlessSessionRequest,
+        request: Request,
+        response: Response,
+    ) -> dict[str, str]:
+        """Sign in the Ring account bound to a fresh Appstore nonce."""
+        key = (
+            self.settings.web_session_signing_key.get_secret_value().encode("utf-8")
+            if self.settings.web_session_signing_key is not None
+            else None
+        )
+        require_session_key(key)
+        if key is None:
+            raise RuntimeError("Authentication configuration validation failed")
+        now = datetime.now(UTC)
+        validate_link_timestamp(body.time, now)
+        with connect(
+            self.settings.database_url, autocommit=True, prepare_threshold=None
+        ) as connection:
+            token = find_unclaimed_ring_token(
+                connection,
+                body.time,
+                body.nonce,
+                self.ring_settings.appstore_hmac_key.get_secret_value(),
+                now,
+            )
+        if token is None:
+            raise HTTPException(status_code=400, detail="Ring link nonce is invalid")
+        access = decrypt_token(
+            self.ring_settings.token_keyring,
+            token.id,
+            "access",
+            token.key_version,
+            token.access_token_enc,
+        )
+        client = ring_client_with_access_token(self.ring_settings, access, token.id)
+        payload = await run_in_threadpool(client.request_json, "GET", "/v1/users/me")
+        if validate_ring_account(payload) != token.ring_account_id:
+            raise HTTPException(status_code=502, detail="Ring identity did not match its token")
+        email = _ring_user_email(payload)
+        with (
+            connect(
+                self.settings.database_url, autocommit=True, prepare_threshold=None
+            ) as connection,
+            connection.transaction(),
+        ):
+            user_id, _ = _find_or_create_ring_home(connection, email)
+            old_token = request.cookies.get(COOKIE_NAME)
+            if old_token:
+                revoke_cookie(connection, old_token, now)
+            _, cookie, expires_at = create_session(connection, user_id, key, now)
+        response.set_cookie(
+            COOKIE_NAME,
+            cookie,
+            expires=expires_at,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+            path="/",
+        )
+        request.state.user_id = user_id
+        return {"user_id": str(user_id)}
 
     async def camera_candidates(
         self, body: CameraCandidatesRequest, request: Request
@@ -311,6 +386,66 @@ def _load_claim_context(
         if token is None:
             raise HTTPException(status_code=400, detail="Ring link nonce is invalid")
         return load_ring_link_claim_context(connection, body.home_id, user_id, token)
+
+
+def _ring_user_email(payload: object) -> str:
+    """Extract and normalize the email returned by Ring's authenticated profile."""
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=502, detail="Ring user profile is invalid")
+    data = payload.get("data")
+    attributes = data.get("attributes") if isinstance(data, dict) else None
+    email = attributes.get("email") if isinstance(attributes, dict) else None
+    if not isinstance(email, str):
+        raise HTTPException(status_code=422, detail="Ring account does not provide an email")
+    try:
+        normalized = LoginRequest(email=email).email
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=422, detail="Ring account does not provide a valid email"
+        ) from error
+    return normalized
+
+
+def _find_or_create_ring_home(
+    connection: Connection[tuple[object, ...]], email: str
+) -> tuple[UUID, UUID]:
+    """Reuse a Ring-email account or atomically create its default holder home."""
+    user_id, home_id, member_id = uuid4(), uuid4(), uuid4()
+    user = connection.execute(
+        """INSERT INTO app.users (id, email, auth_subject)
+           VALUES (%s, %s, %s)
+           ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+           RETURNING id""",
+        (user_id, email, f"email:{email}"),
+    ).fetchone()
+    if user is None or not isinstance(user[0], UUID):
+        raise RuntimeError("Postgres did not return a Ring-authenticated user")
+    user_id = user[0]
+    home = connection.execute(
+        """SELECT home.id FROM app.homes AS home
+           JOIN app.members AS member ON member.home_id = home.id
+           WHERE home.holder_user_id = %s AND member.user_id = %s
+             AND member.role = 'holder' AND member.invite_status = 'accepted'
+           ORDER BY home.created_at, home.id LIMIT 1""",
+        (user_id, user_id),
+    ).fetchone()
+    if home is not None:
+        if not isinstance(home[0], UUID):
+            raise RuntimeError("Postgres returned an invalid Ring user's home ID")
+        return user_id, home[0]
+    connection.execute(
+        """INSERT INTO app.homes (id, holder_user_id, name)
+           VALUES (%s, %s, 'Ring Home')""",
+        (home_id, user_id),
+    )
+    short_ref = allocate_short_ref(connection, home_id, "member")
+    connection.execute(
+        """INSERT INTO app.members (
+               id, home_id, user_id, short_ref, display_name, role, invite_status
+           ) VALUES (%s, %s, %s, %s, 'Home holder', 'holder', 'accepted')""",
+        (member_id, home_id, user_id, short_ref),
+    )
+    return user_id, home_id
 
 
 def _active_ring_client(

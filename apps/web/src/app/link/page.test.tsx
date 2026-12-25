@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import LinkPage from "@/app/link/page";
 
 const apiMocks = vi.hoisted(() => ({
-  homeStatus: vi.fn(), ringCameraCandidates: vi.fn(), completeRingLink: vi.fn(),
+  homeStatus: vi.fn(), ringPasswordlessSession: vi.fn(), ringCameraCandidates: vi.fn(), completeRingLink: vi.fn(),
   ringManagedCameraCandidates: vi.fn(), addRingCamera: vi.fn(), httpStatus: vi.fn(),
 }));
 const routerMocks = vi.hoisted(() => ({ replace: vi.fn() }));
@@ -15,7 +15,7 @@ describe("Ring camera selection page", () => {
   afterEach(() => { cleanup(); params = new URLSearchParams("time=1780000000000&nonce=ring-nonce"); vi.clearAllMocks(); });
 
   it("preserves Ring state while redirecting an unauthenticated user to sign in", async () => {
-    apiMocks.homeStatus.mockRejectedValue(new Error("Unauthorized"));
+    apiMocks.ringPasswordlessSession.mockRejectedValue(new Error("Unauthorized"));
     apiMocks.httpStatus.mockReturnValue(401);
     render(<LinkPage />);
     await waitFor(() => expect(routerMocks.replace).toHaveBeenCalledWith(
@@ -24,7 +24,8 @@ describe("Ring camera selection page", () => {
   });
 
   it("lists covered cameras and submits the holder’s checked selection", async () => {
-    apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338" });
+    apiMocks.ringPasswordlessSession.mockResolvedValue({ user_id: "5c0e73c9-d714-4cca-8179-d4df8c039338" });
+    apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home" });
     apiMocks.ringCameraCandidates.mockResolvedValue({ cameras: [
       { device_id: "ring-camera-a", name: "Entry", location_id: "location-a" },
       { device_id: "ring-camera-b", name: "Garage", location_id: "location-a" },
@@ -45,7 +46,7 @@ describe("Ring camera selection page", () => {
 
   it("surfaces active-link cameras as uncovered until the holder adds each one", async () => {
     params = new URLSearchParams();
-    apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338" });
+    apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home" });
     apiMocks.ringManagedCameraCandidates.mockResolvedValue({ cameras: [
       { device_id: "ring-camera-new", name: "Patio", location_id: "location-a", added_to_suresight: false, subscription_covered: true },
       { device_id: "ring-camera-uncovered", name: "Driveway", location_id: "location-a", added_to_suresight: false, subscription_covered: false },

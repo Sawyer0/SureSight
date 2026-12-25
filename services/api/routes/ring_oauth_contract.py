@@ -34,6 +34,15 @@ class CameraCandidatesRequest(BaseModel):
     home_id: UUID
 
 
+class RingPasswordlessSessionRequest(BaseModel):
+    """Ring Appstore nonce used to establish the matching browser session."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    time: int = Field(ge=0)
+    nonce: str = Field(min_length=43, max_length=43)
+
+
 class CameraCandidate(BaseModel):
     """One selectable, covered Ring camera."""
 

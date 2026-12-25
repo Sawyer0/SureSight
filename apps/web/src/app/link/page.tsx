@@ -64,7 +64,7 @@ function LinkPageContent() {
       setError(strings.ringSelectionMissing);
       return () => { active = false; };
     }
-    void api.homeStatus().then((status) => {
+    void api.ringPasswordlessSession(time, nonce).then(() => api.homeStatus()).then((status) => {
       if (!active) return;
       setHomeId(status.homeId);
       return api.ringCameraCandidates(status.homeId, time, nonce).then((result) => {

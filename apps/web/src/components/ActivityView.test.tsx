@@ -16,6 +16,7 @@ describe("account-holder activity views", () => {
   it("separates delivered alerts and recoveries from app-only camera checks", async () => {
     apiMocks.homeStatus.mockResolvedValue({
       homeId: "00000000-0000-4000-8000-000000000001", timezone: "UTC",
+      name: "Ring Home",
       ring: { status: "active" }, packageWaiting: { enabled: true, status: "waiting" },
     });
     apiMocks.dashboardActivity.mockResolvedValue({
