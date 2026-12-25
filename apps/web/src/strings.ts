@@ -194,4 +194,6 @@ export const strings = {
   packageChecking: "Package monitoring is checking the doorstep.",
   packageClear: "No package is waiting.",
   packageDisabled: "Package monitoring is off.",
+  skyToggleToLight: "Switch to light mode",
+  skyToggleToDark: "Switch to dark mode",
 } as const;
