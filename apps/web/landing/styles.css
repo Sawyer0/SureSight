@@ -572,8 +572,30 @@ input {
   color: var(--ink-muted);
 }
 
-.turnstile-slot:empty {
+.waitlist-column {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.turnstile-slot {
+  display: flex;
+  justify-content: flex-start;
+  height: 0;
+  margin-top: 0;
+  overflow: hidden;
+}
+
+.turnstile-slot.is-visible {
+  height: auto;
+  margin-top: 12px;
+  overflow: visible;
+}
+
+.turnstile-slot:empty,
+.turnstile-slot[hidden] {
   display: none;
+  margin-top: 0;
 }
 
 .inline-status {
@@ -1355,7 +1377,7 @@ input {
     text-align: left;
   }
 
-  .bottom-cta-layout .waitlist-card {
+  .bottom-cta-layout .waitlist-column {
     justify-self: end;
     width: 100%;
   }
