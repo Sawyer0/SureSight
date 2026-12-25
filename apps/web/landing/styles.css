@@ -301,6 +301,43 @@ input {
   color: var(--accent);
 }
 
+.trial-shimmer {
+  display: inline-block;
+  background-image: linear-gradient(
+    110deg,
+    var(--accent) 0%,
+    var(--accent) 38%,
+    #E09342 50%,
+    var(--accent) 62%,
+    var(--accent) 100%
+  );
+  background-size: 240% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: trial-shimmer-sweep 3.2s ease-in-out infinite;
+}
+
+@media (prefers-color-scheme: dark) {
+  .trial-shimmer {
+    background-image: linear-gradient(
+      110deg,
+      var(--accent) 0%,
+      var(--accent) 36%,
+      #F5E0C4 50%,
+      var(--accent) 64%,
+      var(--accent) 100%
+    );
+  }
+}
+
+@keyframes trial-shimmer-sweep {
+  0% { background-position: 120% 0; }
+  65%, 100% { background-position: -120% 0; }
+}
+
 /* Waitlist Card & Form */
 .waitlist-card {
   background-color: var(--surface);
@@ -607,20 +644,33 @@ input {
 .assistant-note {
   margin: 44px auto 0;
   padding-top: 24px;
-  max-width: 62ch;
+  max-width: 66ch;
   border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
   text-align: center;
   color: var(--ink-muted);
   font-size: 0.96875rem;
-  line-height: 1.6;
+  line-height: 2.05;
   text-wrap: balance;
+}
+
+.assistant-quote {
+  display: inline;
+  padding: 3px 9px;
+  margin: 0 2px;
+  border-radius: 8px;
+  background-color: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* How It Works */
 .steps-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 32px;
+  gap: 44px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -632,6 +682,26 @@ input {
   align-items: center;
   text-align: center;
   padding: 0 8px;
+}
+
+.step-frame {
+  width: 100%;
+  max-width: 248px;
+  margin-bottom: 20px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  aspect-ratio: 390 / 844;
+}
+
+.step-shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
 }
 
 .step-number {
@@ -1012,8 +1082,15 @@ input {
   .pip-clear,
   .pip-lantern,
   .pip-glow,
-  .pip-lost {
+  .pip-lost,
+  .trial-shimmer {
     animation: none;
+  }
+
+  .trial-shimmer {
+    background-image: none;
+    -webkit-text-fill-color: var(--accent);
+    color: var(--accent);
   }
 
   .header-cta,
