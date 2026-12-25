@@ -116,7 +116,6 @@ class RingOAuthRoutes:
             ) as connection,
             connection.transaction(),
         ):
-            prune_rate_limits(connection, now)
             ip_allowed = reserve_rate_limit(
                 connection,
                 "ip",
@@ -124,6 +123,8 @@ class RingOAuthRoutes:
                 now,
                 _RING_PASSWORDLESS_IP_LIMIT,
             )
+            if ip_allowed:
+                prune_rate_limits(connection, now)
             token = (
                 find_unclaimed_ring_token(
                     connection,
