@@ -4,15 +4,20 @@
   const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
   const MAX_UTM_LENGTH = 120;
   const MAX_REFERRER_LENGTH = 300;
+  const REQUEST_TIMEOUT_MS = 15000;
   const COPY = {
     busy: "Saving your spot...",
     idle: "Save my spot",
     surveyBusy: "Sending...",
     surveyIdle: "Send my answers",
     joined: "You're on the list! Your spot and your 7 free days are saved.",
+    headerJoined: "See your spot",
+    headerJoin: "Join the waitlist",
     networkError: "We couldn't save your spot just now. Please try again in a moment.",
     rateLimited: "That's a lot of tries in a row. Please wait a few minutes and try again.",
     turnstileError: "Please finish the quick check above and try again.",
+    turnstileBlocked:
+      "The quick check couldn't load. Please turn off any blocker for this page and refresh.",
     invalidEmail: "That email doesn't look quite right. Please check it and try again.",
     surveySaved: "Thanks! This helps us get SureSight to homes like yours sooner.",
     surveyError: "We couldn't send your answers, but your spot is still saved.",
@@ -21,12 +26,14 @@
   const state = {
     joined: false,
     submitting: false,
+    surveySubmitting: false,
     surveyToken: "",
     surveySubmitted: false,
     surveySkipped: false,
     ringCameraTypes: new Set(),
     usesAlexa: null,
     topPriority: null,
+    turnstileLoadFailed: false,
     turnstileWidgets: new Map(),
     turnstileTokens: new Map(),
   };
@@ -101,6 +108,12 @@
   }
 
   function syncSurfaces() {
+    const headerCta = document.querySelector(".header-cta");
+    if (headerCta) {
+      headerCta.setAttribute("href", state.joined ? "#waitlist-surface-hero" : "#waitlist-form");
+      headerCta.textContent = state.joined ? COPY.headerJoined : COPY.headerJoin;
+    }
+
     document.querySelectorAll("[data-waitlist-surface]").forEach((surface) => {
       const form = surface.querySelector("[data-waitlist-form]");
       const panel = surface.querySelector("[data-survey-panel]");
@@ -115,10 +128,13 @@
         submitButton.textContent = state.submitting ? COPY.busy : COPY.idle;
       }
       if (surveySubmit) {
-        surveySubmit.disabled = state.surveySubmitted || state.surveySkipped;
+        surveySubmit.disabled =
+          state.surveySubmitting || state.surveySubmitted || state.surveySkipped;
         surveySubmit.hidden = state.surveySubmitted || state.surveySkipped;
+        surveySubmit.textContent = state.surveySubmitting ? COPY.surveyBusy : COPY.surveyIdle;
       }
       if (surveySkip) {
+        surveySkip.disabled = state.surveySubmitting;
         surveySkip.hidden = state.surveySubmitted || state.surveySkipped;
       }
 
@@ -135,7 +151,8 @@
             selected = state.topPriority === value;
           }
           button.setAttribute("aria-pressed", selected ? "true" : "false");
-          button.disabled = state.surveySubmitted || state.surveySkipped;
+          button.disabled =
+            state.surveySubmitting || state.surveySubmitted || state.surveySkipped;
         });
       });
     });
@@ -183,10 +200,27 @@
     script.async = true;
     script.defer = true;
     script.onload = renderWidgets;
+    script.onerror = () => {
+      state.turnstileLoadFailed = true;
+      document.querySelectorAll("[data-form-status]").forEach((el) => {
+        setStatus(el, COPY.turnstileBlocked, "error");
+      });
+    };
     document.head.appendChild(script);
   }
 
+  async function fetchWithTimeout(url, options) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
   async function submitWaitlistForm(form, surface, config, attribution) {
+    if (state.submitting) return;
     const surfaceKey = surface.getAttribute("data-waitlist-surface") || "hero";
     const statusEl = surface.querySelector("[data-form-status]");
     const emailInput = form.querySelector('input[name="email"]');
@@ -200,6 +234,10 @@
     }
     if (!config.apiBaseUrl) {
       setStatus(statusEl, COPY.networkError, "error");
+      return;
+    }
+    if (config.turnstileSiteKey && state.turnstileLoadFailed) {
+      setStatus(statusEl, COPY.turnstileBlocked, "error");
       return;
     }
     const turnstileToken = state.turnstileTokens.get(surfaceKey) || "";
@@ -222,7 +260,7 @@
     syncSurfaces();
 
     try {
-      const response = await fetch(config.apiBaseUrl + "/waitlist", {
+      const response = await fetchWithTimeout(config.apiBaseUrl + "/waitlist", {
         method: "POST",
         headers: {
           Accept: "application/json",
@@ -233,26 +271,29 @@
 
       if (response.status === 429) {
         setStatus(statusEl, COPY.rateLimited, "error");
+        resetTurnstileWidgets();
+        return;
+      }
+      if (response.status === 422) {
+        setStatus(statusEl, COPY.invalidEmail, "error");
+        if (emailInput) emailInput.focus();
+        resetTurnstileWidgets();
         return;
       }
       if (response.status === 400) {
-        const errorBody = await response.json().catch(() => null);
-        const detail = errorBody && typeof errorBody.detail === "string" ? errorBody.detail : "";
-        setStatus(
-          statusEl,
-          detail.includes("quick check") ? COPY.turnstileError : COPY.invalidEmail,
-          "error"
-        );
+        setStatus(statusEl, config.turnstileSiteKey ? COPY.turnstileError : COPY.invalidEmail, "error");
         resetTurnstileWidgets();
         return;
       }
       if (!response.ok) {
         setStatus(statusEl, COPY.networkError, "error");
+        resetTurnstileWidgets();
         return;
       }
       const data = await response.json();
-      if (!data || typeof data.survey_token !== "string") {
+      if (!data || data.status !== "joined" || typeof data.survey_token !== "string") {
         setStatus(statusEl, COPY.networkError, "error");
+        resetTurnstileWidgets();
         return;
       }
 
@@ -267,6 +308,7 @@
       }
     } catch {
       setStatus(statusEl, COPY.networkError, "error");
+      resetTurnstileWidgets();
     } finally {
       state.submitting = false;
       syncSurfaces();
@@ -274,20 +316,18 @@
   }
 
   async function submitSurvey(surface, config) {
+    if (state.surveySubmitting || state.surveySubmitted || state.surveySkipped) return;
     const statusEl = surface.querySelector("[data-survey-status]");
-    const surveySubmit = surface.querySelector("[data-survey-submit]");
     if (!config.apiBaseUrl || !state.surveyToken) {
       setStatus(statusEl, COPY.surveyError, "error");
       return;
     }
 
-    if (surveySubmit) {
-      surveySubmit.disabled = true;
-      surveySubmit.textContent = COPY.surveyBusy;
-    }
+    state.surveySubmitting = true;
+    syncSurfaces();
 
     try {
-      const response = await fetch(config.apiBaseUrl + "/waitlist/survey", {
+      const response = await fetchWithTimeout(config.apiBaseUrl + "/waitlist/survey", {
         method: "PATCH",
         headers: {
           Accept: "application/json",
@@ -308,16 +348,11 @@
       document.querySelectorAll("[data-survey-status]").forEach((el) => {
         setStatus(el, COPY.surveySaved, "ok");
       });
-      syncSurfaces();
     } catch {
       setStatus(statusEl, COPY.surveyError, "error");
     } finally {
-      if (surveySubmit) {
-        surveySubmit.textContent = COPY.surveyIdle;
-        if (!state.surveySubmitted && !state.surveySkipped) {
-          surveySubmit.disabled = false;
-        }
-      }
+      state.surveySubmitting = false;
+      syncSurfaces();
     }
   }
 

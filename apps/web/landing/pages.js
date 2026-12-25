@@ -10,7 +10,9 @@
     document.querySelectorAll("[data-pip-pose]").forEach((img) => {
       const pose = img.getAttribute("data-pip-pose");
       if (pose) {
-        img.setAttribute("src", "assets/mascot/" + season + "/pip-" + pose + ".png");
+        const currentSrc = img.getAttribute("src") || "";
+        const prefix = currentSrc.startsWith("/") ? "/" : "";
+        img.setAttribute("src", prefix + "assets/mascot/" + season + "/pip-" + pose + ".png");
       }
     });
   }

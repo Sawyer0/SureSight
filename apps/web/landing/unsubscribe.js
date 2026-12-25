@@ -1,8 +1,10 @@
 (function () {
   "use strict";
 
+  const REQUEST_TIMEOUT_MS = 15000;
   const COPY = {
     missingToken: "This link looks incomplete. Please open it again from your SureSight email.",
+    rateLimited: "That's a lot of tries in a row. Please wait a few minutes and try again.",
     removed: "You're off the list. You're welcome back anytime.",
     failed: "We couldn't remove your email just now. Please try again in a moment.",
     busy: "Removing...",
@@ -57,6 +59,7 @@
   if (!button) return;
 
   button.addEventListener("click", async () => {
+    if (button.disabled) return;
     if (!apiBaseUrl) {
       setStatus(statusEl, COPY.failed, "error");
       return;
@@ -64,6 +67,9 @@
     button.disabled = true;
     button.textContent = COPY.busy;
     setStatus(statusEl, "", "");
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     try {
       const response = await fetch(apiBaseUrl + "/waitlist/unsubscribe", {
@@ -73,7 +79,14 @@
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ token: token }),
+        signal: controller.signal,
       });
+      if (response.status === 429) {
+        setStatus(statusEl, COPY.rateLimited, "error");
+        button.disabled = false;
+        button.textContent = COPY.idle;
+        return;
+      }
       if (response.status === 400) {
         setStatus(statusEl, COPY.missingToken, "error");
         button.disabled = false;
@@ -93,6 +106,8 @@
       setStatus(statusEl, COPY.failed, "error");
       button.disabled = false;
       button.textContent = COPY.idle;
+    } finally {
+      window.clearTimeout(timer);
     }
   });
 })();

@@ -16,7 +16,6 @@ MASCOT_POSES = (
     "pip-lost.png",
     "pip-package.png",
     "pip-wave.png",
-    "pip-zzz.png",
 )
 MASCOT_SEASONS = ("neutral", "holiday")
 ICON_FILES = ("apple-touch-icon.png", "icon-192.png", "icon-512.png")

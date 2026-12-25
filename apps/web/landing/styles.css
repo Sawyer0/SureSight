@@ -263,12 +263,14 @@ input {
   border-radius: var(--radius-card);
   padding: 20px;
   box-shadow: var(--shadow-card);
+  scroll-margin-top: 88px;
 }
 
 .waitlist-form {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  scroll-margin-top: 88px;
 }
 
 .field-label {
@@ -683,6 +685,10 @@ input {
   flex-direction: column;
   gap: 10px;
   align-items: center;
+}
+
+.unsubscribe-actions {
+  margin-top: 20px;
 }
 
 .standalone-actions .primary-button,
