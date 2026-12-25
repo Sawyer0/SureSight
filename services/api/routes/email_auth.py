@@ -11,7 +11,7 @@ from typing import cast
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from psycopg import Connection, connect
+from psycopg import connect
 from services.api.authentication import require_session_key, trusted_user_id
 from services.api.login_challenges import (
     EmailCodeSender,
@@ -21,12 +21,16 @@ from services.api.login_challenges import (
     private_digest,
     reserve_rate_limit,
     source_ip,
+    upsert_user_by_email,
 )
 from services.api.settings import Settings
-from services.api.web_sessions import create_session, revoke_cookie
+from services.api.web_sessions import (
+    SESSION_COOKIE_NAME,
+    issue_session_cookie,
+    revoke_cookie,
+)
 
 logger = logging.getLogger(__name__)
-COOKIE_NAME = "suresight_session"
 _CODE_LIFETIME = timedelta(minutes=10)
 _GENERIC_STATUS = "If the address can sign in, a code will be sent"
 
@@ -50,11 +54,9 @@ def _login_endpoint(
     settings: Settings, key: bytes | None, sender: EmailCodeSender | None
 ) -> Callable[[LoginRequest, Request], dict[str, str]]:
     def request_login_code(body: LoginRequest, request: Request) -> dict[str, str]:
-        require_session_key(key)
+        session_key = require_session_key(key)
         if sender is None:
             raise HTTPException(status_code=503, detail="Email sign-in is not configured")
-        if key is None:
-            raise RuntimeError("Authentication configuration validation failed")
         email, ip, now = body.email, source_ip(request), datetime.now(UTC)
         code_id, code = uuid4(), f"{secrets.randbelow(1_000_000):06d}"
         with (
@@ -62,20 +64,11 @@ def _login_endpoint(
             conn.transaction(),
         ):
             limits_ok = reserve_rate_limit(
-                conn, "email", private_digest(key, email), now, 5
-            ) and reserve_rate_limit(conn, "ip", private_digest(key, ip), now, 20)
+                conn, "email", private_digest(session_key, email), now, 5
+            ) and reserve_rate_limit(conn, "ip", private_digest(session_key, ip), now, 20)
             if not limits_ok:
                 return {"status": _GENERIC_STATUS}
-            row = conn.execute(
-                """INSERT INTO app.users (id, email, auth_subject)
-                       VALUES (%s, %s, %s)
-                       ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-                       RETURNING id""",
-                (uuid4(), email, f"email:{email}"),
-            ).fetchone()
-            if row is None or not isinstance(row[0], UUID):
-                raise RuntimeError("Postgres did not return an auth user")
-            user_id = row[0]
+            user_id = upsert_user_by_email(conn, email)
             conn.execute(
                 """UPDATE app.email_login_codes SET consumed_at = %s
                        WHERE user_id = %s AND consumed_at IS NULL""",
@@ -88,8 +81,8 @@ def _login_endpoint(
                 (
                     code_id,
                     user_id,
-                    code_digest(key, code_id, code),
-                    private_digest(key, ip),
+                    code_digest(session_key, code_id, code),
+                    private_digest(session_key, ip),
                     now,
                     now + _CODE_LIFETIME,
                 ),
@@ -119,9 +112,7 @@ def _verify_endpoint(
     def verify_login_code(
         body: LoginVerification, request: Request, response: Response
     ) -> dict[str, str]:
-        require_session_key(key)
-        if key is None:
-            raise RuntimeError("Authentication configuration validation failed")
+        session_key = require_session_key(key)
         now, user_id, matched = datetime.now(UTC), None, False
         with (
             connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn,
@@ -141,9 +132,9 @@ def _verify_endpoint(
             code_id, user_id, supplied = row
             if not isinstance(supplied, bytes):
                 raise RuntimeError("Postgres returned an invalid code digest")
-            matched = hmac.compare_digest(supplied, code_digest(key, code_id, body.code))
+            matched = hmac.compare_digest(supplied, code_digest(session_key, code_id, body.code))
             if matched:
-                _issue_cookie(conn, user_id, key, now, request, response)
+                issue_session_cookie(conn, user_id, session_key, now, request, response)
                 conn.execute(
                     "UPDATE app.email_login_codes SET consumed_at = %s WHERE id = %s",
                     (now, code_id),
@@ -162,37 +153,15 @@ def _verify_endpoint(
     return verify_login_code
 
 
-def _issue_cookie(
-    conn: Connection[tuple[object, ...]],
-    user_id: UUID,
-    key: bytes,
-    now: datetime,
-    request: Request,
-    response: Response,
-) -> None:
-    old_token = request.cookies.get(COOKIE_NAME)
-    if old_token:
-        revoke_cookie(conn, old_token, now)
-    _, token, expires_at = create_session(conn, user_id, key, now)
-    response.set_cookie(
-        COOKIE_NAME,
-        token,
-        expires=expires_at,
-        httponly=True,
-        secure=True,
-        samesite="lax",
-        path="/",
-    )
-    request.state.user_id = user_id
-
-
 def _logout_endpoint(settings: Settings) -> Callable[[Request, Response], Response]:
     def logout(request: Request, response: Response) -> Response:
-        token = request.cookies.get(COOKIE_NAME)
+        token = request.cookies.get(SESSION_COOKIE_NAME)
         if token:
             with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
                 revoke_cookie(conn, token, datetime.now(UTC))
-        response.delete_cookie(COOKIE_NAME, path="/", httponly=True, secure=True, samesite="lax")
+        response.delete_cookie(
+            SESSION_COOKIE_NAME, path="/", httponly=True, secure=True, samesite="lax"
+        )
         response.status_code = 204
         return response
 

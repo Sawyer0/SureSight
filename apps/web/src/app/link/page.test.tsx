@@ -14,13 +14,15 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => params, useRouter: ()
 describe("Ring camera selection page", () => {
   afterEach(() => { cleanup(); params = new URLSearchParams("time=1780000000000&nonce=ring-nonce"); vi.clearAllMocks(); });
 
-  it("preserves Ring state while redirecting an unauthenticated user to sign in", async () => {
+  it("offers email sign-in with Ring state preserved when passwordless login fails", async () => {
     apiMocks.ringPasswordlessSession.mockRejectedValue(new Error("Unauthorized"));
-    apiMocks.httpStatus.mockReturnValue(401);
+    apiMocks.httpStatus.mockReturnValue(400);
     render(<LinkPage />);
-    await waitFor(() => expect(routerMocks.replace).toHaveBeenCalledWith(
-      "/login?returnTo=%2Flink%3Ftime%3D1780000000000%26nonce%3Dring-nonce",
-    ));
+    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn’t load cameras for this Ring account. Sign in as the home holder and try again.");
+    expect(screen.getByRole("link", { name: "Try email sign-in instead" })).toHaveAttribute(
+      "href", "/login?returnTo=%2Flink%3Ftime%3D1780000000000%26nonce%3Dring-nonce",
+    );
+    expect(routerMocks.replace).not.toHaveBeenCalled();
   });
 
   it("lists covered cameras and submits the holder’s checked selection", async () => {

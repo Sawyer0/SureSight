@@ -218,9 +218,10 @@ export function HomeView() {
       <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={(event) => { void saveHomeName(event); }}>
         <label className="grid min-w-48 flex-1 gap-2 text-sm font-semibold">
           {strings.homeNameLabel}
-          <input maxLength={80} required value={homeName} onChange={(event) => {
+          <input className="min-h-12 rounded-lg border border-line px-3 font-normal" maxLength={80} required value={homeName} onChange={(event) => {
             setHomeName(event.target.value);
             setHomeNameSaved(false);
+            setHomeNameFailed(false);
           }} />
         </label>
         <button className="button button-secondary" type="submit" disabled={homeNameBusy || homeName.trim().length === 0}>

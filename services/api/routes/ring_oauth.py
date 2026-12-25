@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -11,8 +13,14 @@ from psycopg.errors import UniqueViolation
 from pydantic import ValidationError
 from services.api.account_access import account_holder_member_id
 from services.api.authentication import require_session_key, trusted_user_id
-from services.api.login_challenges import LoginRequest
-from services.api.routes.auth import COOKIE_NAME
+from services.api.login_challenges import (
+    LoginRequest,
+    private_digest,
+    prune_rate_limits,
+    reserve_rate_limit,
+    source_ip,
+    upsert_user_by_email,
+)
 from services.api.routes.ring_clients import (
     ring_client_with_access_token,
 )
@@ -31,7 +39,7 @@ from services.api.routes.ring_oauth_contract import (
 )
 from services.api.routes.ring_token_exchange import register_ring_token_exchange_route
 from services.api.settings import Settings
-from services.api.web_sessions import create_session, revoke_cookie
+from services.api.web_sessions import issue_session_cookie
 from starlette.concurrency import run_in_threadpool
 
 from suresight_core.billing.coverage import cache_subscription_coverage
@@ -57,6 +65,9 @@ from suresight_core.ring.linking import SyncedCamera, sync_devices
 from suresight_core.ring.oauth import find_unclaimed_ring_token
 from suresight_core.ring.settings import RingSettings
 from suresight_core.ring.tokens import get_ring_token
+
+_RING_PASSWORDLESS_IP_LIMIT = 20
+_RING_PASSWORDLESS_NONCE_LIMIT = 5
 
 
 def register_ring_oauth_routes(
@@ -95,23 +106,54 @@ class RingOAuthRoutes:
             if self.settings.web_session_signing_key is not None
             else None
         )
-        require_session_key(key)
-        if key is None:
-            raise RuntimeError("Authentication configuration validation failed")
+        key = require_session_key(key)
         now = datetime.now(UTC)
         validate_link_timestamp(body.time, now)
-        with connect(
-            self.settings.database_url, autocommit=True, prepare_threshold=None
-        ) as connection:
-            token = find_unclaimed_ring_token(
+        ip = source_ip(request)
+        with (
+            connect(
+                self.settings.database_url, autocommit=True, prepare_threshold=None
+            ) as connection,
+            connection.transaction(),
+        ):
+            prune_rate_limits(connection, now)
+            ip_allowed = reserve_rate_limit(
                 connection,
-                body.time,
-                body.nonce,
-                self.ring_settings.appstore_hmac_key.get_secret_value(),
+                "ip",
+                private_digest(key, ip),
                 now,
+                _RING_PASSWORDLESS_IP_LIMIT,
             )
+            token = (
+                find_unclaimed_ring_token(
+                    connection,
+                    body.time,
+                    body.nonce,
+                    self.ring_settings.appstore_hmac_key.get_secret_value(),
+                    now,
+                )
+                if ip_allowed
+                else None
+            )
+        if not ip_allowed:
+            raise HTTPException(status_code=429, detail="Too many Ring link attempts")
         if token is None:
             raise HTTPException(status_code=400, detail="Ring link nonce is invalid")
+        with (
+            connect(
+                self.settings.database_url, autocommit=True, prepare_threshold=None
+            ) as connection,
+            connection.transaction(),
+        ):
+            nonce_allowed = reserve_rate_limit(
+                connection,
+                "ring_nonce",
+                private_digest(key, f"{body.time}:{body.nonce}"),
+                now,
+                _RING_PASSWORDLESS_NONCE_LIMIT,
+            )
+        if not nonce_allowed:
+            raise HTTPException(status_code=429, detail="Too many Ring link attempts")
         access = decrypt_token(
             self.ring_settings.token_keyring,
             token.id,
@@ -131,20 +173,7 @@ class RingOAuthRoutes:
             connection.transaction(),
         ):
             user_id, _ = _find_or_create_ring_home(connection, email)
-            old_token = request.cookies.get(COOKIE_NAME)
-            if old_token:
-                revoke_cookie(connection, old_token, now)
-            _, cookie, expires_at = create_session(connection, user_id, key, now)
-        response.set_cookie(
-            COOKIE_NAME,
-            cookie,
-            expires=expires_at,
-            httponly=True,
-            secure=True,
-            samesite="lax",
-            path="/",
-        )
-        request.state.user_id = user_id
+            issue_session_cookie(connection, user_id, key, now, request, response)
         return {"user_id": str(user_id)}
 
     async def camera_candidates(
@@ -390,11 +419,15 @@ def _load_claim_context(
 
 def _ring_user_email(payload: object) -> str:
     """Extract and normalize the email returned by Ring's authenticated profile."""
-    if not isinstance(payload, dict):
+    if not isinstance(payload, Mapping):
         raise HTTPException(status_code=502, detail="Ring user profile is invalid")
-    data = payload.get("data")
-    attributes = data.get("attributes") if isinstance(data, dict) else None
-    email = attributes.get("email") if isinstance(attributes, dict) else None
+    data = cast(Mapping[str, object], payload).get("data")
+    if not isinstance(data, Mapping):
+        raise HTTPException(status_code=502, detail="Ring user profile is invalid")
+    attributes = cast(Mapping[str, object], data).get("attributes")
+    if not isinstance(attributes, Mapping):
+        raise HTTPException(status_code=422, detail="Ring account does not provide an email")
+    email = cast(Mapping[str, object], attributes).get("email")
     if not isinstance(email, str):
         raise HTTPException(status_code=422, detail="Ring account does not provide an email")
     try:
@@ -410,17 +443,7 @@ def _find_or_create_ring_home(
     connection: Connection[tuple[object, ...]], email: str
 ) -> tuple[UUID, UUID]:
     """Reuse a Ring-email account or atomically create its default holder home."""
-    user_id, home_id, member_id = uuid4(), uuid4(), uuid4()
-    user = connection.execute(
-        """INSERT INTO app.users (id, email, auth_subject)
-           VALUES (%s, %s, %s)
-           ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-           RETURNING id""",
-        (user_id, email, f"email:{email}"),
-    ).fetchone()
-    if user is None or not isinstance(user[0], UUID):
-        raise RuntimeError("Postgres did not return a Ring-authenticated user")
-    user_id = user[0]
+    user_id, home_id, member_id = upsert_user_by_email(connection, email), uuid4(), uuid4()
     home = connection.execute(
         """SELECT home.id FROM app.homes AS home
            JOIN app.members AS member ON member.home_id = home.id

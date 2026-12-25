@@ -11,8 +11,10 @@ from uuid import UUID, uuid4
 
 from fastapi import Request
 from psycopg import Connection
+from starlette.responses import Response
 
 _SESSION_LIFETIME = timedelta(days=14)
+SESSION_COOKIE_NAME = "suresight_session"
 
 
 def create_session(
@@ -32,6 +34,31 @@ def create_session(
         (session_id, user_id, _token_hash(token), now, expires_at),
     )
     return session_id, token, expires_at
+
+
+def issue_session_cookie(
+    connection: Connection[tuple[object, ...]],
+    user_id: UUID,
+    key: bytes,
+    now: datetime,
+    request: Request,
+    response: Response,
+) -> None:
+    """Rotate the browser session cookie using the shared email/Ring policy."""
+    old_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if old_token:
+        revoke_cookie(connection, old_token, now)
+    _, token, expires_at = create_session(connection, user_id, key, now)
+    response.set_cookie(
+        SESSION_COOKIE_NAME,
+        token,
+        expires=expires_at,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        path="/",
+    )
+    request.state.user_id = user_id
 
 
 def authenticate_cookie(

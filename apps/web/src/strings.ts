@@ -48,6 +48,7 @@ export const strings = {
   ringSelectionLoading: "Loading cameras covered by your Ring subscription…",
   ringSelectionMissing: "This page is missing the Ring authorization details. Return to Ring and try again.",
   ringSelectionLoadError: "We couldn’t load cameras for this Ring account. Sign in as the home holder and try again.",
+  ringPasswordlessFallback: "Try email sign-in instead",
   ringSelectionSubmitError: "We couldn’t connect the selected cameras. Refresh the page and try again.",
   ringSelectionSaving: "Connecting cameras…",
   ringSelectionConfirm: "Connect selected cameras",

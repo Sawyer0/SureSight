@@ -14,9 +14,8 @@ from services.api.account_media import S3AccountMediaPurger, S3PurgeClient
 from services.api.authentication import trusted_user_id
 from services.api.login_challenges import AccountDeletionEmailSender
 from services.api.metrics import ApiMetrics
-from services.api.routes.auth import COOKIE_NAME
 from services.api.settings import Settings
-from services.api.web_sessions import revoke_cookie
+from services.api.web_sessions import SESSION_COOKIE_NAME, revoke_cookie
 
 from suresight_core.jobs.ids import new_ulid
 from suresight_core.ring.client import RingAuthorizationError, RingClient
@@ -126,11 +125,13 @@ def _delete_account_endpoint(
                    WHERE user_id = %s AND revoked_at IS NULL""",
                 (datetime.now(UTC), user_id),
             )
-        token = request.cookies.get(COOKIE_NAME)
+        token = request.cookies.get(SESSION_COOKIE_NAME)
         if token:
             with connect(settings.database_url, autocommit=True, prepare_threshold=None) as conn:
                 revoke_cookie(conn, token, datetime.now(UTC))
-        response.delete_cookie(COOKIE_NAME, path="/", httponly=True, secure=True, samesite="lax")
+        response.delete_cookie(
+            SESSION_COOKIE_NAME, path="/", httponly=True, secure=True, samesite="lax"
+        )
         logger.info(
             "account_purge_completed",
             extra={

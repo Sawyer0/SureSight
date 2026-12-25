@@ -5,6 +5,7 @@ import { HomeView } from "@/components/HomeView";
 const apiMocks = vi.hoisted(() => ({
   homeStatus: vi.fn(), me: vi.fn(), packageCameras: vi.fn(), cameraDashboard: vi.fn(),
   refreshCameraSnapshot: vi.fn(), cameraLiveTicket: vi.fn(), acceptCameraView: vi.fn(), httpStatus: vi.fn(),
+  updateHomeName: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ api: apiMocks }));
 vi.mock("@/components/VirtualSensorConsent", () => ({ VirtualSensorConsent: () => null }));
@@ -45,6 +46,44 @@ describe("HomeView", () => {
     render(<HomeView />);
 
     expect(await screen.findByText("Needs light")).toHaveAttribute("role", "status");
+  });
+
+  it("lets the holder save a home name", async () => {
+    apiMocks.homeStatus.mockResolvedValue({
+      homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home",
+      timezone: "America/New_York", ring: { status: "active" },
+      packageWaiting: { enabled: false, status: "disabled" },
+    });
+    apiMocks.cameraDashboard.mockResolvedValue({ cameras: [] });
+    apiMocks.updateHomeName.mockResolvedValue({ name: "Lake House" });
+    render(<HomeView />);
+
+    const input = await screen.findByLabelText("Home name");
+    fireEvent.change(input, { target: { value: "Lake House" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+
+    await waitFor(() => expect(apiMocks.updateHomeName).toHaveBeenCalledWith(
+      "4c0e73c9-d714-4cca-8179-d4df8c039338", "Lake House",
+    ));
+    expect(await screen.findByText("Home name saved.")).toBeInTheDocument();
+  });
+
+  it("clears a home-name save error while the holder edits the input", async () => {
+    apiMocks.homeStatus.mockResolvedValue({
+      homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home",
+      timezone: "America/New_York", ring: { status: "active" },
+      packageWaiting: { enabled: false, status: "disabled" },
+    });
+    apiMocks.cameraDashboard.mockResolvedValue({ cameras: [] });
+    apiMocks.updateHomeName.mockRejectedValue(new Error("save failed"));
+    render(<HomeView />);
+
+    const input = await screen.findByLabelText("Home name");
+    fireEvent.change(input, { target: { value: "Lake House" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    expect(await screen.findByText("We couldn’t save the home name. Please try again.")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "Lake House 2" } });
+    expect(screen.queryByText("We couldn’t save the home name. Please try again.")).not.toBeInTheDocument();
   });
 
   it("refreshes status periodically without automatically capturing new snapshots (OpenSpec pivot-ring-alexa-camera-health: Main screen is a snapshot status grid)", async () => {

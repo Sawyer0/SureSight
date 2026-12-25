@@ -26,6 +26,8 @@ function LinkPageContent() {
   const router = useRouter();
   const params = useSearchParams();
   const search = params.toString();
+  const returnTo = `/link${search ? `?${search}` : ""}`;
+  const manualSignInHref = `/login?returnTo=${encodeURIComponent(returnTo)}`;
   const timeValue = params.get("time");
   const nonce = params.get("nonce");
   const time = useMemo(() => timeValue !== null && /^\d+$/.test(timeValue) ? Number(timeValue) : null, [timeValue]);
@@ -38,9 +40,9 @@ function LinkPageContent() {
   const [busy, setBusy] = useState(false);
   const [complete, setComplete] = useState(false);
 
-  const handleLoadError = useCallback((loadError: unknown, fallback: string, isActive: boolean) => {
+  const handleLoadError = useCallback((loadError: unknown, fallback: string, isActive: boolean, redirectUnauthorized: boolean) => {
     if (!isActive) return;
-    if (api.httpStatus(loadError) === 401) {
+    if (redirectUnauthorized && api.httpStatus(loadError) === 401) {
       const returnTo = `/link${search ? `?${search}` : ""}`;
       router.replace(`/login?returnTo=${encodeURIComponent(returnTo)}`);
       return;
@@ -57,7 +59,7 @@ function LinkPageContent() {
         return api.ringManagedCameraCandidates(status.homeId).then((result) => {
           if (active) setManagedCameras(result.cameras);
         });
-      }).catch((loadError: unknown) => handleLoadError(loadError, strings.ringManagedLoadError, active));
+      }).catch((loadError: unknown) => handleLoadError(loadError, strings.ringManagedLoadError, active, true));
       return () => { active = false; };
     }
     if (time === null || nonce === null || nonce.length === 0) {
@@ -75,7 +77,7 @@ function LinkPageContent() {
           .filter((camera) => camera.location_id === firstLocation)
           .map((camera) => camera.device_id));
       });
-    }).catch((loadError: unknown) => handleLoadError(loadError, strings.ringSelectionLoadError, active));
+    }).catch((loadError: unknown) => handleLoadError(loadError, strings.ringSelectionLoadError, active, false));
     return () => { active = false; };
   }, [handleLoadError, nonce, time]);
 
@@ -152,6 +154,7 @@ function LinkPageContent() {
     </>}
     {complete && <p className="mt-6 rounded-xl bg-accentSoft p-4 text-sm" role="status">{strings.ringSelectionComplete}</p>}
     {error && <p className="mt-5 text-sm text-red-700" role="alert">{error}</p>}
+    {stagedSelection && error && <a className="button button-secondary mt-3 inline-flex" href={manualSignInHref}>{strings.ringPasswordlessFallback}</a>}
     <p className="mt-5 rounded-xl bg-accentSoft p-4 text-sm leading-6 text-ink" role="status">{strings.linkNotice}</p>
   </section></main>;
 }
