@@ -116,12 +116,16 @@ def test_wait_for_command_resets_transient_backoff_after_a_successful_poll(
         assert isinstance(result, str)
         return result
 
+    def fixed_jitter(_lower: float, _upper: float) -> float:
+        return 1.0
+
     monkeypatch.setattr(deploy_release_via_ssm, "command_status", status)
     monkeypatch.setattr(deploy_release_via_ssm.time, "sleep", sleeps.append)
-    monkeypatch.setattr(deploy_release_via_ssm.random, "uniform", lambda *_args: 1.0)
+    monkeypatch.setattr(deploy_release_via_ssm.random, "uniform", fixed_jitter)
 
     assert deploy_release_via_ssm.wait_for_command("cmd-reset", "i-3", "us-east-1") == 0
-    assert sleeps == [1.0, deploy_release_via_ssm._POLL_INTERVAL_SECONDS, 1.0]
+    poll_interval = deploy_release_via_ssm._POLL_INTERVAL_SECONDS  # pyright: ignore[reportPrivateUsage]
+    assert sleeps == [1.0, poll_interval, 1.0]
 
 
 def test_wait_for_command_reports_id_on_timeout_and_terminal_failure(

@@ -96,18 +96,18 @@ def test_loader_writes_bedrock_value_and_approved_tag_to_separate_private_files(
             approved_tag,
         ],
     )
-    monkeypatch.setattr(
-        load_prod_env_from_ssm.subprocess,
-        "run",
-        lambda *_args, **_kwargs: subprocess.CompletedProcess(
+
+    def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
             args=[],
             returncode=0,
             stdout=json.dumps(
                 parameter_payload(include_image_tag=False, include_bedrock_token=True)
             ),
             stderr="",
-        ),
-    )
+        )
+
+    monkeypatch.setattr(load_prod_env_from_ssm.subprocess, "run", fake_run)
 
     assert load_prod_env_from_ssm.main() == 0
 
@@ -142,16 +142,16 @@ def test_loader_writes_stored_tag_separately_when_no_override_is_supplied(
             str(image_tag_env),
         ],
     )
-    monkeypatch.setattr(
-        load_prod_env_from_ssm.subprocess,
-        "run",
-        lambda *_args, **_kwargs: subprocess.CompletedProcess(
+
+    def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
             args=[],
             returncode=0,
             stdout=json.dumps(parameter_payload(include_image_tag=True)),
             stderr="",
-        ),
-    )
+        )
+
+    monkeypatch.setattr(load_prod_env_from_ssm.subprocess, "run", fake_run)
 
     assert load_prod_env_from_ssm.main() == 0
     assert "SURESIGHT_IMAGE_TAG" not in runtime_env.read_text(encoding="utf-8")
