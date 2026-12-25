@@ -40,6 +40,8 @@ export const strings = {
   activityTabLabel: "Alerts",
   settingsTabLabel: "Settings",
   linkTabLabel: "Ring",
+  collapseSidebar: "Collapse navigation",
+  expandSidebar: "Expand navigation",
   skipToContent: "Skip to content",
   confirmTitle: "Review this change",
   confirmAccept: "Approve change",
