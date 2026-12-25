@@ -9,6 +9,7 @@ from psycopg import connect
 
 from database_settings import DatabaseSettings
 from suresight_core.changes.home_changes import set_package_wait_hours
+from suresight_core.changes.undo_targets import restore_snapshot
 
 
 def test_set_package_wait_hours_updates_home_and_reschedules_open_alert() -> None:
@@ -90,4 +91,18 @@ def test_set_package_wait_hours_updates_home_and_reschedules_open_alert() -> Non
             "SELECT run_at FROM app.worker_jobs WHERE id = %s", (inserted_job_id,)
         ).fetchone()
         assert job_row == (opened_at + timedelta(hours=2),)
+
+        restore_snapshot(conn, home_id, targets[0], now)
+        reverted_home = conn.execute(
+            "SELECT package_wait_hours FROM app.homes WHERE id = %s", (home_id,)
+        ).fetchone()
+        assert reverted_home == (3,)
+        reverted_outbox = conn.execute(
+            "SELECT due_at FROM app.condition_alert_outbox WHERE id = %s", (outbox_id,)
+        ).fetchone()
+        assert reverted_outbox == (opened_at + timedelta(hours=3),)
+        reverted_job = conn.execute(
+            "SELECT run_at FROM app.worker_jobs WHERE id = %s", (inserted_job_id,)
+        ).fetchone()
+        assert reverted_job == (opened_at + timedelta(hours=3),)
         conn.rollback()

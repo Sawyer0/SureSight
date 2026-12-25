@@ -67,7 +67,8 @@ def input_schema_for(
                                     "For set_camera_virtual_sensors, use device_id from a camera "
                                     "short ref returned by home_read and set package_watch_enabled "
                                     "and/or is_solar. Package analysis regions are selected "
-                                    "automatically."
+                                    "automatically. For set_package_wait_hours, set "
+                                    "package_wait_hours to an integer from 1 to 24."
                                 ),
                             },
                         },

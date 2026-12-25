@@ -10,6 +10,7 @@ RESTORABLE_FIELDS: dict[str, set[str]] = {
         "away_until",
         "away_note",
         "look_in_paused",
+        "package_wait_hours",
         "nightly_sweep_enabled",
         "nightly_sweep_time_local",
         "nightly_sweep_notify_member_ids",
