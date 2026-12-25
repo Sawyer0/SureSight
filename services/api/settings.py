@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     app_env: Literal["local", "development", "test", "staging", "production"] = Field(
         default="development", validation_alias="APP_ENV"
     )
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
+        default="INFO", validation_alias="SURESIGHT_LOG_LEVEL"
+    )
     billing_staging_override: bool = Field(
         default=False, validation_alias="SURESIGHT_BILLING_STAGING_OVERRIDE"
     )

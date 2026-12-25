@@ -180,6 +180,17 @@ def test_metric_attributes_drop_unbounded_identifier_labels() -> None:
     }
 
 
+def test_log_output_sets_root_level_from_configuration() -> None:
+    previous = telemetry.logging.getLogger().level
+    try:
+        telemetry.configure_service_telemetry(FastAPI(), "test", None, None, "DEBUG")
+        assert telemetry.logging.getLogger().level == telemetry.logging.DEBUG
+        with pytest.raises(ValueError, match="SURESIGHT_LOG_LEVEL"):
+            telemetry.configure_service_telemetry(FastAPI(), "test", None, None, "TRACE")
+    finally:
+        telemetry.logging.getLogger().setLevel(previous)
+
+
 def test_metric_attributes_accept_alexa_change_report_job_kind() -> None:
     assert bounded_metric_attributes({"job_kind": "alexa_change_report"}) == {
         "job_kind": "alexa_change_report"

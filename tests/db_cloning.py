@@ -121,11 +121,13 @@ def _setup_empty_template(superuser_url: str, admin_url: str) -> None:
                 "test administrator URL must connect as suresight_test_admin"
             )
         _verify_role_catalog(admin_connection)
-        admin_connection.execute(
+    with connect(superuser_url, autocommit=True) as superuser_connection:
+        superuser_connection.execute(
             sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
                 sql.Identifier(_TEMPLATE_DATABASE)
             )
         )
+    with connect(admin_url, autocommit=True) as admin_connection:
         admin_connection.execute(
             sql.SQL("CREATE DATABASE {} OWNER suresight_test_admin TEMPLATE template0").format(
                 sql.Identifier(_TEMPLATE_DATABASE)
@@ -193,11 +195,18 @@ async def _setup_checkpointer(database_url: str) -> None:
         await AsyncPostgresSaver(pool).setup()
 
 
-def _clone_database(admin_url: str, database: str, *, template: str = _TEMPLATE_DATABASE) -> None:
-    with connect(admin_url, autocommit=True) as connection:
-        connection.execute(
+def _clone_database(
+    superuser_url: str,
+    admin_url: str,
+    database: str,
+    *,
+    template: str = _TEMPLATE_DATABASE,
+) -> None:
+    with connect(superuser_url, autocommit=True) as superuser_connection:
+        superuser_connection.execute(
             sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database))
         )
+    with connect(admin_url, autocommit=True) as connection:
         connection.execute(
             sql.SQL("CREATE DATABASE {} OWNER suresight_test_admin TEMPLATE {}").format(
                 sql.Identifier(database), sql.Identifier(template)
@@ -282,7 +291,7 @@ def prepare_worker_databases(admin_url: str, worker_ids: list[str]) -> dict[str,
     """Clone one database per worker and a dedicated migration database."""
     databases = {worker_id: f"test_{worker_id}" for worker_id in worker_ids}
     for database in (*databases.values(), _MIGRATION_DATABASE):
-        _clone_database(admin_url, database)
+        _clone_database(_required_url("SURESIGHT_TEST_SUPERUSER_DATABASE_URL"), admin_url, database)
     return databases
 
 

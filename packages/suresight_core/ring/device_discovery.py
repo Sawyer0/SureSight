@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Mapping
 from typing import Literal, cast
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
@@ -36,7 +37,7 @@ class RingDeviceRelationshipData(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="ignore")
 
-    data: RingDeviceLocation
+    data: RingDeviceLocation | None = None
 
 
 class RingDeviceRelationships(BaseModel):
@@ -44,7 +45,7 @@ class RingDeviceRelationships(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="ignore")
 
-    location: RingDeviceRelationshipData
+    location: RingDeviceRelationshipData | None = None
 
 
 class RingDevice(BaseModel):
@@ -55,7 +56,7 @@ class RingDevice(BaseModel):
     type: Literal["devices"]
     id: str
     attributes: RingDeviceAttributes
-    relationships: RingDeviceRelationships
+    relationships: RingDeviceRelationships = Field(default_factory=RingDeviceRelationships)
 
 
 class RingDeviceCollection(BaseModel):
@@ -149,28 +150,47 @@ class RingCameraCandidate(BaseModel):
     name: str
 
 
-def is_ring_camera(capabilities: object) -> bool:
+def is_ring_camera(capabilities: object, *, device_id: str | None = None) -> bool:
     """Classify cameras using the configured replaceable capability predicate."""
+    device_id_hash = hashlib.sha256(device_id.encode()).hexdigest()[:12] if device_id else None
     if not isinstance(capabilities, Mapping):
-        logger.warning("ring_device_camera_classification_ambiguous")
+        logger.info(
+            "ring_device_camera_classification_failed",
+            extra={"device_id_hash": device_id_hash, "failed_check": "capabilities_missing"},
+        )
         return False
     capability_fields = cast(Mapping[str, object], capabilities)
     video = capability_fields.get("video")
     if not isinstance(video, Mapping):
-        logger.warning("ring_device_camera_classification_ambiguous")
+        logger.info(
+            "ring_device_camera_classification_failed",
+            extra={"device_id_hash": device_id_hash, "failed_check": "video_capabilities_missing"},
+        )
         return False
     video_fields = cast(Mapping[str, object], video)
     resolution = video_fields.get("max_resolution")
     codecs = video_fields.get("codecs")
     if type(resolution) is not int or resolution <= 0:
-        logger.warning("ring_device_camera_classification_ambiguous")
+        logger.info(
+            "ring_device_camera_classification_failed",
+            extra={
+                "device_id_hash": device_id_hash,
+                "failed_check": "max_resolution_missing_or_invalid",
+            },
+        )
         return False
     if not isinstance(codecs, list) or not codecs:
-        logger.warning("ring_device_camera_classification_ambiguous")
+        logger.info(
+            "ring_device_camera_classification_failed",
+            extra={"device_id_hash": device_id_hash, "failed_check": "codecs_missing_or_empty"},
+        )
         return False
     codec_values = cast(list[object], codecs)
     if any(not isinstance(codec, str) or not codec.strip() for codec in codec_values):
-        logger.warning("ring_device_camera_classification_ambiguous")
+        logger.info(
+            "ring_device_camera_classification_failed",
+            extra={"device_id_hash": device_id_hash, "failed_check": "codec_entry_invalid"},
+        )
         return False
     return True
 
@@ -243,14 +263,14 @@ def _camera_candidate(
         fields.get("attributes"),
         fields.get("relationships"),
     )
-    if (
-        not isinstance(device_id, str)
-        or not isinstance(attrs, Mapping)
-        or not isinstance(relationships, Mapping)
-    ):
+    if not isinstance(device_id, str) or not isinstance(attrs, Mapping):
         raise SureSightError("RING_INVALID_RESPONSE", "Ring returned an invalid device inventory")
     attribute_fields = cast(Mapping[str, object], attrs)
-    relationship_fields = cast(Mapping[str, object], relationships)
+    relationship_fields = (
+        cast(Mapping[str, object], relationships)
+        if isinstance(relationships, Mapping)
+        else cast(Mapping[str, object], {})
+    )
     if device_id in seen:
         raise SureSightError("RING_INVALID_RESPONSE", "Ring returned duplicate device IDs")
     seen.add(device_id)
@@ -263,6 +283,15 @@ def _camera_candidate(
         if isinstance(location_data, Mapping)
         else None
     )
+    if not isinstance(location_id, str) or not location_id:
+        logger.info(
+            "ring_device_inventory_filtered",
+            extra={
+                "device_id_hash": hashlib.sha256(device_id.encode()).hexdigest()[:12],
+                "failed_check": "location_relationship_missing",
+            },
+        )
+        return None
     cap_rel = relationship_fields.get("capabilities")
     cap_data = (
         cast(Mapping[str, object], cap_rel).get("data") if isinstance(cap_rel, Mapping) else None
@@ -271,10 +300,10 @@ def _camera_candidate(
         cast(Mapping[str, object], cap_data).get("id") if isinstance(cap_data, Mapping) else None
     )
     capabilities = capabilities_by_id.get(cap_id) if isinstance(cap_id, str) else None
-    if not is_ring_camera(capabilities):
+    if not is_ring_camera(capabilities, device_id=device_id):
         return None
     name = attribute_fields.get("name")
-    if not isinstance(name, str) or not name or not isinstance(location_id, str) or not location_id:
+    if not isinstance(name, str) or not name:
         raise SureSightError("RING_INVALID_RESPONSE", "Ring returned an invalid camera resource")
     return RingCameraCandidate(ring_device_id=device_id, location_id=location_id, name=name)
 

@@ -159,6 +159,9 @@ function LinkPageContent() {
             {strings.linkStart}
           </a>
           <p className="mt-3 text-sm text-inkMuted">{strings.linkNotice}</p>
+          <p className="mt-2 text-sm text-inkMuted">
+            {strings.createAccountHelp} <a className="font-semibold text-accent underline-offset-4 hover:underline" href={`/login?mode=create&returnTo=${encodeURIComponent(returnTo)}`}>{strings.createAccount}</a>
+          </p>
         </div>
 
         {time === null && nonce === null && (

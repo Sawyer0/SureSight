@@ -32,6 +32,33 @@ def test_planless_ring_emulator_camera_remains_uncovered() -> None:
     assert subscriptions.covered_camera_ids((camera,)) == frozenset()
 
 
+def test_subscription_relationship_scopes_may_be_omitted() -> None:
+    """Ring device and location scopes are independently optional in JSON:API."""
+    camera = RingCameraCandidate(ring_device_id="camera-a", location_id="home-a", name="Indoor Cam")
+
+    def snapshot(relationships: dict[str, object]) -> RingSubscriptionsResponse:
+        return RingSubscriptionsResponse.model_validate(
+            {
+                "data": [
+                    {
+                        "type": "subscriptions",
+                        "id": "subscription-a",
+                        "attributes": {"sub_type": "paid", "status": "active", "plan_id": None},
+                        "relationships": relationships,
+                    }
+                ]
+            }
+        )
+
+    assert snapshot(
+        {"devices": {"data": [{"type": "device", "id": "camera-a"}]}}
+    ).covered_camera_ids((camera,)) == frozenset({"camera-a"})
+    assert snapshot(
+        {"locations": {"data": [{"type": "location", "id": "home-a"}]}}
+    ).covered_camera_ids((camera,)) == frozenset({"camera-a"})
+    assert snapshot({}).covered_camera_ids((camera,)) == frozenset()
+
+
 def test_stage4_task_1_1_reads_location_scoped_paid_and_trial_subscriptions() -> None:
     """Stage 4 task 1.1: reconcile Ring's plural locations relationship."""
     result = RingSubscriptionsResponse.model_validate(

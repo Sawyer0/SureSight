@@ -18,6 +18,7 @@ from suresight_core.domain.errors import SureSightError
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.device_discovery import (
     RingCameraCandidate,
+    RingDeviceCollection,
     discover_camera_candidates,
     discover_camera_inventory,
     discover_cameras,
@@ -82,14 +83,38 @@ class InventoryClient:
         }
 
 
-def test_replaceable_camera_classifier_requires_video_fields() -> None:
+def test_replaceable_camera_classifier_requires_video_fields(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Only complete video capability metadata classifies a camera."""
+    caplog.set_level("INFO")
     assert is_ring_camera({"video": {"max_resolution": 1080, "codecs": ["AVC"]}})
-    assert not is_ring_camera({"video": {"max_resolution": 1080}})
+    assert not is_ring_camera({"video": {"max_resolution": 1080}}, device_id="private-device-id")
     assert not is_ring_camera({"video": {"max_resolution": 0, "codecs": ["AVC"]}})
     assert not is_ring_camera({"video": {"max_resolution": 1080, "codecs": []}})
     assert not is_ring_camera({"motion_detection": {"supported": True}})
     assert not is_ring_camera(None)
+    record = next(
+        item
+        for item in caplog.records
+        if item.message == "ring_device_camera_classification_failed"
+    )
+    extra = cast(dict[str, object], record.__dict__)
+    assert extra["failed_check"] == "codecs_missing_or_empty"
+    assert extra["device_id_hash"] != "private-device-id"
+
+
+def test_ring_emulator_indoor_cam_capability_shape_passes_classifier() -> None:
+    """Ring emulator Indoor Cam video fields satisfy the camera capability predicate."""
+    assert is_ring_camera({"video": {"max_resolution": 1080, "codecs": ["AVC"]}})
+
+
+def test_ring_device_collection_accepts_omitted_relationships() -> None:
+    """Ring can omit JSON:API relationships that do not apply to a device."""
+    result = RingDeviceCollection.model_validate(
+        {"data": [{"type": "devices", "id": "camera-a", "attributes": {"name": "Indoor Cam"}}]}
+    )
+    assert result.data[0].relationships.location is None
 
 
 def test_device_candidates_request_capabilities_and_exclude_ambiguous_records() -> None:

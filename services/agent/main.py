@@ -53,6 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "agent",
         configured.otlp_endpoint,
         configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
+        configured.log_level,
     )
     register_fastapi_error_boundaries(app)
     register_status_routes(app, configured)

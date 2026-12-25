@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from suresight_core.ring.client import RingClient
 from suresight_core.ring.device_discovery import RingCameraCandidate
@@ -64,7 +64,9 @@ class SubscriptionRelationshipData(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="ignore")
 
-    data: list[SubscriptionRelationship]
+    data: list[SubscriptionRelationship] = Field(
+        default_factory=lambda: cast(list[SubscriptionRelationship], [])
+    )
 
 
 class SubscriptionRelationships(BaseModel):
@@ -72,8 +74,8 @@ class SubscriptionRelationships(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="ignore")
 
-    devices: SubscriptionRelationshipData
-    locations: SubscriptionRelationshipData
+    devices: SubscriptionRelationshipData = Field(default_factory=SubscriptionRelationshipData)
+    locations: SubscriptionRelationshipData = Field(default_factory=SubscriptionRelationshipData)
 
 
 class RingSubscription(BaseModel):
@@ -84,7 +86,7 @@ class RingSubscription(BaseModel):
     type: Literal["subscriptions"]
     id: str
     attributes: SubscriptionAttributes
-    relationships: SubscriptionRelationships
+    relationships: SubscriptionRelationships = Field(default_factory=SubscriptionRelationships)
 
 
 class RingSubscriptionsResponse(BaseModel):

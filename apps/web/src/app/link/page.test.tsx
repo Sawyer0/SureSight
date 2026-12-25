@@ -18,6 +18,9 @@ describe("Ring camera selection page", () => {
     apiMocks.ringPasswordlessSession.mockRejectedValue(new Error("Unauthorized"));
     apiMocks.httpStatus.mockReturnValue(400);
     render(<LinkPage />);
+    expect(screen.getByRole("link", { name: "Create account" })).toHaveAttribute(
+      "href", "/login?mode=create&returnTo=%2Flink%3Ftime%3D1780000000000%26nonce%3Dring-nonce",
+    );
     expect(await screen.findByRole("alert")).toHaveTextContent("We couldn’t load cameras for this account. Sign in as the home holder and try again.");
     expect(screen.getByRole("link", { name: "Try email sign-in instead" })).toHaveAttribute(
       "href", "/login?returnTo=%2Flink%3Ftime%3D1780000000000%26nonce%3Dring-nonce",

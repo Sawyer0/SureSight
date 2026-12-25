@@ -160,6 +160,7 @@ def create_app(
         "mcp",
         configured.otlp_endpoint,
         configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
+        configured.log_level,
     )
     app.state.mcp_server = mcp_server
     app.state.database_pools = database_pools

@@ -11,6 +11,7 @@ import { strings } from "@/strings";
 export function LoginView() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const creatingAccount = searchParams.get("mode") === "create";
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [codeRequested, setCodeRequested] = useState(false);
@@ -52,7 +53,7 @@ export function LoginView() {
       <div className="flex flex-col items-center text-center">
         <Mascot decorative pose="wave" size={140} />
         <h1 className="mt-4 text-3xl font-bold tracking-tight text-ink" id="login-title">
-          {strings.loginTitle}
+          {creatingAccount ? strings.createAccountTitle : strings.loginTitle}
         </h1>
       </div>
 
@@ -72,8 +73,13 @@ export function LoginView() {
             />
           </label>
           <Button className="w-full" disabled={busy} type="submit">
-            {strings.sendCode}
+            {creatingAccount ? strings.createAccountCode : strings.sendCode}
           </Button>
+          {!creatingAccount && (
+            <p className="text-center text-sm text-inkMuted">
+              {strings.createAccountHelp} <a className="font-semibold text-accent underline-offset-4 hover:underline" href={`/login?mode=create${searchParams.get("returnTo") ? `&returnTo=${encodeURIComponent(searchParams.get("returnTo") ?? "")}` : ""}`}>{strings.createAccount}</a>
+            </p>
+          )}
         </form>
       ) : (
         <form className="mt-6 grid gap-4" onSubmit={(event) => void verifyCode(event)}>

@@ -18,6 +18,7 @@ describe("LoginView", () => {
     apiMocks.requestEmailCode.mockResolvedValue({ status: "sent" });
     apiMocks.verifyEmailCode.mockResolvedValue({ user_id: "user" });
     render(<LoginView />);
+    expect(screen.getByRole("link", { name: "Create account" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "user@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send sign-in code" }));
     await screen.findByRole("status");
@@ -26,6 +27,13 @@ describe("LoginView", () => {
     await waitFor(() => expect(routerMocks.replace).toHaveBeenCalledWith(
       "/link?time=1780000000000&nonce=ring-nonce",
     ));
+  });
+
+  it("labels the shared passwordless flow as account creation when requested", () => {
+    search = "mode=create&returnTo=%2Flink";
+    render(<LoginView />);
+    expect(screen.getByRole("heading", { name: "Create your SureSight account" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send account code" })).toBeInTheDocument();
   });
 
   it("does not accept an external return target", async () => {
