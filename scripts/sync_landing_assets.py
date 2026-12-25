@@ -18,7 +18,14 @@ MASCOT_POSES = (
     "pip-wave.png",
 )
 MASCOT_SEASONS = ("neutral", "holiday")
-ICON_FILES = ("apple-touch-icon.png", "icon-192.png", "icon-512.png")
+ICON_FILES = (
+    "apple-touch-icon.png",
+    "favicon-32.png",
+    "favicon-64.png",
+    "favicon-192.png",
+    "icon-192.png",
+    "icon-512.png",
+)
 
 
 def copy_required_file(source: Path, destination: Path) -> None:
@@ -50,6 +57,11 @@ def sync_landing_assets() -> int:
             TARGET_ASSETS / "icons" / filename,
         )
         copied += 1
+    copy_required_file(
+        SOURCE_PUBLIC / "favicon.ico",
+        TARGET_ASSETS.parent / "favicon.ico",
+    )
+    copied += 1
     return copied
 
 
