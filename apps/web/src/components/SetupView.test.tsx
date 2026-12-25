@@ -18,7 +18,7 @@ describe("SetupView (OpenSpec pivot-ring-alexa-camera-health specs/camera-status
 
   it("guides a verified holder through Ring, camera selection, push, Alexa, and the first camera check", async () => {
     api.me.mockResolvedValue({ user_id: "user-1", email: "holder@example.test", memberships: [{ home_id: "home-1", member_id: "member-1", role: "holder", is_person_at_home: false }] });
-    api.homeStatus.mockResolvedValue({ homeId: "home-1", timezone: "America/New_York", ring: { status: "unlinked" }, packageWaiting: { enabled: false, status: "disabled" } });
+    api.homeStatus.mockResolvedValue({ homeId: "home-1", name: "Ring Home", timezone: "America/New_York", ring: { status: "unlinked" }, packageWaiting: { enabled: false, status: "disabled" } });
     api.cameraDashboard.mockResolvedValue({ cameras: [] });
 
     render(<SetupView />);
@@ -34,7 +34,7 @@ describe("SetupView (OpenSpec pivot-ring-alexa-camera-health specs/camera-status
 
   it("reflects linked cameras and the completed initial dashboard load", async () => {
     api.me.mockResolvedValue({ user_id: "user-1", email: "holder@example.test", memberships: [{ home_id: "home-1", member_id: "member-1", role: "holder", is_person_at_home: false }] });
-    api.homeStatus.mockResolvedValue({ homeId: "home-1", timezone: "America/New_York", ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" } });
+    api.homeStatus.mockResolvedValue({ homeId: "home-1", name: "Ring Home", timezone: "America/New_York", ring: { status: "active" }, packageWaiting: { enabled: false, status: "disabled" } });
     api.cameraDashboard.mockResolvedValue({ cameras: [{ deviceId: "camera-1", name: "Driveway", status: "online", online: true, powerSource: "wired", viewChanged: false, snapshotUrl: null, snapshotCapturedAt: null }] });
 
     render(<SetupView />);

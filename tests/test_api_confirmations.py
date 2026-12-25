@@ -4,12 +4,11 @@
 
 from __future__ import annotations
 
+import anyio
+import httpx
 from fastapi.routing import APIRoute
-from fastapi.testclient import TestClient
 from services.api.main import create_app
 from services.api.settings import Settings
-
-from database_settings import DatabaseSettings
 
 
 def test_confirmation_api_routes_are_mounted() -> None:
@@ -25,22 +24,28 @@ def test_confirmation_api_routes_are_mounted() -> None:
     assert "/confirm/{confirmation_id}" in paths
 
 
-def test_injected_settings_support_credentialed_web_cors() -> None:
-    """Unrelated API configuration still permits credentialed web CORS."""
+def test_home_name_put_supports_credentialed_web_cors_preflight() -> None:
+    """OpenSpec ring-passwordless-linking: cross-origin holder rename is preflighted."""
     settings = Settings(
-        database_url=DatabaseSettings.load().database_url,
+        database_url="postgresql://localhost/test",
         app_alembic_head="test-head",
         app_origin="https://web.example.test",
     )
-    with TestClient(create_app(settings)) as client:
-        response = client.options(
-            "/home/status",
-            headers={
-                "Origin": "https://web.example.test",
-                "Access-Control-Request-Method": "GET",
-                "Access-Control-Request-Headers": "content-type",
-            },
-        )
+
+    async def preflight() -> httpx.Response:
+        transport = httpx.ASGITransport(app=create_app(settings))
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.options(
+                "/homes/11111111-1111-4111-8111-111111111111/name",
+                headers={
+                    "Origin": "https://web.example.test",
+                    "Access-Control-Request-Method": "PUT",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+
+    response = anyio.run(preflight)
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "https://web.example.test"
     assert response.headers["access-control-allow-credentials"] == "true"
+    assert "PUT" in response.headers["access-control-allow-methods"]

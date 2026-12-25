@@ -16,12 +16,15 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
+from httpx2 import Response as ClientResponse
 from psycopg import connect
 from pydantic import BaseModel, SecretStr
+from services.api.login_challenges import private_digest
 from services.api.main import create_app
 from services.api.routes.ring_oauth import RingOAuthRoutes
 from services.api.routes.ring_oauth_contract import LinkRequest, validate_link_request
 from services.api.settings import Settings as ApiSettings
+from services.api.web_sessions import SESSION_COOKIE_NAME, create_session
 from services.worker.ring_token_expiry import sweep_expired_ring_tokens
 from services.worker.settings import Settings as WorkerSettings
 from starlette.middleware.base import RequestResponseEndpoint
@@ -60,10 +63,12 @@ class RingServerState:
     def __init__(self) -> None:
         self.integration_methods: list[str] = []
         self.oauth_exchange_requests = 0
+        self.profile_requests = 0
         self.integration_bodies: list[object] = []
         self.device_inventory_requests = 0
         self.expired_code = False
         self.user_error_status: int | None = None
+        self.user_email: str | None = None
         self.fail_camera_configuration = False
         self.integration_persistence_checks: list[bool] = []
         self.patch_failures_remaining = 0
@@ -97,9 +102,11 @@ class RingServerState:
     def get(self, path: str) -> tuple[int, object]:
         """Return a scripted JSON:API response for one account or camera path."""
         if path == "/v1/users/me":
+            self.profile_requests += 1
             if self.user_error_status is not None:
                 return self.user_error_status, {"error": "Ring account unavailable"}
-            return 200, {"data": {"type": "users", "id": _ACCOUNT_ID}}
+            attributes = {"email": self.user_email} if self.user_email is not None else {}
+            return 200, {"data": {"type": "users", "id": _ACCOUNT_ID, "attributes": attributes}}
         if path.startswith("/v1/devices?include="):
             self.device_inventory_requests += 1
             return 200, cast(
@@ -312,11 +319,17 @@ def _api_client(
     ring_settings: RingSettings,
     user_id: UUID,
     *,
+    web_session_signing_key: SecretStr | None = None,
     raise_server_exceptions: bool = True,
+    client_host: str = "testclient",
 ) -> TestClient:
     """Create an app with only the test's verified session identity injected."""
     app = create_app(
-        ApiSettings(database_url=database_url, app_alembic_head="020_camera_consent_read_access"),
+        ApiSettings(
+            database_url=database_url,
+            app_alembic_head="045_ring_passwordless_ip_scope",
+            web_session_signing_key=web_session_signing_key,
+        ),
         ring_settings=ring_settings,
     )
 
@@ -327,7 +340,427 @@ def _api_client(
         request.state.user_id = user_id
         return await call_next(request)
 
-    return TestClient(app, raise_server_exceptions=raise_server_exceptions)
+    return TestClient(
+        app,
+        raise_server_exceptions=raise_server_exceptions,
+        client=(client_host, 12345),
+    )
+
+
+def _passwordless_session(
+    client: TestClient,
+    settings: RingSettings,
+    *,
+    time_ms: int | None = None,
+    nonce: str | None = None,
+) -> ClientResponse:
+    """Submit the fresh Ring nonce used to establish an account session."""
+    timestamp = time_ms or int(datetime.now(UTC).timestamp() * 1000)
+    signed_nonce = nonce or expected_ring_nonce(
+        timestamp, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+    )
+    response = client.post(
+        "/ring/passwordless-session", json={"time": timestamp, "nonce": signed_nonce}
+    )
+    return response
+
+
+@pytest.fixture
+def new_ring_user_email() -> Iterator[str]:
+    """Return a unique Ring profile email and remove its rows after the test."""
+    database_url = DatabaseSettings.load().database_url
+    email = f"ring-passwordless-{uuid4()}@example.invalid"
+    yield email
+    with connect(database_url) as connection:
+        connection.execute(
+            """DELETE FROM app.homes
+               WHERE holder_user_id = (SELECT id FROM app.users WHERE email = %s)""",
+            (email,),
+        )
+        connection.execute("DELETE FROM app.users WHERE email = %s", (email,))
+
+
+def test_passwordless_session_rejects_invalid_nonce_before_ring_identity_lookup(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    new_ring_user_email: str,
+) -> None:
+    """OpenSpec ring-passwordless-linking: invalid nonce never fetches Ring identity."""
+    api_base_url, token_endpoint, state = ring_server
+    state.user_email = new_ring_user_email
+    user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    session_key = suresight_test_keys.secret("web-session-signing")
+    with _api_client(
+        database_url, settings, user_id, web_session_signing_key=session_key
+    ) as client:
+        _exchange(client)
+        profile_requests_after_exchange = state.profile_requests
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        response = _passwordless_session(client, settings, time_ms=now_ms, nonce="A" * 43)
+
+    assert response.status_code == 400
+    assert state.profile_requests == profile_requests_after_exchange
+    assert "set-cookie" not in response.headers
+    with connect(database_url) as connection:
+        assert (
+            connection.execute(
+                "SELECT id FROM app.users WHERE email = %s", (new_ring_user_email,)
+            ).fetchone()
+            is None
+        )
+
+
+def test_passwordless_session_rejects_ring_profile_without_email(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    new_ring_user_email: str,
+) -> None:
+    """OpenSpec ring-passwordless-linking: browser identity is never used as fallback."""
+    api_base_url, token_endpoint, state = ring_server
+    state.user_email = None
+    user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    session_key = suresight_test_keys.secret("web-session-signing")
+    with _api_client(
+        database_url, settings, user_id, web_session_signing_key=session_key
+    ) as client:
+        _exchange(client)
+        profile_requests_after_exchange = state.profile_requests
+        response = _passwordless_session(client, settings)
+
+    assert response.status_code == 422
+    assert state.profile_requests == profile_requests_after_exchange + 1
+    assert "set-cookie" not in response.headers
+    with connect(database_url) as connection:
+        assert (
+            connection.execute(
+                "SELECT id FROM app.users WHERE email = %s", (new_ring_user_email,)
+            ).fetchone()
+            is None
+        )
+
+
+def test_passwordless_session_rejects_invalid_ring_profile_email(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    new_ring_user_email: str,
+) -> None:
+    """OpenSpec ring-passwordless-linking: malformed Ring email cannot create a session."""
+    api_base_url, token_endpoint, state = ring_server
+    state.user_email = "invalid-ring-email"
+    user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    session_key = suresight_test_keys.secret("web-session-signing")
+    with _api_client(
+        database_url, settings, user_id, web_session_signing_key=session_key
+    ) as client:
+        _exchange(client)
+        profile_requests_after_exchange = state.profile_requests
+        response = _passwordless_session(client, settings)
+
+    assert response.status_code == 422
+    assert state.profile_requests == profile_requests_after_exchange + 1
+    assert "set-cookie" not in response.headers
+    with connect(database_url) as connection:
+        assert (
+            connection.execute(
+                "SELECT id FROM app.users WHERE email = %s", (new_ring_user_email,)
+            ).fetchone()
+            is None
+        )
+
+
+def test_passwordless_session_rejects_expired_nonce_before_ring_identity_lookup(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """OpenSpec ring-passwordless-linking: expired nonce never fetches Ring identity."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    session_key = suresight_test_keys.secret("web-session-signing")
+    with _api_client(
+        database_url, settings, user_id, web_session_signing_key=session_key
+    ) as client:
+        _exchange(client)
+        profile_requests_after_exchange = state.profile_requests
+        expired_time = int(datetime.now(UTC).timestamp() * 1000) - 600_001
+        response = _passwordless_session(client, settings, time_ms=expired_time)
+
+    assert response.status_code == 400
+    assert state.profile_requests == profile_requests_after_exchange
+    assert "set-cookie" not in response.headers
+
+
+def test_passwordless_session_applies_ip_limit_before_nonce_lookup(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """OpenSpec ring-passwordless-linking: the IP cap runs before staged-token scans."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    signing_key = suresight_test_keys.secret("web-session-signing").get_secret_value().encode()
+    source_host = "198.51.100.44"
+    now = datetime.now(UTC)
+    with connect(database_url) as connection:
+        connection.execute(
+            """INSERT INTO app.auth_rate_limits
+               (scope, subject_hash, window_started_at, request_count)
+               VALUES ('ring_ip', %s, %s, 20)""",
+            (
+                private_digest(signing_key, source_host),
+                now.replace(minute=0, second=0, microsecond=0),
+            ),
+        )
+        connection.execute(
+            """INSERT INTO app.auth_rate_limits
+               (scope, subject_hash, window_started_at, request_count)
+               VALUES ('ring_ip', %s, %s, 1)""",
+            (
+                private_digest(signing_key, source_host),
+                now.replace(minute=0, second=0, microsecond=0) - timedelta(days=2),
+            ),
+        )
+    with _api_client(
+        database_url,
+        settings,
+        user_id,
+        web_session_signing_key=suresight_test_keys.secret("web-session-signing"),
+        client_host=source_host,
+    ) as client:
+        _exchange(client)
+        profile_requests_after_exchange = state.profile_requests
+        response = _passwordless_session(
+            client, settings, time_ms=int(now.timestamp() * 1000), nonce="A" * 43
+        )
+
+    assert response.status_code == 429
+    assert state.profile_requests == profile_requests_after_exchange
+    with connect(database_url) as connection:
+        assert connection.execute(
+            """SELECT request_count FROM app.auth_rate_limits
+               WHERE scope = 'ring_ip' AND subject_hash = %s AND window_started_at = %s""",
+            (
+                private_digest(signing_key, source_host),
+                now.replace(minute=0, second=0, microsecond=0) - timedelta(days=2),
+            ),
+        ).fetchone() == (1,)
+
+
+def test_email_sign_in_ip_limit_does_not_block_ring_passwordless_session(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    new_ring_user_email: str,
+) -> None:
+    """OpenSpec ring-passwordless-linking: Ring and email IP buckets are independent."""
+    api_base_url, token_endpoint, state = ring_server
+    state.user_email = new_ring_user_email
+    user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    signing_key = suresight_test_keys.secret("web-session-signing").get_secret_value().encode()
+    source_host = "198.51.100.45"
+    now = datetime.now(UTC)
+    with connect(database_url) as connection:
+        connection.execute(
+            """INSERT INTO app.auth_rate_limits
+               (scope, subject_hash, window_started_at, request_count)
+               VALUES ('ip', %s, %s, 20)""",
+            (
+                private_digest(signing_key, source_host),
+                now.replace(minute=0, second=0, microsecond=0),
+            ),
+        )
+    with _api_client(
+        database_url,
+        settings,
+        user_id,
+        web_session_signing_key=suresight_test_keys.secret("web-session-signing"),
+        client_host=source_host,
+    ) as client:
+        _exchange(client)
+        response = _passwordless_session(client, settings)
+
+    assert response.status_code == 200, response.text
+    assert response.cookies.get(SESSION_COOKIE_NAME)
+
+
+def test_passwordless_session_applies_nonce_limit_before_ring_lookup(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    new_ring_user_email: str,
+) -> None:
+    """OpenSpec ring-passwordless-linking: matched nonce caps Ring profile requests."""
+    api_base_url, token_endpoint, state = ring_server
+    state.user_email = new_ring_user_email
+    user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    signing_key = suresight_test_keys.secret("web-session-signing").get_secret_value().encode()
+    now = datetime.now(UTC)
+    time_ms = int(now.timestamp() * 1000)
+    nonce = expected_ring_nonce(time_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value())
+    with _api_client(
+        database_url,
+        settings,
+        user_id,
+        web_session_signing_key=suresight_test_keys.secret("web-session-signing"),
+    ) as client:
+        _exchange(client)
+        profile_requests_after_exchange = state.profile_requests
+        with connect(database_url) as connection:
+            connection.execute(
+                """INSERT INTO app.auth_rate_limits
+                   (scope, subject_hash, window_started_at, request_count)
+                   VALUES ('ring_nonce', %s, %s, 5)""",
+                (
+                    private_digest(signing_key, f"{time_ms}:{nonce}"),
+                    now.replace(minute=0, second=0, microsecond=0),
+                ),
+            )
+        response = _passwordless_session(client, settings, time_ms=time_ms, nonce=nonce)
+
+    assert response.status_code == 429
+    assert state.profile_requests == profile_requests_after_exchange
+
+
+def test_passwordless_session_creates_ring_home_and_issues_reusable_session(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    new_ring_user_email: str,
+) -> None:
+    """OpenSpec ring-passwordless-linking: first Ring return creates one holder home."""
+    api_base_url, token_endpoint, state = ring_server
+    state.user_email = new_ring_user_email
+    middleware_user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    session_key = suresight_test_keys.secret("web-session-signing")
+    with _api_client(
+        database_url, settings, middleware_user_id, web_session_signing_key=session_key
+    ) as client:
+        _exchange(client)
+        first = _passwordless_session(client, settings)
+        second = _passwordless_session(client, settings)
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    first_body = cast(dict[str, object], first.json())
+    second_body = cast(dict[str, object], second.json())
+    assert first_body == second_body
+    assert isinstance(first_body.get("user_id"), str)
+    assert first.cookies.get("suresight_session")
+    assert second.cookies.get("suresight_session")
+    assert "HttpOnly" in first.headers["set-cookie"]
+    assert "Secure" in first.headers["set-cookie"]
+    with connect(database_url) as connection:
+        user_id = UUID(str(first_body["user_id"]))
+        homes = connection.execute(
+            "SELECT id, name FROM app.homes WHERE holder_user_id = %s", (user_id,)
+        ).fetchall()
+        memberships = connection.execute(
+            """SELECT role, invite_status FROM app.members
+               WHERE user_id = %s AND home_id = %s""",
+            (user_id, homes[0][0]),
+        ).fetchall()
+        sessions = connection.execute(
+            "SELECT count(*) FROM app.web_sessions WHERE user_id = %s", (user_id,)
+        ).fetchone()
+    assert len(homes) == 1
+    assert homes[0][1] == "Ring Home"
+    assert memberships == [("holder", "accepted")]
+    assert sessions == (2,)
+
+
+def test_passwordless_session_reuses_existing_ring_account_and_home(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """OpenSpec ring-passwordless-linking: returning Ring users keep their home."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    with connect(database_url) as connection:
+        email_row = connection.execute(
+            "SELECT email FROM app.users WHERE id = %s", (user_id,)
+        ).fetchone()
+        home_count_row = connection.execute(
+            "SELECT count(*) FROM app.homes WHERE holder_user_id = %s", (user_id,)
+        ).fetchone()
+    if email_row is None or home_count_row is None or not isinstance(email_row[0], str):
+        raise AssertionError("Ring identity fixture is incomplete")
+    state.user_email = email_row[0]
+    original_home_count = home_count_row[0]
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    session_key = suresight_test_keys.secret("web-session-signing")
+    with _api_client(
+        database_url, settings, user_id, web_session_signing_key=session_key
+    ) as client:
+        _exchange(client)
+        response = _passwordless_session(client, settings)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"user_id": str(user_id)}
+    assert response.cookies.get("suresight_session")
+    with connect(database_url) as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM app.homes WHERE holder_user_id = %s", (user_id,)
+        ).fetchone() == (original_home_count,)
+        assert connection.execute(
+            "SELECT id FROM app.homes WHERE holder_user_id = %s", (user_id,)
+        ).fetchone() == (home_id,)
+
+
+def test_passwordless_session_revokes_the_replaced_browser_session(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    new_ring_user_email: str,
+) -> None:
+    """OpenSpec ring-passwordless-linking: Ring sign-in rotates the existing cookie."""
+    api_base_url, token_endpoint, state = ring_server
+    state.user_email = new_ring_user_email
+    previous_user_id, _, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    session_key = suresight_test_keys.secret("web-session-signing").get_secret_value().encode()
+    with connect(database_url) as connection:
+        previous_session_id, previous_cookie, _ = create_session(
+            connection, previous_user_id, session_key, datetime.now(UTC)
+        )
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    with _api_client(
+        database_url,
+        settings,
+        previous_user_id,
+        web_session_signing_key=suresight_test_keys.secret("web-session-signing"),
+    ) as client:
+        client.cookies.set(SESSION_COOKIE_NAME, previous_cookie)
+        _exchange(client)
+        response = _passwordless_session(client, settings)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["user_id"] != str(previous_user_id)
+    with connect(database_url) as connection:
+        assert connection.execute(
+            "SELECT revoked_at IS NOT NULL FROM app.web_sessions WHERE id = %s",
+            (previous_session_id,),
+        ).fetchone() == (True,)
 
 
 def _exchange(client: TestClient, code: str = "valid-code") -> None:

@@ -4,11 +4,14 @@ const ApiErrorSchema = z.object({ detail: z.unknown().optional() });
 const AuthenticatedSchema = z.object({ user_id: z.string().uuid() });
 const HomeStatusSchema = z.object({
   homeId: z.string().uuid(),
+  name: z.string().min(1),
   timezone: z.string().min(1),
   ring: z.object({ status: z.enum(["active", "broken", "unlinked", "pending"]) }),
   packageWaiting: z.object({ enabled: z.boolean(), status: z.enum(["disabled", "consent_required", "cant_confirm", "checking", "waiting", "clear"]) }),
 });
 const AuthResponseSchema = z.object({ status: z.string() });
+const RingPasswordlessSessionSchema = z.object({ user_id: z.string().uuid() });
+const HomeNameResponseSchema = z.object({ name: z.string().min(1) });
 const ConfirmationSchema = z.object({
   id: z.string().uuid(),
   status: z.enum(["pending", "approved", "declined", "expired", "superseded", "applied"]),
@@ -252,6 +255,18 @@ export const api = {
     return error instanceof ApiHttpError ? error.status : null;
   },
   homeStatus(): Promise<HomeStatus> { return request("/home/status", HomeStatusSchema); },
+  ringPasswordlessSession(time: number, nonce: string): Promise<z.infer<typeof RingPasswordlessSessionSchema>> {
+    return request("/ring/passwordless-session", RingPasswordlessSessionSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ time, nonce }),
+    });
+  },
+  updateHomeName(homeId: string, name: string): Promise<z.infer<typeof HomeNameResponseSchema>> {
+    return request(`/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/name`, HomeNameResponseSchema, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+  },
   ringCameraCandidates(homeId: string, time: number, nonce: string): Promise<z.infer<typeof RingCandidatesSchema>> {
     return request("/ring/candidates", RingCandidatesSchema, {
       method: "POST", headers: { "Content-Type": "application/json" },

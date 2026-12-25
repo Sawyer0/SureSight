@@ -94,6 +94,13 @@ def test_api_uses_one_uvicorn_worker() -> None:
     assert "workers=1" in source
 
 
+def test_bedrock_bearer_token_is_forwarded_only_to_bedrock_services() -> None:
+    services = _load_compose()["services"]
+    for name in ("mcp", "agent", "worker"):
+        assert "AWS_BEARER_TOKEN_BEDROCK" in services[name]["environment"]
+    assert "AWS_BEARER_TOKEN_BEDROCK" not in services["api"]["environment"]
+
+
 def test_backend_image_is_published_to_ghcr_from_main_by_commit_sha() -> None:
     workflow = (ROOT / ".github" / "workflows" / "backend-image.yml").read_text(encoding="utf-8")
     assert "branches: [main]" in workflow
