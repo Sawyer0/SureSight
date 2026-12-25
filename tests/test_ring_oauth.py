@@ -327,7 +327,7 @@ def _api_client(
     app = create_app(
         ApiSettings(
             database_url=database_url,
-            app_alembic_head="045_ring_passwordless_ip_scope",
+            app_alembic_head="046_waitlist_signups",
             web_session_signing_key=web_session_signing_key,
         ),
         ring_settings=ring_settings,

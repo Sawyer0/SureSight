@@ -10,8 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from services.api.live_camera_expiry import run_live_camera_expiry_loop
 from services.api.login_challenges import AccountDeletionEmailSender, EmailCodeSender
 from services.api.metrics import ApiMetrics
+from services.api.routes.waitlist import WaitlistEmailSender, register_waitlist_routes
 from services.api.settings import Settings
 from services.api.status import register_status_routes
+from services.api.waitlist_security import WaitlistCorsMiddleware
 
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
 from suresight_core.http.error_boundaries import register_fastapi_error_boundaries
@@ -25,6 +27,7 @@ def create_app(
     provider_settings: DeliveryProviderSettings | None = None,
     email_sender: EmailCodeSender | None = None,
     account_deletion_email_sender: AccountDeletionEmailSender | None = None,
+    waitlist_email_sender: WaitlistEmailSender | None = None,
 ) -> FastAPI:
     """Create the ingress application and validate its required settings."""
     configured = settings or Settings.load()
@@ -101,7 +104,12 @@ def create_app(
         configured_email_sender, ResendEmailProvider
     ):
         configured_account_deletion_email_sender = configured_email_sender
+    configured_waitlist_email_sender = _resolve_waitlist_email_sender(
+        waitlist_email_sender, configured_email_sender, ResendEmailProvider
+    )
     register_auth_routes(app, configured, configured_email_sender)
+    app.add_middleware(WaitlistCorsMiddleware, waitlist_origin=configured.waitlist_origin)
+    register_waitlist_routes(app, configured, configured_waitlist_email_sender)
     from services.api.confirmations import register_confirmation_routes
     from services.api.routes.chat import register_chat_routes
 
@@ -179,3 +187,16 @@ async def _configure_agent_http_client(
             follow_redirects=False,
         )
     )
+
+
+def _resolve_waitlist_email_sender(
+    explicit_sender: WaitlistEmailSender | None,
+    email_sender: EmailCodeSender | None,
+    resend_type: type[WaitlistEmailSender],
+) -> WaitlistEmailSender | None:
+    """Reuse ResendEmailProvider for waitlist confirmations when no explicit sender is passed."""
+    if explicit_sender is not None:
+        return explicit_sender
+    if isinstance(email_sender, resend_type):
+        return email_sender
+    return None

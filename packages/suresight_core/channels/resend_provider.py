@@ -114,6 +114,30 @@ class ResendEmailProvider:
         subject, text_body, html_body = render_account_deletion_confirmation()
         return self._send_email(target, subject, text_body, html_body)
 
+    def send_waitlist_confirmation(
+        self,
+        email: str,
+        unsubscribe_url: str,
+        connection: Connection[tuple[object, ...]],
+        daily_cap: int,
+        usage_day: date | None = None,
+    ) -> ProviderReceipt:
+        """Send a waitlist confirmation using an isolated cap enforced in all environments."""
+        target = email.strip().lower()
+        if not _valid_email(target):
+            raise ValueError("Waitlist email address is invalid")
+        if daily_cap <= 0:
+            raise ValueError("daily_cap must be positive")
+        if not unsubscribe_url.strip():
+            raise ValueError("unsubscribe_url is required")
+        if _is_suppressed(connection, target):
+            return ProviderReceipt("failed", error_code="email_suppressed")
+        day = usage_day if usage_day is not None else datetime.now(UTC).date()
+        if not _reserve_daily_cap_for_provider(connection, "resend_waitlist", day, daily_cap):
+            return ProviderReceipt("failed", error_code="resend_daily_cap")
+        subject, text_body, html_body = render_waitlist_confirmation(unsubscribe_url)
+        return self._send_email(target, subject, text_body, html_body)
+
     def _send_email(
         self, target: str, subject: str, text_body: str, html_body: str
     ) -> ProviderReceipt:
@@ -192,6 +216,43 @@ def render_account_deletion_confirmation() -> tuple[str, str, str]:
     )
 
 
+def render_waitlist_confirmation(unsubscribe_url: str) -> tuple[str, str, str]:
+    """Render the locked SureSight waitlist confirmation email with escaped links."""
+    subject = "Your SureSight spot is saved, plus a free week"
+    title = "You're on the SureSight waitlist"
+    opening = "Thanks for joining! When your spot opens, your first 7 days of SureSight are free."
+    checkup_heading = "A 2-minute check to keep your cameras in view"
+    checks = (
+        "Open the Ring app after dark and look at each camera. "
+        "If you can't make out your porch, a nearby light can help.",
+        "Make sure each camera still points where you want it. "
+        "A bumped doorbell can lose sight of your whole porch.",
+        "Look at the battery on any battery camera. "
+        "A camera with a dead battery can't see a thing.",
+    )
+    closing = (
+        "Once you're in, Pip runs these checks for you and lets you know when a camera loses its "
+        "view or a package has been waiting too long."
+    )
+    disclaimer = "SureSight helps keep your Ring cameras in view. It isn't an emergency service."
+    safe_url = html.escape(unsubscribe_url, quote=True)
+    text_checks = "\n".join(f"- {item}" for item in checks)
+    html_checks = "".join(f"<li>{html.escape(item)}</li>" for item in checks)
+    text_body = (
+        f"{title}\n\n{opening}\n\n{checkup_heading}\n{text_checks}\n\n{closing}\n\n"
+        f"Changed your mind? You can leave the waitlist here: {unsubscribe_url}\n\n{disclaimer}"
+    )
+    html_body = (
+        f"<main><h1>{html.escape(title)}</h1><p>{html.escape(opening)}</p>"
+        f"<h2>{html.escape(checkup_heading)}</h2><ul>{html_checks}</ul>"
+        f"<p>{html.escape(closing)}</p>"
+        f'<p>Changed your mind? You can leave the waitlist here: <a href="{safe_url}">'
+        f"{safe_url}</a></p>"
+        f"<p>{html.escape(disclaimer)}</p></main>"
+    )
+    return subject, text_body, html_body
+
+
 def _valid_email(address: str) -> bool:
     local_part, separator, domain = address.partition("@")
     return bool(separator and local_part and domain and "@" not in domain and " " not in address)
@@ -220,14 +281,20 @@ def _is_suppressed(connection: Connection[tuple[object, ...]], address: str) -> 
 
 
 def _reserve_daily_cap(connection: Connection[tuple[object, ...]], day: date) -> bool:
+    return _reserve_daily_cap_for_provider(connection, "resend", day, _EMAIL_CAP)
+
+
+def _reserve_daily_cap_for_provider(
+    connection: Connection[tuple[object, ...]], provider: str, day: date, cap: int
+) -> bool:
     row = connection.execute(
         """INSERT INTO app.email_provider_daily_caps (provider, usage_day, sent_count)
-           VALUES ('resend', %s, 1)
+           VALUES (%s, %s, 1)
            ON CONFLICT (provider, usage_day)
            DO UPDATE SET sent_count = app.email_provider_daily_caps.sent_count + 1
            WHERE app.email_provider_daily_caps.sent_count < %s
            RETURNING sent_count""",
-        (day, _EMAIL_CAP),
+        (provider, day, cap),
     ).fetchone()
     return row is not None
 
