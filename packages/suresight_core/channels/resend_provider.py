@@ -168,6 +168,7 @@ class ResendEmailProvider:
                 },
                 payload,
             )
+            return _provider_receipt(response)
         except HTTPError as error:
             logger.warning("resend_http_error", extra=_safe_resend_error_extra(error))
             return ProviderReceipt("failed", error_code="email_provider_error")
@@ -177,7 +178,6 @@ class ResendEmailProvider:
                 extra={"error_type": type(error).__name__},
             )
             return ProviderReceipt("failed", error_code="email_provider_error")
-        return _provider_receipt(response)
 
     def status(self, provider_message_id: str) -> ProviderReceipt:
         """Avoid resending an email when provider outcome cannot be checked safely."""
