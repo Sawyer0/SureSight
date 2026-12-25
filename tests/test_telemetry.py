@@ -180,6 +180,24 @@ def test_metric_attributes_drop_unbounded_identifier_labels() -> None:
     }
 
 
+@pytest.mark.parametrize("invalid_level", ["TRACE", "debug", "NOTSET", "WARN", "FATAL"])
+def test_log_output_sets_root_level_and_rejects_unsupported_names(invalid_level: str) -> None:
+    previous = telemetry.logging.getLogger().level
+    previous_httpx = telemetry.logging.getLogger("httpx").level
+    previous_httpcore = telemetry.logging.getLogger("httpcore").level
+    try:
+        telemetry.configure_service_telemetry(FastAPI(), "test", None, None, "DEBUG")
+        assert telemetry.logging.getLogger().level == telemetry.logging.DEBUG
+        assert telemetry.logging.getLogger("httpx").level == telemetry.logging.WARNING
+        assert telemetry.logging.getLogger("httpcore").level == telemetry.logging.WARNING
+        with pytest.raises(ValueError, match="SURESIGHT_LOG_LEVEL"):
+            telemetry.configure_service_telemetry(FastAPI(), "test", None, None, invalid_level)
+    finally:
+        telemetry.logging.getLogger().setLevel(previous)
+        telemetry.logging.getLogger("httpx").setLevel(previous_httpx)
+        telemetry.logging.getLogger("httpcore").setLevel(previous_httpcore)
+
+
 def test_metric_attributes_accept_alexa_change_report_job_kind() -> None:
     assert bounded_metric_attributes({"job_kind": "alexa_change_report"}) == {
         "job_kind": "alexa_change_report"

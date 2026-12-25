@@ -46,6 +46,7 @@ from suresight_core.jobs.trace_context import parse_traceparent
 from suresight_core.redaction import redact_sensitive_data
 
 _REQUEST_ID: ContextVar[str | None] = ContextVar("suresight_request_id", default=None)
+_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 _SDK_LOCK = threading.Lock()
 _sdk_endpoint: str | None = None
 _logger_provider: LoggerProvider | None = None
@@ -241,10 +242,11 @@ def configure_service_telemetry(
     service_name: str,
     endpoint: str | None,
     headers: str | None,
+    log_level: str = "INFO",
 ) -> None:
     """Configure bounded OTLP exporters and add request correlation."""
     _configure_sdk(service_name, endpoint, headers)
-    _configure_log_output()
+    _configure_log_output(log_level)
     meter = metrics.get_meter(f"suresight.{service_name}")
     app.add_middleware(
         RequestCorrelationMiddleware,
@@ -326,7 +328,13 @@ def _configure_sdk(service_name: str, endpoint: str | None, headers: str | None)
         _sdk_endpoint = endpoint
 
 
-def _configure_log_output() -> None:
+def _configure_log_output(log_level: str) -> None:
+    if log_level not in _LOG_LEVELS:
+        raise ValueError("SURESIGHT_LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, or CRITICAL")
+    level = logging.getLevelNamesMapping()[log_level]
+    logging.getLogger().setLevel(level)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     root = logging.getLogger()
     if not any(isinstance(selected, logging.StreamHandler) for selected in root.handlers):
         root.addHandler(logging.StreamHandler())

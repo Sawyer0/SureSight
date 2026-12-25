@@ -18,6 +18,9 @@ describe("Ring camera selection page", () => {
     apiMocks.ringPasswordlessSession.mockRejectedValue(new Error("Unauthorized"));
     apiMocks.httpStatus.mockReturnValue(400);
     render(<LinkPage />);
+    expect(await screen.findByRole("link", { name: "Create account" })).toHaveAttribute(
+      "href", "/login?mode=create&returnTo=%2Flink%3Ftime%3D1780000000000%26nonce%3Dring-nonce",
+    );
     expect(await screen.findByRole("alert")).toHaveTextContent("We couldn’t load cameras for this account. Sign in as the home holder and try again.");
     expect(screen.getByRole("link", { name: "Try email sign-in instead" })).toHaveAttribute(
       "href", "/login?returnTo=%2Flink%3Ftime%3D1780000000000%26nonce%3Dring-nonce",
@@ -97,6 +100,7 @@ describe("Ring camera selection page", () => {
     ] });
     apiMocks.addRingCamera.mockResolvedValue({ status: "added" });
     render(<LinkPage />);
+    expect(screen.queryByRole("link", { name: "Create account" })).not.toBeInTheDocument();
     expect(await screen.findAllByText("Not added to SureSight")).toHaveLength(2);
     expect(screen.getByRole("link", { name: "See device access instructions" })).toHaveAttribute("href", "https://pa.ring.com/support/articles/e2sg9/Ring-appstore-third-party-integrations");
     fireEvent.click(await screen.findByRole("button", { name: "Add camera to SureSight" }));
@@ -113,6 +117,7 @@ describe("Ring camera selection page", () => {
     apiMocks.httpStatus.mockReturnValue(404);
     render(<LinkPage />);
     expect(await screen.findByText("Connect your camera account above to see your cameras here.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Create account" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

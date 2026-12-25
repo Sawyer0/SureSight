@@ -217,6 +217,7 @@ def create_app(
         "worker",
         configured.otlp_endpoint,
         configured.otlp_headers.get_secret_value() if configured.otlp_headers is not None else None,
+        configured.log_level,
     )
     register_fastapi_error_boundaries(app)
     app.state.worker_loop_health = loop_health
