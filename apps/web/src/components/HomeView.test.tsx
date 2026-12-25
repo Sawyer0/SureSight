@@ -7,6 +7,8 @@ const apiMocks = vi.hoisted(() => ({
   refreshCameraSnapshot: vi.fn(), cameraLiveTicket: vi.fn(), acceptCameraView: vi.fn(), httpStatus: vi.fn(),
   updateHomeName: vi.fn(),
 }));
+const routerMocks = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => routerMocks }));
 vi.mock("@/lib/api", () => ({ api: apiMocks }));
 vi.mock("@/components/VirtualSensorConsent", () => ({ VirtualSensorConsent: () => null }));
 vi.mock("@/components/LiveCameraView", () => ({
@@ -319,5 +321,32 @@ describe("HomeView", () => {
     expect(await screen.findByText("This camera is offline. Here is the latest snapshot.")).toBeInTheDocument();
     expect(screen.getAllByText("Offline")).toHaveLength(2);
     expect(screen.getByRole("img", { name: "Front door latest snapshot" })).toBeInTheDocument();
+  });
+
+  it("redirects straight to /login when homeStatus returns 401", async () => {
+    apiMocks.homeStatus.mockRejectedValue(new Error("unauthorized"));
+    apiMocks.httpStatus.mockReturnValue(401);
+    render(<HomeView />);
+    await waitFor(() => expect(routerMocks.replace).toHaveBeenCalledWith("/login"));
+    expect(screen.queryByText("We couldn’t load your home right now. Try again in a moment.")).not.toBeInTheDocument();
+  });
+
+  it("offers a Try again button on non-401 load failures and retries homeStatus", async () => {
+    apiMocks.homeStatus
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce({
+        homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338",
+        name: "Ring Home",
+        timezone: "America/New_York",
+        ring: { status: "active" },
+        packageWaiting: { enabled: false, status: "disabled" },
+      });
+    apiMocks.cameraDashboard.mockResolvedValue({ cameras: [] });
+    apiMocks.httpStatus.mockReturnValue(503);
+    render(<HomeView />);
+    expect(await screen.findByText("Couldn’t reach your home")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Connected")).toHaveAttribute("role", "status");
+    expect(apiMocks.homeStatus).toHaveBeenCalledTimes(2);
   });
 });

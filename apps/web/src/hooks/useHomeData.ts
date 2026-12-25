@@ -23,6 +23,8 @@ export function useHomeData() {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshAnnouncement, setRefreshAnnouncement] = useState("");
   const [failed, setFailed] = useState(false);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [homeName, setHomeName] = useState("");
   const [homeNameBusy, setHomeNameBusy] = useState(false);
   const [homeNameSaved, setHomeNameSaved] = useState(false);
@@ -67,12 +69,23 @@ export function useHomeData() {
           setHomeName(value.name);
         }
       })
-      .catch(() => {
-        if (active) setFailed(true);
+      .catch((loadError: unknown) => {
+        if (!active) return;
+        if (api.httpStatus(loadError) === 401) {
+          setAuthRequired(true);
+          return;
+        }
+        setFailed(true);
       });
     return () => {
       active = false;
     };
+  }, [loadAttempt]);
+
+  const retryHomeLoad = useCallback(() => {
+    setFailed(false);
+    setAuthRequired(false);
+    setLoadAttempt((attempt) => attempt + 1);
   }, []);
 
   useEffect(
@@ -313,11 +326,13 @@ export function useHomeData() {
     refreshing,
     refreshAnnouncement,
     failed,
+    authRequired,
     homeName,
     homeNameBusy,
     homeNameSaved,
     homeNameFailed,
     latestStatus,
+    retryHomeLoad,
     refreshCameras,
     startLive,
     refreshSnapshot,

@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useHomeData } from "@/hooks/useHomeData";
 import { VirtualSensorConsent } from "@/components/VirtualSensorConsent";
 import { CameraConsent } from "@/components/CameraConsent";
@@ -28,20 +29,34 @@ import { strings } from "@/strings";
 const PULL_TO_REFRESH_DISTANCE = 64;
 
 export function HomeView() {
+  const router = useRouter();
   const data = useHomeData();
   const touchStartY = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (data.authRequired) {
+      router.replace("/login");
+    }
+  }, [data.authRequired, router]);
 
   if (data.failed) {
     return (
       <div className="mt-6">
-        <InlineAlert role="status" tone="warn">
-          {strings.loadError}
-        </InlineAlert>
+        <EmptyState
+          action={
+            <Button onClick={data.retryHomeLoad} type="button" variant="primary">
+              {strings.retry}
+            </Button>
+          }
+          description={strings.loadError}
+          pose="lost"
+          title={strings.loadErrorTitle}
+        />
       </div>
     );
   }
 
-  if (data.status === null) {
+  if (data.authRequired || data.status === null) {
     return (
       <div aria-live="polite" className="mt-6 grid gap-4" role="status">
         <span className="sr-only">{strings.loading}</span>

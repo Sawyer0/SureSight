@@ -141,4 +141,36 @@ describe("useHomeData", () => {
     await Promise.resolve();
     expect(apiMocks.cameraDashboard).toHaveBeenCalledTimes(1);
   });
+
+  it("separates 401 auth redirect state from retryable load failures", async () => {
+    apiMocks.homeStatus.mockRejectedValueOnce(new Error("unauthorized"));
+    apiMocks.httpStatus.mockReturnValueOnce(401);
+
+    const authHook = renderHook(() => useHomeData());
+    await waitFor(() => expect(authHook.result.current.authRequired).toBe(true));
+    expect(authHook.result.current.failed).toBe(false);
+    authHook.unmount();
+
+    apiMocks.homeStatus
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce({
+        homeId: "home-1",
+        name: "Ring Home",
+        timezone: "America/New_York",
+        ring: { status: "active" },
+        packageWaiting: { enabled: false, status: "disabled" },
+      });
+    apiMocks.cameraDashboard.mockResolvedValue({ cameras: [] });
+    apiMocks.httpStatus.mockReturnValueOnce(503);
+
+    const retryHook = renderHook(() => useHomeData());
+    await waitFor(() => expect(retryHook.result.current.failed).toBe(true));
+    expect(retryHook.result.current.authRequired).toBe(false);
+
+    act(() => {
+      retryHook.result.current.retryHomeLoad();
+    });
+    await waitFor(() => expect(retryHook.result.current.status?.homeId).toBe("home-1"));
+    expect(retryHook.result.current.failed).toBe(false);
+  });
 });
