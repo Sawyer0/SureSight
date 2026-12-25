@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SessionActions } from "@/components/SessionActions";
+import { AmbientBackdrop } from "@/components/shell/AmbientBackdrop";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { strings } from "@/strings";
 
@@ -69,7 +70,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const showDesktopRail = !hidesBottomTabs(pathname);
 
   return (
-    <div className="min-h-dvh bg-bg text-ink md:flex">
+    <div className="relative min-h-dvh bg-bg text-ink md:flex">
+      <AmbientBackdrop />
       <a
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-accent focus:px-4 focus:py-3 focus:font-semibold focus:text-accentInk"
         href="#main-content"
@@ -77,16 +79,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         {strings.skipToContent}
       </a>
 
-      {/* Desktop: seamless open-canvas left rail (fixed width, evenly spaced routes) */}
+      {/* Desktop: seamless open-canvas left rail (grouped vertically centered) */}
       {showDesktopRail && (
-        <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col px-5 pb-6 pt-7 md:flex">
+        <aside className="sticky top-0 z-10 hidden h-dvh w-56 shrink-0 flex-col justify-between px-5 pb-6 pt-7 md:flex">
           <div className="px-2">
             <BrandLockup />
           </div>
 
           <nav
             aria-label={strings.mainNavLabel}
-            className="flex flex-1 flex-col justify-evenly py-8"
+            className="flex flex-col gap-2.5"
           >
             {DESKTOP_NAV.map((item) => {
               const active = isRouteActive(pathname, item.href);
@@ -114,7 +116,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </aside>
       )}
 
-      <div className="min-w-0 flex-1">
+      <div className="relative z-10 min-w-0 flex-1">
         {/* Mobile (and focus screens without rail): non-sticky centered brand mark */}
         <header
           className={`flex items-center justify-center px-4 pt-5 pb-1 ${

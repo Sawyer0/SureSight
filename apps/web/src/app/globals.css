@@ -79,6 +79,20 @@
   --shadow-card: var(--shadow-card-light);
   --shadow-nav: var(--shadow-nav-light);
 
+  --scene-moon-glow: #DCE4F5;
+  --scene-moon-opacity: 0.42;
+  --scene-lantern-glow: #F5E0C4;
+  --scene-lantern-opacity: 0.45;
+  --scene-star: #DCE5F7;
+  --scene-star-opacity: 0;
+  --scene-moon-fill: #DCE5F7;
+  --scene-moon-fill-opacity: 0;
+  --scene-hill: #ECE8E0;
+  --scene-pine-far: #E5E0D6;
+  --scene-pine-mid: #DED8CE;
+  --scene-pine-near: #D7D0C4;
+  --scene-ridge-front: #E9E4DC;
+
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
@@ -119,6 +133,17 @@
     --focus-ring: var(--focus-ring-dark);
     --shadow-card: var(--shadow-card-dark);
     --shadow-nav: var(--shadow-nav-dark);
+    --scene-moon-glow: #4A5F94;
+    --scene-moon-opacity: 0.42;
+    --scene-lantern-glow: #E09342;
+    --scene-lantern-opacity: 0.16;
+    --scene-star-opacity: 1;
+    --scene-moon-fill-opacity: 0.46;
+    --scene-hill: #1C2230;
+    --scene-pine-far: #232B3D;
+    --scene-pine-mid: #1D2434;
+    --scene-pine-near: #19202E;
+    --scene-ridge-front: #11141B;
   }
 }
 
@@ -158,6 +183,17 @@
   --focus-ring: var(--focus-ring-light);
   --shadow-card: var(--shadow-card-light);
   --shadow-nav: var(--shadow-nav-light);
+  --scene-moon-glow: #DCE4F5;
+  --scene-moon-opacity: 0.42;
+  --scene-lantern-glow: #F5E0C4;
+  --scene-lantern-opacity: 0.45;
+  --scene-star-opacity: 0;
+  --scene-moon-fill-opacity: 0;
+  --scene-hill: #ECE8E0;
+  --scene-pine-far: #E5E0D6;
+  --scene-pine-mid: #DED8CE;
+  --scene-pine-near: #D7D0C4;
+  --scene-ridge-front: #E9E4DC;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
@@ -196,6 +232,17 @@
   --focus-ring: var(--focus-ring-dark);
   --shadow-card: var(--shadow-card-dark);
   --shadow-nav: var(--shadow-nav-dark);
+  --scene-moon-glow: #4A5F94;
+  --scene-moon-opacity: 0.42;
+  --scene-lantern-glow: #E09342;
+  --scene-lantern-opacity: 0.16;
+  --scene-star-opacity: 1;
+  --scene-moon-fill-opacity: 0.46;
+  --scene-hill: #1C2230;
+  --scene-pine-far: #232B3D;
+  --scene-pine-mid: #1D2434;
+  --scene-pine-near: #19202E;
+  --scene-ridge-front: #11141B;
 }
 
 @supports (color: light-dark(white, black)) {
