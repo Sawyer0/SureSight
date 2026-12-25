@@ -743,6 +743,12 @@ input {
   left: -16px;
 }
 
+.feature-mascot--tl {
+  bottom: auto;
+  top: -26px;
+  left: -16px;
+}
+
 .feature-mascot--br {
   right: -16px;
 }
@@ -1319,6 +1325,12 @@ input {
   }
 
   .feature-mascot--bl {
+    left: -26px;
+  }
+
+  .feature-mascot--tl {
+    bottom: auto;
+    top: -28px;
     left: -26px;
   }
 
