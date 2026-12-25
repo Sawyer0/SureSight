@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from suresight_core.changes.application_errors import ChangeApplicationError
 from suresight_core.changes.change_audit import snapshot_row
 from suresight_core.changes.change_values import mapping_value, string_value, uuid_value
+from suresight_core.changes.home_changes import reschedule_open_package_alerts
 from suresight_core.changes.restorable_targets import RESTORABLE_FIELDS, RESTORABLE_TABLES
 from suresight_core.changes.target_rows import select_target_row, target_scope
 
@@ -144,4 +145,8 @@ def restore_existing_target(
     restored = select_target_row(connection, table, home_id, row_id)
     if restored is None:
         raise RuntimeError("Postgres did not return the restored target")
+    if table == "homes" and "package_wait_hours" in fields:
+        restored_hours = restored.get("package_wait_hours")
+        if type(restored_hours) is int:
+            reschedule_open_package_alerts(connection, home_id, restored_hours, now)
     return snapshot_row(table, row_id, current, restored)

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -30,6 +32,32 @@ class Settings(BaseSettings):
     app_origin: str | None = Field(
         default=None,
         validation_alias=AliasChoices("SURESIGHT_API_APP_ORIGIN", "SURESIGHT_API_WEB_ORIGIN"),
+    )
+    waitlist_origin: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SURESIGHT_API_WAITLIST_ORIGIN", "SURESIGHT_WAITLIST_ORIGIN"),
+    )
+    waitlist_trusted_proxies: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SURESIGHT_API_WAITLIST_TRUSTED_PROXIES",
+            "SURESIGHT_WAITLIST_TRUSTED_PROXIES",
+        ),
+    )
+    waitlist_email_daily_cap: int = Field(
+        default=250,
+        gt=0,
+        validation_alias=AliasChoices(
+            "SURESIGHT_API_WAITLIST_EMAIL_DAILY_CAP",
+            "SURESIGHT_WAITLIST_EMAIL_DAILY_CAP",
+        ),
+    )
+    turnstile_secret_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SURESIGHT_API_TURNSTILE_SECRET_KEY",
+            "SURESIGHT_TURNSTILE_SECRET_KEY",
+        ),
     )
     health_host: str = "0.0.0.0"
     health_port: int = 8080
@@ -127,18 +155,68 @@ class Settings(BaseSettings):
     )
 
     @field_validator(
-        "alexa_skill_id", "alexa_smart_home_skill_id", "alexa_event_gateway_url", mode="before"
+        "alexa_skill_id",
+        "alexa_smart_home_skill_id",
+        "alexa_event_gateway_url",
+        "waitlist_origin",
+        "waitlist_trusted_proxies",
+        mode="before",
     )
     @classmethod
     def normalize_optional_alexa_text(cls, value: object) -> object:
-        """Treat empty optional Compose values as absent so Smart Home stays disabled."""
+        """Treat empty optional Compose values as absent so optional features stay disabled."""
         return None if value == "" else value
 
-    @field_validator("alexa_lwa_client_id", "alexa_lwa_client_secret", mode="before")
+    @field_validator(
+        "alexa_lwa_client_id", "alexa_lwa_client_secret", "turnstile_secret_key", mode="before"
+    )
     @classmethod
     def normalize_optional_alexa_secret(cls, value: object) -> object:
         """Treat empty optional Compose credentials as absent."""
         return None if value == "" else value
+
+    @field_validator("waitlist_origin")
+    @classmethod
+    def validate_waitlist_origin(cls, value: str | None) -> str | None:
+        """Require HTTPS for non-local waitlist origins and strip trailing slashes."""
+        if value is None:
+            return None
+        trimmed = value.strip().rstrip("/")
+        if not trimmed:
+            return None
+        parsed = urlsplit(trimmed)
+        if not parsed.scheme or not parsed.netloc or parsed.path or parsed.query or parsed.fragment:
+            raise ValueError("SURESIGHT_API_WAITLIST_ORIGIN must be a bare origin URL")
+        is_local = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+        if parsed.scheme != "https" and not (parsed.scheme == "http" and is_local):
+            raise ValueError("SURESIGHT_API_WAITLIST_ORIGIN must use https outside localhost")
+        return trimmed
+
+    @field_validator("waitlist_trusted_proxies")
+    @classmethod
+    def validate_waitlist_trusted_proxies(cls, value: str | None) -> str | None:
+        """Validate comma-separated upstream proxy IP or CIDR entries at startup."""
+        if value is None:
+            return None
+        entries = [entry.strip() for entry in value.split(",") if entry.strip()]
+        if not entries:
+            return None
+        for entry in entries:
+            ipaddress.ip_network(entry, strict=False)
+        return ",".join(entries)
+
+    @property
+    def waitlist_trusted_proxy_networks(
+        self,
+    ) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+        """Parse configured upstream proxy networks for scoped waitlist IP extraction."""
+        if not self.waitlist_trusted_proxies:
+            return ()
+        return tuple(
+            ipaddress.ip_network(entry.strip(), strict=False)
+            for entry in self.waitlist_trusted_proxies.split(",")
+            if entry.strip()
+        )
 
     @field_validator("alexa_token_keys", mode="before")
     @classmethod
@@ -184,6 +262,8 @@ class Settings(BaseSettings):
             app_env_is_set="app_env" in self.model_fields_set,
         )
         validate_telemetry_configuration(self.app_env, self.otlp_endpoint)
+        if self.app_env == "production" and self.turnstile_secret_key is None:
+            raise ValueError("SURESIGHT_API_TURNSTILE_SECRET_KEY is required in production")
         return self
 
     @classmethod

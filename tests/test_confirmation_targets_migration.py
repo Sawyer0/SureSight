@@ -60,9 +60,10 @@ _INTERMEDIATE_REVISIONS = {
     "043_change_review_preference",
     "044_ring_passwordless_limits",
     "045_ring_passwordless_ip_scope",
+    "046_waitlist_signups",
 }
 _TARGET_REVISION = "005_confirmation_notice"
-_HEAD_REVISION = "045_ring_passwordless_ip_scope"
+_HEAD_REVISION = "046_waitlist_signups"
 
 
 def _alembic_config() -> Config:

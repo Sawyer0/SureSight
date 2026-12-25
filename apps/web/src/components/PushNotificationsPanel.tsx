@@ -2,11 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { api, type AuthMe } from "@/lib/api";
+import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { strings } from "@/strings";
 
 function decodeApplicationServerKey(value: string): Uint8Array<ArrayBuffer> {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-  const binary = window.atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  const binary = window.atob(normalized + "=".repeat((4 - (normalized.length % 4)) % 4));
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   return bytes;
@@ -24,15 +28,21 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
 
   useEffect(() => {
     let active = true;
-    const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    const supported =
+      "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
     setPushSupported(supported);
     if (supported) {
       if (Notification.permission === "denied") setPushPermissionDenied(true);
-      void navigator.serviceWorker.getRegistration().then((registration) => registration?.pushManager.getSubscription()).then((subscription) => {
-        if (active && subscription) setPushSubscription(subscription);
-      });
+      void navigator.serviceWorker
+        .getRegistration()
+        .then((registration) => registration?.pushManager.getSubscription())
+        .then((subscription) => {
+          if (active && subscription) setPushSubscription(subscription);
+        });
     }
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function turnPushOn() {
@@ -58,10 +68,12 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
         return;
       }
       const registration = await navigator.serviceWorker.register("/service-worker.js");
-      const subscription = await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: decodeApplicationServerKey(publicKey),
-      });
+      const subscription =
+        (await registration.pushManager.getSubscription()) ??
+        (await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: decodeApplicationServerKey(publicKey),
+        }));
       await api.registerPushSubscription(selectedHome, subscription);
       setPushSubscription(subscription);
       setPushMessage("enabled");
@@ -77,7 +89,9 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
     setPushError(false);
     setPushMessage(null);
     try {
-      if (selectedHome === "" || pushSubscription === null) throw new Error("A browser subscription is required");
+      if (selectedHome === "" || pushSubscription === null) {
+        throw new Error("A browser subscription is required");
+      }
       const result = await api.removePushSubscription(selectedHome, pushSubscription.endpoint);
       if (!result.removed) throw new Error("The browser subscription was not removed from this home");
       await pushSubscription.unsubscribe();
@@ -90,21 +104,85 @@ export function PushNotificationsPanel({ member }: { member: AuthMe }) {
     }
   }
 
-  return <section className="card p-6" aria-labelledby="push-heading">
-    <h2 id="push-heading" className="text-xl font-bold">{strings.pushTitle}</h2>
-    {!pushSupported ? <p className="mt-4 text-slate-600" role="status">{strings.pushUnavailable}</p> : <>
-      <label className="mt-4 grid gap-2 font-semibold" htmlFor="push-home">{strings.pushHome}
-        <select className="min-h-12 rounded-lg border border-line px-3 font-normal" id="push-home" onChange={(event) => setSelectedHome(event.currentTarget.value)} value={selectedHome}>
-          {member.memberships.map((membership, index) => <option key={membership.home_id} value={membership.home_id}>{strings.pushHomeOption(index + 1, membership.role)}</option>)}
-        </select>
-      </label>
-      {pushSubscription === null
-        ? <button className="button button-primary mt-5" disabled={pushBusy || selectedHome === ""} onClick={() => void turnPushOn()} type="button">{strings.pushEnable}</button>
-        : <button className="button button-secondary mt-5" disabled={pushBusy || selectedHome === ""} onClick={() => void turnPushOff()} type="button">{strings.pushDisable}</button>}
-      {pushUnavailable && <p className="mt-4 text-slate-600" role="status">{strings.pushConfigMissing}</p>}
-      {pushPermissionDenied && <p className="mt-4 text-slate-600" role="status">{strings.pushPermissionDenied}</p>}
-      {pushMessage !== null && <p className="mt-4 text-accent" role="status">{pushMessage === "enabled" ? strings.pushEnabled : strings.pushDisabled}</p>}
-      {pushError && <p className="mt-4 text-warning" role="alert">{strings.pushError}</p>}
-    </>}
-  </section>;
+  return (
+    <Card aria-labelledby="push-heading" className="p-5 sm:p-6">
+      <div className="flex items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-accentSoft text-accent"
+        >
+          <Icon name="bell" size={20} />
+        </span>
+        <h2 className="text-lg font-bold text-ink" id="push-heading">
+          {strings.pushTitle}
+        </h2>
+      </div>
+      {!pushSupported ? (
+        <p className="mt-4 text-sm text-inkMuted" role="status">
+          {strings.pushUnavailable}
+        </p>
+      ) : (
+        <>
+          <label className="mt-4 grid gap-2 text-sm font-semibold text-ink" htmlFor="push-home">
+            {strings.pushHome}
+            <select
+              className="px-3.5 text-base font-normal"
+              id="push-home"
+              onChange={(event) => setSelectedHome(event.currentTarget.value)}
+              value={selectedHome}
+            >
+              {member.memberships.map((membership, index) => (
+                <option key={membership.home_id} value={membership.home_id}>
+                  {strings.pushHomeOption(index + 1, membership.role)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {pushSubscription === null ? (
+            <Button
+              className="mt-5 w-full sm:w-auto"
+              disabled={pushBusy || selectedHome === ""}
+              onClick={() => void turnPushOn()}
+              variant="primary"
+            >
+              {strings.pushEnable}
+            </Button>
+          ) : (
+            <Button
+              className="mt-5 w-full sm:w-auto"
+              disabled={pushBusy || selectedHome === ""}
+              onClick={() => void turnPushOff()}
+              variant="secondary"
+            >
+              {strings.pushDisable}
+            </Button>
+          )}
+          {pushUnavailable && (
+            <InlineAlert className="mt-4" role="status" tone="accent">
+              {strings.pushConfigMissing}
+            </InlineAlert>
+          )}
+          {pushPermissionDenied && (
+            <InlineAlert className="mt-4" role="status" tone="warn">
+              {strings.pushPermissionDenied}
+            </InlineAlert>
+          )}
+          {pushMessage !== null && (
+            <InlineAlert
+              className="mt-4"
+              role="status"
+              tone={pushMessage === "enabled" ? "ok" : "accent"}
+            >
+              {pushMessage === "enabled" ? strings.pushEnabled : strings.pushDisabled}
+            </InlineAlert>
+          )}
+          {pushError && (
+            <InlineAlert className="mt-4" role="alert" tone="danger">
+              {strings.pushError}
+            </InlineAlert>
+          )}
+        </>
+      )}
+    </Card>
+  );
 }

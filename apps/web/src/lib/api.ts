@@ -56,6 +56,10 @@ const ConditionAlertSettingsSchema = z.object({
   push_enabled: z.boolean(), email_enabled: z.boolean(), email_verified: z.boolean(),
   quiet_hours: QuietHoursSchema, package_wait_hours: z.number().int().min(1).max(24),
 });
+const ClearPackageWaitingSchema = z.object({
+  status: z.enum(["cleared", "unchanged"]),
+  cameras_cleared: z.number().int().nonnegative(),
+});
 const DashboardActivitySchema = z.object({
   alerts: z.array(z.object({
     event_id: z.string().uuid(), condition: z.string().min(1),
@@ -90,6 +94,7 @@ export type AgentCard = z.infer<typeof AgentCardSchema>;
 export type AuthMe = z.infer<typeof AuthMeSchema>;
 export type LiveSession = z.infer<typeof LiveSessionSchema>;
 export type DashboardCamera = z.infer<typeof DashboardCameraSchema>;
+export type ClearPackageWaitingResult = z.infer<typeof ClearPackageWaitingSchema>;
 
 function apiOrigin(): string {
   const origin = process.env.NEXT_PUBLIC_SURESIGHT_API_URL;
@@ -337,6 +342,11 @@ export const api = {
   setCameraConsent(homeId: string, accepted: boolean): Promise<{ accepted: boolean }> {
     return request(`/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/consent/camera-access`, VirtualSensorConsentSchema, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accepted }),
+    });
+  },
+  clearPackageWaiting(homeId: string): Promise<ClearPackageWaitingResult> {
+    return request(`/homes/${encodeURIComponent(z.string().uuid().parse(homeId))}/package-watch/clear`, ClearPackageWaitingSchema, {
+      method: "POST",
     });
   },
 };

@@ -77,6 +77,36 @@ def find_unclaimed_ring_token(
     return None if multiple_matches else match
 
 
+def is_claimed_ring_nonce_for_home(
+    connection: Connection[tuple[object, ...]],
+    home_id: UUID,
+    time_ms: int,
+    nonce: str,
+    signing_key: str,
+) -> bool:
+    """Return True when nonce matches a claimed Ring token for the home's active link."""
+    if not _NONCE_PATTERN.fullmatch(nonce):
+        return False
+    rows = connection.execute(
+        """
+        SELECT DISTINCT token.ring_account_id
+        FROM app.unclaimed_ring_tokens AS token
+        JOIN app.ring_links AS link ON link.ring_account_id = token.ring_account_id
+        WHERE link.home_id = %s AND link.status = 'active' AND token.claimed_at IS NOT NULL
+        """,
+        (home_id,),
+    ).fetchall()
+    matched = False
+    for row in rows:
+        account_id = row[0]
+        if not isinstance(account_id, str) or not account_id:
+            continue
+        candidate_nonce = expected_ring_nonce(time_ms, account_id, signing_key)
+        if hmac.compare_digest(candidate_nonce, nonce):
+            matched = True
+    return matched
+
+
 def delete_expired_unclaimed_ring_tokens(
     connection: Connection[tuple[object, ...]],
     now: datetime,

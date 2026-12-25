@@ -1,25 +1,56 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
+import { AppShell } from "@/components/shell/AppShell";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
+import { palette } from "@/shared/design-tokens";
 import { strings } from "@/strings";
-import { SessionActions } from "@/components/SessionActions";
 
-export const metadata: Metadata = { title: strings.brand, description: "Camera health and home alerts." };
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: strings.brand,
+  description: strings.appDescription,
+  appleWebApp: {
+    capable: true,
+    title: strings.brand,
+    statusBarStyle: "default",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+};
+
+export const viewport: Viewport = {
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: palette.light.bg },
+    { media: "(prefers-color-scheme: dark)", color: palette.dark.bg },
+  ],
+};
+
 type RootLayoutProps = Readonly<{ children: ReactNode }>;
 
 export default function RootLayout({ children }: RootLayoutProps) {
-  return <html lang="en"><body>
-    <header className="border-b border-line bg-white"><div className="page-shell flex min-h-16 items-center justify-between">
-      <Link className="text-lg font-bold text-ink no-underline" href="/">{strings.brand}</Link>
-      <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-3 text-sm font-semibold sm:gap-5">
-        <Link className="text-accent underline-offset-4 hover:underline" href="/">Home</Link>
-        <Link className="text-accent underline-offset-4 hover:underline" href="/link">{strings.connectRing}</Link>
-        <Link className="text-accent underline-offset-4 hover:underline" href="/setup">{strings.setupLink}</Link>
-        <Link className="text-accent underline-offset-4 hover:underline" href="/activity">{strings.activityLink}</Link>
-        <Link className="text-accent underline-offset-4 hover:underline" href="/settings">{strings.settingsLink}</Link>
-        <SessionActions />
-      </nav>
-    </div></header>{children}
-  </body></html>;
+  return (
+    <html className={plusJakartaSans.variable} lang="en" suppressHydrationWarning>
+      <head>
+        <meta content="light dark" name="color-scheme" />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body>
+        <AppShell>{children}</AppShell>
+      </body>
+    </html>
+  );
 }

@@ -37,7 +37,7 @@ def _client(user_id: UUID) -> TestClient:
     app = create_app(
         Settings(
             database_url=DatabaseSettings.load().database_url,
-            app_alembic_head="045_ring_passwordless_ip_scope",
+            app_alembic_head="046_waitlist_signups",
         )
     )
 

@@ -1,18 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { clearPackageWaiting } from "@/lib/package-waiting";
-
-const CLEAR_LABEL = "Clear Package Waiting";
-const CLEARING_LABEL = "Clearing…";
-const CLEAR_ERROR = "Package Waiting could not be cleared. Try again.";
+import { api } from "@/lib/api";
+import { Button } from "@/components/ui/Button";
+import { InlineAlert } from "@/components/ui/InlineAlert";
+import { strings } from "@/strings";
 
 export function PackageWaitingClear({
   homeId,
   onCleared,
+  className,
 }: {
   homeId: string;
   onCleared: () => void;
+  className?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -21,7 +22,7 @@ export function PackageWaitingClear({
     setBusy(true);
     setFailed(false);
     try {
-      await clearPackageWaiting(homeId);
+      await api.clearPackageWaiting(homeId);
       onCleared();
     } catch {
       setFailed(true);
@@ -30,10 +31,16 @@ export function PackageWaitingClear({
     }
   }
 
-  return <div className="mt-4">
-    <button className="button button-secondary" type="button" disabled={busy} onClick={() => void clear()}>
-      {busy ? CLEARING_LABEL : CLEAR_LABEL}
-    </button>
-    {failed && <p className="mt-2 text-warning" role="alert">{CLEAR_ERROR}</p>}
-  </div>;
+  return (
+    <div className={className}>
+      <Button disabled={busy} onClick={() => void clear()} variant="secondary">
+        {busy ? strings.packageClearingAction : strings.packageClearAction}
+      </Button>
+      {failed && (
+        <InlineAlert className="mt-3" role="alert" tone="warn">
+          {strings.packageClearError}
+        </InlineAlert>
+      )}
+    </div>
+  );
 }

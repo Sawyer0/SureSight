@@ -101,6 +101,7 @@ def validate_integer(field_name: str, value: object) -> int:
     field = field_name.rsplit(".", maxsplit=1)[-1]
     minimum, maximum = {
         "wait_minutes": (5, 120),
+        "package_wait_hours": (1, 24),
         "every_minutes": (1, 240),
     }[field]
     if type(value) is not int or not minimum <= value <= maximum:

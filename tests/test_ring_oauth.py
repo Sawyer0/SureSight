@@ -327,7 +327,7 @@ def _api_client(
     app = create_app(
         ApiSettings(
             database_url=database_url,
-            app_alembic_head="045_ring_passwordless_ip_scope",
+            app_alembic_head="046_waitlist_signups",
             web_session_signing_key=web_session_signing_key,
         ),
         ring_settings=ring_settings,
@@ -1358,3 +1358,250 @@ async def test_link_route_requires_verified_cookie_session(
         await route.claim_ring_link(body, request)
 
     assert unauthenticated.value.status_code == 401
+
+
+def test_ring_candidates_logs_counts_and_is_idempotent_after_link(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Candidates logs stage counts and retries return covered cameras after linking."""
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+
+    with _api_client(database_url, settings, user_id) as client:
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        invalid = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": "invalid-nonce", "home_id": str(home_id)},
+        )
+        assert invalid.status_code == 400
+
+        _exchange(client)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        with caplog.at_level("INFO", logger="services.api.routes.ring_oauth"):
+            first = client.post(
+                "/ring/candidates",
+                json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+            )
+        assert first.status_code == 200, first.text
+        assert [camera["device_id"] for camera in first.json()["cameras"]] == [_CAMERA_ID]
+        filtered = next(
+            item for item in caplog.records if item.getMessage() == "ring_candidates_filtered"
+        )
+        assert filtered.__dict__["raw_device_count"] == 2
+        assert filtered.__dict__["camera_count"] == 2
+        assert filtered.__dict__["location_filtered_count"] == 2
+        assert filtered.__dict__["subscription_count"] == 1
+        assert filtered.__dict__["covered_count"] == 1
+        assert filtered.__dict__["final_count"] == 1
+        assert filtered.__dict__["has_expected_location"] is False
+
+        claim_status, claim_text, _ = _claim_link(client, settings, home_id)
+        assert claim_status == 200, claim_text
+
+        bogus_retry = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": "bogus-nonce-after-link", "home_id": str(home_id)},
+        )
+        assert bogus_retry.status_code == 400
+
+        caplog.clear()
+        with caplog.at_level("INFO", logger="services.api.routes.ring_oauth"):
+            claimed_retry = client.post(
+                "/ring/candidates",
+                json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+            )
+        assert claimed_retry.status_code == 200, claimed_retry.text
+        assert [camera["device_id"] for camera in claimed_retry.json()["cameras"]] == [_CAMERA_ID]
+        claimed_filtered = next(
+            item for item in caplog.records if item.getMessage() == "ring_candidates_filtered"
+        )
+        assert claimed_filtered.__dict__["has_expected_location"] is True
+
+        _exchange(client)
+        retry_ms = int(datetime.now(UTC).timestamp() * 1000)
+        retry_nonce = expected_ring_nonce(
+            retry_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        caplog.clear()
+        with caplog.at_level("INFO", logger="services.api.routes.ring_oauth"):
+            conflict_retry = client.post(
+                "/ring/candidates",
+                json={"time": retry_ms, "nonce": retry_nonce, "home_id": str(home_id)},
+            )
+        assert conflict_retry.status_code == 200, conflict_retry.text
+        assert [camera["device_id"] for camera in conflict_retry.json()["cameras"]] == [_CAMERA_ID]
+        conflict_filtered = next(
+            item for item in caplog.records if item.getMessage() == "ring_candidates_filtered"
+        )
+        assert conflict_filtered.__dict__["has_expected_location"] is True
+
+
+def test_ring_candidates_surfaces_upstream_error_as_502(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Upstream Ring failures return 502 instead of an empty camera list."""
+    from suresight_core.domain.errors import SureSightError
+
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+
+    def fail_upstream(_client: object) -> object:
+        raise SureSightError("RING_UNAVAILABLE", "Ring upstream down")
+
+    with (
+        _api_client(database_url, settings, user_id) as client,
+        patch(
+            "services.api.routes.ring_oauth._load_camera_inventory_and_subscriptions",
+            side_effect=fail_upstream,
+        ),
+        caplog.at_level("WARNING", logger="services.api.routes.ring_oauth"),
+    ):
+        _exchange(client)
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        response = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+        )
+
+    assert response.status_code == 502
+    upstream_record = next(
+        item for item in caplog.records if item.getMessage() == "ring_candidates_upstream_failed"
+    )
+    assert upstream_record.exc_info is None
+
+
+def test_ring_candidates_validation_error_logs_only_safe_metadata(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Validation errors log loc/type only without exc_info or untrusted input values."""
+    from pydantic import ValidationError
+
+    from suresight_core.billing.subscriptions import RingSubscriptionsResponse
+
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+
+    def fail_validation(_client: object) -> object:
+        try:
+            RingSubscriptionsResponse.model_validate(
+                {"data": [{"type": "subscriptions", "secret_hint": "untrusted-secret-value"}]}
+            )
+        except ValidationError as error:
+            raise error
+        raise AssertionError("Expected ValidationError")
+
+    with (
+        _api_client(database_url, settings, user_id) as client,
+        patch(
+            "services.api.routes.ring_oauth._load_camera_inventory_and_subscriptions",
+            side_effect=fail_validation,
+        ),
+        caplog.at_level("WARNING", logger="services.api.routes.ring_oauth"),
+    ):
+        _exchange(client)
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        nonce = expected_ring_nonce(
+            now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+        )
+        response = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+        )
+
+    assert response.status_code == 422
+    record = next(
+        item for item in caplog.records if item.getMessage() == "ring_candidates_validation_failed"
+    )
+    assert record.exc_info is None
+    assert "untrusted-secret-value" not in str(record.__dict__)
+    assert isinstance(record.__dict__["validation_errors"], list)
+    assert record.__dict__["validation_errors"]
+
+
+def test_resolve_candidates_client_falls_back_only_on_ring_link_already_active(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """Generic CONFLICT errors propagate instead of falling back to an active link."""
+    from services.api.routes.ring_oauth import _resolve_candidates_client  # pyright: ignore[reportPrivateUsage]
+    from services.api.routes.ring_oauth_contract import CameraCandidatesRequest
+
+    from suresight_core.domain.errors import SureSightError
+
+    now = datetime.now(UTC)
+    body = CameraCandidatesRequest(
+        time=int(now.timestamp() * 1000),
+        nonce="0" * 32,
+        home_id=uuid4(),
+    )
+    settings = ApiSettings(
+        database_url="postgresql://unused@127.0.0.1:5432/unused",
+        app_alembic_head="046_waitlist_signups",
+    )
+    ring_settings = RingSettings(
+        oauth_client_id=SecretStr("client-id"),
+        oauth_client_secret=SecretStr("client-secret"),
+        appstore_hmac_key=suresight_test_keys.secret("ring-appstore-hmac"),
+        webhook_signing_key=suresight_test_keys.secret("ring-webhook-signing"),
+        app_name="SureSight-Test",
+        app_version="0.1.0",
+        hardware_id=uuid4(),
+        token_encryption_keys={1: SecretStr(suresight_test_keys.base64("ring-token-encryption"))},
+        current_key_version=1,
+        token_endpoint_url="https://ring.example.test/oauth/token",
+        api_base_url="https://ring.example.test",
+    )
+    sentinel_client = object()
+
+    with (
+        patch(
+            "services.api.routes.ring_oauth._load_claim_context",
+            side_effect=SureSightError("CONFLICT", "The home owner needs a verified email address"),
+        ),
+        patch(
+            "services.api.routes.ring_oauth._active_candidates_client",
+            return_value=(sentinel_client, "loc-1"),
+        ) as active_lookup,
+    ):
+        with pytest.raises(SureSightError) as raised:
+            _resolve_candidates_client(settings, ring_settings, body, uuid4(), now)
+        assert raised.value.code == "CONFLICT"
+        active_lookup.assert_not_called()
+
+    with (
+        patch(
+            "services.api.routes.ring_oauth._load_claim_context",
+            side_effect=SureSightError(
+                "RING_LINK_ALREADY_ACTIVE", "This home already has an active Ring link"
+            ),
+        ),
+        patch(
+            "services.api.routes.ring_oauth._active_candidates_client",
+            return_value=(sentinel_client, "loc-1"),
+        ) as active_lookup,
+    ):
+        client, location_id = _resolve_candidates_client(
+            settings, ring_settings, body, uuid4(), now
+        )
+        assert client is sentinel_client
+        assert location_id == "loc-1"
+        active_lookup.assert_called_once()

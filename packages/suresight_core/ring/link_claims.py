@@ -76,7 +76,9 @@ def load_ring_link_claim_context(
             if not isinstance(existing_id, UUID) or not isinstance(status, str):
                 raise RuntimeError("Postgres returned an invalid Ring link identity")
             if status == "active":
-                raise SureSightError("CONFLICT", "This home already has an active Ring link")
+                raise SureSightError(
+                    "RING_LINK_ALREADY_ACTIVE", "This home already has an active Ring link"
+                )
             link_id = existing_id
         return RingLinkClaimContext(token=token, link_id=link_id, owner_email=home[0])
 
@@ -172,7 +174,9 @@ def _upsert_ring_link(
         if existing_id != claim.context.link_id:
             raise SureSightError("CONFLICT", "The Ring link changed during linking")
         if status == "active":
-            raise SureSightError("CONFLICT", "This home already has an active Ring link")
+            raise SureSightError(
+                "RING_LINK_ALREADY_ACTIVE", "This home already has an active Ring link"
+            )
         connection.execute(
             """
             UPDATE app.ring_links

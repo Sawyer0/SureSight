@@ -24,6 +24,8 @@ from services.api.account_access import account_holder_member_id
 from services.api.authentication import trusted_user_id
 from services.api.settings import Settings
 
+from suresight_core.changes.home_changes import reschedule_open_package_alerts
+
 
 class QuietHoursInput(BaseModel):
     """Local wall-clock bounds for non-urgent notifications."""
@@ -160,25 +162,7 @@ def update_condition_alert_settings_endpoint(
                 "UPDATE app.homes SET package_wait_hours = %s, updated_at = %s WHERE id = %s",
                 (body.package_wait_hours, now, home_id),
             )
-            pending_alerts = connection.execute(
-                """UPDATE app.condition_alert_outbox AS outbox
-                   SET due_at = incident.opened_at + (%s * INTERVAL '1 hour'), updated_at = %s
-                   FROM app.condition_alert_incidents AS incident
-                   WHERE outbox.incident_id = incident.id AND incident.home_id = %s
-                     AND incident.condition = 'package_waiting' AND incident.status = 'open'
-                     AND outbox.transition = 'opened' AND outbox.status IN ('queued', 'deferred')
-                   RETURNING outbox.id, outbox.due_at""",
-                (body.package_wait_hours, now, home_id),
-            ).fetchall()
-            for outbox_id, due_at in pending_alerts:
-                if not isinstance(outbox_id, UUID) or not isinstance(due_at, datetime):
-                    raise RuntimeError("Postgres returned an invalid package alert schedule")
-                connection.execute(
-                    """UPDATE app.worker_jobs SET run_at = %s, updated_at = %s
-                       WHERE kind = 'condition_alert_delivery' AND status = 'queued'
-                         AND idempotency_key = %s""",
-                    (due_at, now, f"condition-alert:{outbox_id}"),
-                )
+            reschedule_open_package_alerts(connection, home_id, body.package_wait_hours, now)
         return {
             "push_enabled": body.push_enabled,
             "email_enabled": body.email_enabled,

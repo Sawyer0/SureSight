@@ -135,6 +135,8 @@ def test_ring_client_refreshes_request_headers_for_each_retry(
     tokens = iter(("first-token", "rotated-token"))
 
     class Response:
+        status = 200
+
         def __enter__(self) -> Response:
             return self
 
@@ -178,6 +180,8 @@ def test_ring_client_closes_http_error_before_retry(suresight_test_keys: SureSig
     error = HTTPError("https://ring.invalid/devices", 503, "unavailable", Message(), BytesIO(b""))
 
     class Response:
+        status = 200
+
         def __enter__(self) -> Response:
             return self
 

@@ -96,18 +96,18 @@ def test_loader_writes_bedrock_value_and_approved_tag_to_separate_private_files(
             approved_tag,
         ],
     )
-    monkeypatch.setattr(
-        load_prod_env_from_ssm.subprocess,
-        "run",
-        lambda *_args, **_kwargs: subprocess.CompletedProcess(
+
+    def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
             args=[],
             returncode=0,
             stdout=json.dumps(
                 parameter_payload(include_image_tag=False, include_bedrock_token=True)
             ),
             stderr="",
-        ),
-    )
+        )
+
+    monkeypatch.setattr(load_prod_env_from_ssm.subprocess, "run", fake_run)
 
     assert load_prod_env_from_ssm.main() == 0
 
@@ -118,6 +118,12 @@ def test_loader_writes_bedrock_value_and_approved_tag_to_separate_private_files(
     assert tag_contents == f"SURESIGHT_IMAGE_TAG='{approved_tag}'\n"
     assert stat.S_IMODE(runtime_env.stat().st_mode) == 0o600
     assert stat.S_IMODE(image_tag_env.stat().st_mode) == 0o600
+    assert "SURESIGHT_API_TURNSTILE_SECRET_KEY" in load_prod_env_from_ssm.REQUIRED_PARAMETERS
+    assert {
+        "SURESIGHT_API_WAITLIST_ORIGIN",
+        "SURESIGHT_API_WAITLIST_TRUSTED_PROXIES",
+        "SURESIGHT_API_WAITLIST_EMAIL_DAILY_CAP",
+    } <= load_prod_env_from_ssm.OPTIONAL_PARAMETERS
     assert "synthetic-bedrock-bearer-token" not in capsys.readouterr().out
 
 
@@ -142,16 +148,16 @@ def test_loader_writes_stored_tag_separately_when_no_override_is_supplied(
             str(image_tag_env),
         ],
     )
-    monkeypatch.setattr(
-        load_prod_env_from_ssm.subprocess,
-        "run",
-        lambda *_args, **_kwargs: subprocess.CompletedProcess(
+
+    def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
             args=[],
             returncode=0,
             stdout=json.dumps(parameter_payload(include_image_tag=True)),
             stderr="",
-        ),
-    )
+        )
+
+    monkeypatch.setattr(load_prod_env_from_ssm.subprocess, "run", fake_run)
 
     assert load_prod_env_from_ssm.main() == 0
     assert "SURESIGHT_IMAGE_TAG" not in runtime_env.read_text(encoding="utf-8")

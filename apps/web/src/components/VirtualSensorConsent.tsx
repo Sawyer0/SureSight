@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { strings } from "@/strings";
 
 export function VirtualSensorConsent({ homeId }: { homeId: string }) {
@@ -12,20 +16,26 @@ export function VirtualSensorConsent({ homeId }: { homeId: string }) {
 
   useEffect(() => {
     let active = true;
-    void api.me().then(async (identity) => {
-      const membership = identity.memberships.find(
-        (candidate) => candidate.home_id === homeId
-          && candidate.role === "holder",
-      );
-      if (!active || membership === undefined) {
-        if (active) setHolder(false);
-        return;
-      }
-      setHolder(true);
-      const consent = await api.virtualSensorConsent(homeId);
-      if (active) setAccepted(consent.accepted);
-    }).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
+    void api
+      .me()
+      .then(async (identity) => {
+        const membership = identity.memberships.find(
+          (candidate) => candidate.home_id === homeId && candidate.role === "holder",
+        );
+        if (!active || membership === undefined) {
+          if (active) setHolder(false);
+          return;
+        }
+        setHolder(true);
+        const consent = await api.virtualSensorConsent(homeId);
+        if (active) setAccepted(consent.accepted);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [homeId]);
 
   async function updateConsent(nextAccepted: boolean) {
@@ -43,20 +53,54 @@ export function VirtualSensorConsent({ homeId }: { homeId: string }) {
   }
 
   if (holder === false) return null;
-  return <article className="card p-6" aria-labelledby="virtual-sensor-consent-title">
-    <h2 id="virtual-sensor-consent-title" className="text-xl font-bold">{strings.virtualSensorConsentTitle}</h2>
-    <p className="mt-3 text-sm text-slate-700">{strings.virtualSensorConsentDescription}</p>
-    {holder === null && failed
-      ? <p className="mt-4 text-sm text-slate-600" role="alert">{strings.virtualSensorConsentError}</p>
-      : <>
-        <p className="mt-4 rounded-lg bg-accentSoft px-4 py-3 font-semibold" role="status" aria-live="polite">
-          {accepted === null ? strings.loading : accepted ? strings.virtualSensorConsentEnabled : strings.virtualSensorConsentDisabled}
-        </p>
-        <button className="button button-primary mt-4" type="button" disabled={saving || accepted === null}
-          onClick={() => { void updateConsent(!accepted); }}>
-          {saving ? strings.loading : accepted ? strings.virtualSensorConsentRevoke : strings.virtualSensorConsentGrant}
-        </button>
-      </>}
-    {failed && holder && <p className="mt-3 text-sm text-danger" role="alert">{strings.virtualSensorConsentError}</p>}
-  </article>;
+  return (
+    <Card aria-labelledby="virtual-sensor-consent-title" as="article" className="p-5" subtle>
+      <h2 className="text-lg font-bold text-ink" id="virtual-sensor-consent-title">
+        {strings.virtualSensorConsentTitle}
+      </h2>
+      <p className="mt-2 text-sm leading-6 text-inkMuted">
+        {strings.virtualSensorConsentDescription}
+      </p>
+      {holder === null && failed ? (
+        <InlineAlert className="mt-4" role="alert" tone="danger">
+          {strings.virtualSensorConsentError}
+        </InlineAlert>
+      ) : (
+        <>
+          <div className="mt-4">
+            <StatusBadge
+              label={
+                accepted === null
+                  ? strings.loading
+                  : accepted
+                    ? strings.virtualSensorConsentEnabled
+                    : strings.virtualSensorConsentDisabled
+              }
+              live="polite"
+              tone={accepted === null ? "neutral" : accepted ? "ok" : "warn"}
+            />
+          </div>
+          <Button
+            className="mt-4"
+            disabled={saving || accepted === null}
+            onClick={() => {
+              void updateConsent(!accepted);
+            }}
+            variant={accepted ? "secondary" : "primary"}
+          >
+            {saving
+              ? strings.loading
+              : accepted
+                ? strings.virtualSensorConsentRevoke
+                : strings.virtualSensorConsentGrant}
+          </Button>
+        </>
+      )}
+      {failed && holder && (
+        <InlineAlert className="mt-3" role="alert" tone="danger">
+          {strings.virtualSensorConsentError}
+        </InlineAlert>
+      )}
+    </Card>
+  );
 }

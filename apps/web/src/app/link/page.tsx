@@ -3,6 +3,12 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
+import { Card } from "@/components/ui/Card";
+import { Button, buttonClasses } from "@/components/ui/Button";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Icon } from "@/components/ui/Icon";
+import { Mascot } from "@/components/ui/Mascot";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { strings } from "@/strings";
 
 type CameraOption = { device_id: string; name: string; location_id: string };
@@ -12,14 +18,22 @@ type ManagedCameraOption = CameraOption & {
 };
 
 export default function LinkPage() {
-  return <Suspense fallback={<main className="page-shell py-10 sm:py-16">
-    <section aria-labelledby="link-title" className="card mx-auto max-w-2xl p-6 sm:p-10">
-      <h1 className="text-3xl font-bold" id="link-title">{strings.linkTitle}</h1>
-      <p className="mt-4 text-base leading-7 text-slate-600">{strings.ringSelectionLoading}</p>
-    </section>
-  </main>}>
-    <LinkPageContent />
-  </Suspense>;
+  return (
+    <Suspense
+      fallback={
+        <main className="page-shell py-6 sm:py-12">
+          <Card aria-labelledby="link-title" className="mx-auto max-w-2xl p-6 sm:p-8">
+            <h1 className="text-2xl font-bold text-ink sm:text-3xl" id="link-title">
+              {strings.linkTitle}
+            </h1>
+            <p className="mt-4 text-base leading-7 text-inkMuted">{strings.ringSelectionLoading}</p>
+          </Card>
+        </main>
+      }
+    >
+      <LinkPageContent />
+    </Suspense>
+  );
 }
 
 function LinkPageContent() {
@@ -111,51 +125,148 @@ function LinkPageContent() {
     }
   }
 
-  return <main className="page-shell py-10 sm:py-16"><section aria-labelledby="link-title" className="card mx-auto max-w-2xl p-6 sm:p-10">
-    <p className="text-sm font-bold uppercase tracking-[0.14em] text-accent">{strings.brand}</p>
-    <h1 className="mt-3 text-3xl font-bold" id="link-title">{strings.linkTitle}</h1>
-    <p className="mt-4 text-base leading-7 text-slate-600">{strings.linkDescription}</p>
-    <a className="button button-primary mt-5 inline-flex" href={strings.linkStartUrl}
-      rel="noopener noreferrer" target="_blank">{strings.linkStart}</a>
-    {time === null && nonce === null && <>
-      <h2 className="mt-7 text-xl font-semibold">{strings.ringManagedTitle}</h2>
-      {managedCameras.length === 0 && !error && <p className="mt-3 text-sm text-slate-600">{strings.ringSelectionLoading}</p>}
-      <ul className="mt-4 space-y-3">
-        {managedCameras.map((camera) => <li className="flex items-center justify-between gap-3 rounded-lg border p-3" key={camera.device_id}>
-          <span>{camera.name}</span>
-          {camera.added_to_suresight
-            ? <span>{strings.ringManagedAdded}</span>
-            : <span className="flex flex-wrap items-center gap-3">
-              <span>{strings.ringManagedNotAdded}</span>
-              {camera.subscription_covered
-                ? <button className="button button-primary" type="button" disabled={busy} onClick={() => void addManagedCamera(camera.device_id)}>{strings.ringManagedAdd}</button>
-                : <a href={strings.ringDeviceAccessHelpUrl} rel="noopener noreferrer" target="_blank">{strings.ringManagedCoverageAction}</a>}
-            </span>}
-        </li>)}
-      </ul>
-    </>}
-    {stagedSelection && !complete && <>
-      <h2 className="mt-7 text-xl font-semibold">{strings.ringSelectionTitle}</h2>
-      <p className="mt-2 text-sm text-slate-600">{strings.ringSelectionOneLocation}</p>
-      {cameras.length === 0 && !error && <p className="mt-3 text-sm text-slate-600">{strings.ringSelectionLoading}</p>}
-      <fieldset className="mt-4 space-y-3" disabled={busy || complete}>
-        <legend className="sr-only">{strings.ringSelectionTitle}</legend>
-        {cameras.map((camera) => <label className="flex items-center gap-3 rounded-lg border p-3" key={camera.device_id}>
-          <input type="checkbox" checked={selected.includes(camera.device_id)} onChange={(event) => setSelected((current) => {
-            if (!event.target.checked) return current.filter((id) => id !== camera.device_id);
-            const selectedLocation = cameras.find((item) => current.includes(item.device_id))?.location_id;
-            return selectedLocation === undefined || selectedLocation === camera.location_id
-              ? [...current, camera.device_id]
-              : [camera.device_id];
-          })} />
-          <span>{camera.name}</span>
-        </label>)}
-      </fieldset>
-      {cameras.length > 0 && <button className="button button-primary mt-6 w-full sm:w-auto" type="button" disabled={busy || selected.length === 0} onClick={() => void submit()}>{busy ? strings.ringSelectionSaving : strings.ringSelectionConfirm}</button>}
-    </>}
-    {complete && <p className="mt-6 rounded-xl bg-accentSoft p-4 text-sm" role="status">{strings.ringSelectionComplete}</p>}
-    {error && <p className="mt-5 text-sm text-red-700" role="alert">{error}</p>}
-    {canUseEmailFallback && error && <a className="button button-secondary mt-3 inline-flex" href={manualSignInHref}>{strings.ringPasswordlessFallback}</a>}
-    <p className="mt-5 rounded-xl bg-accentSoft p-4 text-sm leading-6 text-ink" role="status">{strings.linkNotice}</p>
-  </section></main>;
+  return (
+    <main className="page-shell py-6 sm:py-12">
+      <Card aria-labelledby="link-title" className="mx-auto max-w-2xl p-6 sm:p-8">
+        <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-accent">
+              {strings.brand}
+            </p>
+            <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-ink sm:text-3xl" id="link-title">
+              {strings.linkTitle}
+            </h1>
+          </div>
+          <Mascot className="shrink-0" pose="clear" size={64} />
+        </div>
+
+        <p className="mt-3 text-base leading-7 text-inkMuted">{strings.linkDescription}</p>
+
+        <a
+          className={buttonClasses("primary", "mt-5 w-full sm:w-auto")}
+          href={strings.linkStartUrl}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          <Icon name="link" size={18} />
+          {strings.linkStart}
+        </a>
+
+        {time === null && nonce === null && (
+          <div className="mt-8">
+            <h2 className="text-xl font-bold text-ink">{strings.ringManagedTitle}</h2>
+            {managedCameras.length === 0 && !error && (
+              <p className="mt-3 text-sm text-inkMuted">{strings.ringSelectionLoading}</p>
+            )}
+            <ul className="mt-4 space-y-3">
+              {managedCameras.map((camera) => (
+                <li
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-surfaceSubtle p-4"
+                  key={camera.device_id}
+                >
+                  <span className="font-semibold text-ink">{camera.name}</span>
+                  {camera.added_to_suresight ? (
+                    <StatusBadge label={strings.ringManagedAdded} tone="ok" />
+                  ) : (
+                    <span className="flex flex-wrap items-center gap-3">
+                      <StatusBadge label={strings.ringManagedNotAdded} tone="neutral" />
+                      {camera.subscription_covered ? (
+                        <Button
+                          disabled={busy}
+                          onClick={() => void addManagedCamera(camera.device_id)}
+                          variant="primary"
+                        >
+                          {strings.ringManagedAdd}
+                        </Button>
+                      ) : (
+                        <a
+                          className={buttonClasses("secondary")}
+                          href={strings.ringDeviceAccessHelpUrl}
+                          rel="noopener noreferrer"
+                          target="_blank"
+                        >
+                          {strings.ringManagedCoverageAction}
+                        </a>
+                      )}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {stagedSelection && !complete && (
+          <div className="mt-7">
+            <h2 className="text-xl font-bold text-ink">{strings.ringSelectionTitle}</h2>
+            <p className="mt-1.5 text-sm text-inkMuted">{strings.ringSelectionOneLocation}</p>
+            {cameras.length === 0 && !error && (
+              <p className="mt-3 text-sm text-inkMuted">{strings.ringSelectionLoading}</p>
+            )}
+            <fieldset className="mt-4 space-y-3" disabled={busy || complete}>
+              <legend className="sr-only">{strings.ringSelectionTitle}</legend>
+              {cameras.map((camera) => (
+                <label
+                  key={camera.device_id}
+                  className="flex min-h-touch cursor-pointer items-center gap-3 rounded-control border border-line bg-surfaceSubtle p-4 font-medium text-ink transition-colors hover:border-accent/50"
+                >
+                  <input
+                    checked={selected.includes(camera.device_id)}
+                    onChange={(event) =>
+                      setSelected((current) => {
+                        if (!event.target.checked) {
+                          return current.filter((id) => id !== camera.device_id);
+                        }
+                        const selectedLocation = cameras.find((item) =>
+                          current.includes(item.device_id),
+                        )?.location_id;
+                        return selectedLocation === undefined ||
+                          selectedLocation === camera.location_id
+                          ? [...current, camera.device_id]
+                          : [camera.device_id];
+                      })
+                    }
+                    type="checkbox"
+                  />
+                  <span>{camera.name}</span>
+                </label>
+              ))}
+            </fieldset>
+            {cameras.length > 0 && (
+              <Button
+                className="mt-6 w-full sm:w-auto"
+                disabled={busy || selected.length === 0}
+                onClick={() => void submit()}
+                variant="primary"
+              >
+                {busy ? strings.ringSelectionSaving : strings.ringSelectionConfirm}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {complete && (
+          <InlineAlert className="mt-6" role="status" tone="ok">
+            {strings.ringSelectionComplete}
+          </InlineAlert>
+        )}
+
+        {error && (
+          <InlineAlert className="mt-5" role="alert" tone="danger">
+            {error}
+          </InlineAlert>
+        )}
+
+        {canUseEmailFallback && error && (
+          <a className={buttonClasses("secondary", "mt-3 w-full sm:w-auto")} href={manualSignInHref}>
+            {strings.ringPasswordlessFallback}
+          </a>
+        )}
+
+        <InlineAlert className="mt-6" role="status" tone="accent">
+          {strings.linkNotice}
+        </InlineAlert>
+      </Card>
+    </main>
+  );
 }

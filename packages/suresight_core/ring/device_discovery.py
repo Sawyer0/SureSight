@@ -175,8 +175,8 @@ def is_ring_camera(capabilities: object) -> bool:
     return True
 
 
-def discover_camera_candidates(client: RingClient) -> tuple[RingCameraCandidate, ...]:
-    """Fetch Ring inventory and keep only devices accepted by the classifier."""
+def discover_camera_inventory(client: RingClient) -> tuple[int, tuple[RingCameraCandidate, ...]]:
+    """Fetch Ring inventory and return raw device count alongside camera candidates."""
     payload = client.request_json("GET", "/v1/devices?include=capabilities,status")
     raw_data, included = _inventory_parts(payload)
     capabilities_by_id = _capability_index(included)
@@ -186,7 +186,21 @@ def discover_camera_candidates(client: RingClient) -> tuple[RingCameraCandidate,
         candidate = _camera_candidate(item, capabilities_by_id, seen)
         if candidate is not None:
             candidates.append(candidate)
-    return tuple(candidates)
+    logger.info(
+        "ring_device_inventory_filtered",
+        extra={
+            "raw_device_count": len(raw_data),
+            "camera_count": len(candidates),
+            "dropped_non_camera_count": len(raw_data) - len(candidates),
+        },
+    )
+    return len(raw_data), tuple(candidates)
+
+
+def discover_camera_candidates(client: RingClient) -> tuple[RingCameraCandidate, ...]:
+    """Fetch Ring inventory and keep only devices accepted by the classifier."""
+    _, candidates = discover_camera_inventory(client)
+    return candidates
 
 
 def _inventory_parts(payload: object) -> tuple[list[object], list[object]]:

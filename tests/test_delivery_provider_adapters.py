@@ -6,7 +6,10 @@ import base64
 import hmac
 import json
 from datetime import UTC, datetime
+from email.message import Message
+from io import BytesIO
 from typing import cast
+from urllib.error import HTTPError, URLError
 from uuid import uuid4
 
 import pytest
@@ -22,6 +25,7 @@ from suresight_core.channels.resend_provider import (
     ResendEmailProvider,
     render_email,
     render_sign_in_code,
+    render_waitlist_confirmation,
 )
 from suresight_core.channels.resend_webhooks import apply_resend_webhook
 from suresight_core.channels.web_push_provider import WebPushProvider
@@ -65,10 +69,13 @@ class FakeConnection:
         email_row: tuple[object, ...] | None = None,
         push_rows: list[tuple[object, ...]] | None = None,
         email_cap_available: bool = True,
+        suppressed: bool = False,
     ) -> None:
         self.email_row = email_row
         self.push_rows = push_rows or []
         self.email_cap_available = email_cap_available
+        self.suppressed = suppressed
+        self.last_cap_query: tuple[str, tuple[object, ...]] | None = None
 
     def execute(self, query: str, _params: tuple[object, ...]) -> FakeCursor:
         if "user_row.email" in query:
@@ -76,8 +83,9 @@ class FakeConnection:
         if "push_subscriptions" in query:
             return FakeCursor(rows=self.push_rows)
         if "email_suppressions" in query:
-            return FakeCursor()
+            return FakeCursor(row=(1,) if self.suppressed else None)
         if "email_provider_daily_caps" in query:
+            self.last_cap_query = (query, _params)
             return FakeCursor(row=(1,) if self.email_cap_available else None)
         raise AssertionError("Unexpected provider database query")
 
@@ -135,6 +143,7 @@ def test_resend_provider_posts_local_subject_html_and_text() -> None:
     url, headers, body = transport.calls[0]
     assert url == "https://api.resend.com/emails"
     assert headers["Authorization"] == "Bearer test-key"
+    assert headers["User-Agent"] == "suresight/1.0 (+https://suresight.app)"
     payload = json.loads(body)
     assert payload["to"] == ["member@example.test"]
     assert payload["subject"] == "A camera was checked at home"
@@ -334,3 +343,201 @@ def test_web_push_payload_has_rfc8291_record_header() -> None:
     assert encrypted[16:20] == (4096).to_bytes(4, "big")
     assert encrypted[20] == 65
     assert headers["Authorization"].startswith("vapid t=")
+
+
+def test_waitlist_confirmation_template_matches_copy_and_escapes_url() -> None:
+    unsubscribe_url = 'https://suresight.app/unsubscribe.html?token=abc&x="<script>'
+    subject, text_body, html_body = render_waitlist_confirmation(unsubscribe_url)
+    assert subject == "Your SureSight spot is saved, plus a free week"
+    assert "first 7 days of SureSight are free" in text_body
+    assert "A 2-minute check to keep your cameras in view" in text_body
+    assert "It isn't an emergency service." in text_body
+    assert unsubscribe_url in text_body
+    assert "<script>" not in html_body
+    assert "&lt;script&gt;" in html_body
+    assert "&amp;x=" in html_body
+
+
+def test_resend_waitlist_cap_enforced_in_production_and_isolated() -> None:
+    transport = FakeTransport()
+    settings = DeliveryProviderSettings(
+        environment="production",
+        email_provider="resend",
+        resend_api_key=SecretStr("test-key"),
+        resend_from="SureSight <updates@example.test>",
+    )
+    provider = ResendEmailProvider(settings, transport)
+    fake_conn = FakeConnection(email_cap_available=True)
+    receipt = provider.send_waitlist_confirmation(
+        "Neighbor@example.test",
+        "https://suresight.app/unsubscribe.html?token=valid-token",
+        cast(Connection[tuple[object, ...]], fake_conn),
+        daily_cap=250,
+        usage_day=datetime(2026, 12, 25, tzinfo=UTC).date(),
+    )
+    assert receipt.state == "sent"
+    assert fake_conn.last_cap_query is not None
+    _, params = fake_conn.last_cap_query
+    assert params[0] == "resend_waitlist"
+    assert params[2] == 250
+    payload = json.loads(transport.calls[0][2])
+    assert payload["to"] == ["neighbor@example.test"]
+
+    blocked_transport = FakeTransport()
+    blocked_provider = ResendEmailProvider(settings, blocked_transport)
+    blocked_conn = FakeConnection(email_cap_available=False)
+    blocked = blocked_provider.send_waitlist_confirmation(
+        "neighbor@example.test",
+        "https://suresight.app/unsubscribe.html?token=valid-token",
+        cast(Connection[tuple[object, ...]], blocked_conn),
+        daily_cap=250,
+    )
+    assert blocked.state == "failed"
+    assert blocked.error_code == "resend_daily_cap"
+    assert blocked_transport.calls == []
+
+    suppressed_conn = FakeConnection(suppressed=True)
+    suppressed = blocked_provider.send_waitlist_confirmation(
+        "neighbor@example.test",
+        "https://suresight.app/unsubscribe.html?token=valid-token",
+        cast(Connection[tuple[object, ...]], suppressed_conn),
+        daily_cap=250,
+    )
+    assert suppressed.state == "failed"
+    assert suppressed.error_code == "email_suppressed"
+
+
+def test_resend_waitlist_rejects_non_positive_cap_and_invalid_email() -> None:
+    transport = FakeTransport()
+    settings = DeliveryProviderSettings(
+        environment="local",
+        email_provider="resend",
+        resend_api_key=SecretStr("test-key"),
+        resend_from="SureSight <updates@example.test>",
+    )
+    provider = ResendEmailProvider(settings, transport)
+    connection = cast(Connection[tuple[object, ...]], FakeConnection())
+    with pytest.raises(ValueError):
+        provider.send_waitlist_confirmation(
+            "bad-email",
+            "https://suresight.app/unsubscribe.html?token=abc",
+            connection,
+            daily_cap=250,
+        )
+    with pytest.raises(ValueError):
+        provider.send_waitlist_confirmation(
+            "person@example.test",
+            "https://suresight.app/unsubscribe.html?token=abc",
+            connection,
+            daily_cap=0,
+        )
+
+
+def test_resend_provider_logs_http_error_status_and_truncated_body(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    error_body = b"cloudflare-block-\nperson@example.test-" + (b"x" * 350)
+
+    class FailingHttpTransport:
+        def post(self, url: str, headers: dict[str, str], body: bytes) -> bytes:
+            del url, headers, body
+            raise HTTPError(
+                "https://api.resend.com/emails",
+                403,
+                "Forbidden",
+                Message(),
+                BytesIO(error_body),
+            )
+
+    settings = DeliveryProviderSettings(
+        environment="production",
+        email_provider="resend",
+        resend_api_key=SecretStr("test-key"),
+        resend_from="SureSight <updates@example.test>",
+    )
+    provider = ResendEmailProvider(settings, FailingHttpTransport())
+    connection = cast(Connection[tuple[object, ...]], FakeConnection())
+
+    with caplog.at_level("WARNING", logger="suresight_core.channels.resend_provider"):
+        receipt = provider.send_code("person@example.test", "123456", connection)
+
+    assert receipt.state == "failed"
+    assert receipt.error_code == "email_provider_error"
+    record = next(item for item in caplog.records if item.getMessage() == "resend_http_error")
+    assert record.__dict__["status"] == 403
+    logged_body = str(record.__dict__["body"])
+    assert logged_body.startswith("cloudflare-block- [REDACTED]-")
+    assert "\n" not in logged_body
+    assert len(logged_body) == 300
+    assert "person@example.test" not in logged_body
+    assert "test-key" not in logged_body
+
+
+def test_resend_provider_logs_safe_json_error_fields_without_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    json_error = json.dumps(
+        {
+            "statusCode": 422,
+            "name": "validation_error",
+            "message": "Invalid email address person@example.test",
+        }
+    ).encode("utf-8")
+
+    class FailingJsonTransport:
+        def post(self, url: str, headers: dict[str, str], body: bytes) -> bytes:
+            del url, headers, body
+            raise HTTPError(
+                "https://api.resend.com/emails",
+                422,
+                "Unprocessable Entity",
+                Message(),
+                BytesIO(json_error),
+            )
+
+    settings = DeliveryProviderSettings(
+        environment="production",
+        email_provider="resend",
+        resend_api_key=SecretStr("test-key"),
+        resend_from="SureSight <updates@example.test>",
+    )
+    provider = ResendEmailProvider(settings, FailingJsonTransport())
+    connection = cast(Connection[tuple[object, ...]], FakeConnection())
+
+    with caplog.at_level("WARNING", logger="suresight_core.channels.resend_provider"):
+        receipt = provider.send_code("person@example.test", "123456", connection)
+
+    assert receipt.state == "failed"
+    assert receipt.error_code == "email_provider_error"
+    record = next(item for item in caplog.records if item.getMessage() == "resend_http_error")
+    assert record.__dict__["status"] == 422
+    assert record.__dict__["error_name"] == "validation_error"
+    assert record.__dict__["error_status_code"] == 422
+    assert "body" not in record.__dict__
+    assert "person@example.test" not in str(record.__dict__)
+
+
+def test_resend_provider_logs_transport_error_type(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class FailingTransport:
+        def post(self, url: str, headers: dict[str, str], body: bytes) -> bytes:
+            del url, headers, body
+            raise URLError("network unreachable")
+
+    settings = DeliveryProviderSettings(
+        environment="local",
+        email_provider="resend",
+        resend_api_key=SecretStr("test-key"),
+        resend_from="SureSight <updates@example.test>",
+    )
+    provider = ResendEmailProvider(settings, FailingTransport())
+    connection = cast(Connection[tuple[object, ...]], FakeConnection())
+
+    with caplog.at_level("WARNING", logger="suresight_core.channels.resend_provider"):
+        receipt = provider.send_code("person@example.test", "123456", connection)
+
+    assert receipt.state == "failed"
+    assert receipt.error_code == "email_provider_error"
+    record = next(item for item in caplog.records if item.getMessage() == "resend_transport_error")
+    assert record.__dict__["error_type"] == "URLError"

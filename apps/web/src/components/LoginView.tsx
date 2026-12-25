@@ -3,6 +3,10 @@
 import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
+import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { Mascot } from "@/components/ui/Mascot";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { strings } from "@/strings";
 
 export function LoginView() {
@@ -44,24 +48,83 @@ export function LoginView() {
     }
   }
 
-  return <section className="card mx-auto mt-10 max-w-lg p-6 sm:p-8" aria-labelledby="login-title">
-    <h1 id="login-title" className="text-2xl font-bold">{strings.loginTitle}</h1>
-    {!codeRequested ? <form className="mt-6 grid gap-4" onSubmit={(event) => void requestCode(event)}>
-      <label className="grid gap-2 font-semibold" htmlFor="login-email">{strings.loginEmail}
-        <input autoComplete="email" className="min-h-12 rounded-lg border border-line px-3 font-normal" id="login-email" name="email" onChange={(event) => setEmail(event.currentTarget.value)} required type="email" value={email} />
-      </label>
-      <button className="button button-primary" disabled={busy} type="submit">{strings.sendCode}</button>
-    </form> : <form className="mt-6 grid gap-4" onSubmit={(event) => void verifyCode(event)}>
-      <p aria-live="polite" className="text-slate-700" role="status">{strings.codeSent}</p>
-      <p className="text-sm text-slate-600">{strings.loginCodeHelp}</p>
-      <label className="grid gap-2 font-semibold" htmlFor="login-code">{strings.loginCode}
-        <input autoComplete="one-time-code" className="min-h-12 rounded-lg border border-line px-3 font-normal tracking-[0.25em]" id="login-code" inputMode="numeric" maxLength={6} name="code" onChange={(event) => setCode(event.currentTarget.value.replace(/\D/g, "").slice(0, 6))} pattern="[0-9]{6}" required value={code} />
-      </label>
-      <button className="button button-primary" disabled={busy || code.length !== 6} type="submit">{strings.verifyCode}</button>
-      <button className="min-h-11 justify-self-start text-sm font-semibold text-accent underline" disabled={busy} onClick={() => { setCodeRequested(false); setCode(""); setErrorMessage(null); }} type="button">{strings.sendCode}</button>
-    </form>}
-    {errorMessage !== null && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-warning" role="alert">{errorMessage}</p>}
-  </section>;
+  return (
+    <Card aria-labelledby="login-title" className="mx-auto mt-6 max-w-md p-6 sm:mt-10 sm:p-8">
+      <div className="flex flex-col items-center text-center">
+        <Mascot decorative pose="wave" size={96} />
+        <h1 className="mt-4 text-2xl font-bold tracking-tight text-ink" id="login-title">
+          {strings.loginTitle}
+        </h1>
+      </div>
+
+      {!codeRequested ? (
+        <form className="mt-6 grid gap-4" onSubmit={(event) => void requestCode(event)}>
+          <label className="grid gap-2 text-sm font-semibold text-ink" htmlFor="login-email">
+            {strings.loginEmail}
+            <input
+              autoComplete="email"
+              className="px-3.5 text-base font-normal"
+              id="login-email"
+              name="email"
+              onChange={(event) => setEmail(event.currentTarget.value)}
+              required
+              type="email"
+              value={email}
+            />
+          </label>
+          <Button className="w-full" disabled={busy} type="submit">
+            {strings.sendCode}
+          </Button>
+        </form>
+      ) : (
+        <form className="mt-6 grid gap-4" onSubmit={(event) => void verifyCode(event)}>
+          <InlineAlert live="polite" role="status" tone="ok">
+            {strings.codeSent}
+          </InlineAlert>
+          <p className="text-sm text-inkMuted">{strings.loginCodeHelp}</p>
+          <label className="grid gap-2 text-sm font-semibold text-ink" htmlFor="login-code">
+            {strings.loginCode}
+            <input
+              autoComplete="one-time-code"
+              className="px-3.5 text-center text-xl font-semibold tabular-nums tracking-[0.3em]"
+              id="login-code"
+              inputMode="numeric"
+              maxLength={6}
+              name="code"
+              onChange={(event) =>
+                setCode(event.currentTarget.value.replace(/\D/g, "").slice(0, 6))
+              }
+              pattern="[0-9]{6}"
+              required
+              type="text"
+              value={code}
+            />
+          </label>
+          <Button className="w-full" disabled={busy || code.length !== 6} type="submit">
+            {strings.verifyCode}
+          </Button>
+          <button
+            className="min-h-touch justify-self-center rounded-control px-3 text-sm font-semibold text-accent underline-offset-4 hover:underline disabled:opacity-55"
+            disabled={busy}
+            onClick={() => {
+              setCodeRequested(false);
+              setCode("");
+              setErrorMessage(null);
+            }}
+            type="button"
+          >
+            {strings.sendCode}
+          </button>
+        </form>
+      )}
+
+      {errorMessage !== null && (
+        <InlineAlert className="mt-4" role="alert" tone="warn">
+          {errorMessage}
+        </InlineAlert>
+      )}
+    </Card>
+  );
 }
 
 function safeReturnTo(value: string | null): string {

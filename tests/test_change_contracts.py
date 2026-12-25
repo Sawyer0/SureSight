@@ -27,10 +27,26 @@ _ALLOWED = (
     "set_camera_checks",
     "set_camera_virtual_sensors",
     "set_alert_preferences",
+    "set_package_wait_hours",
     "set_watch",
     "set_nightly_sweep",
     "set_storm_check",
 )
+
+
+def test_set_package_wait_hours_validates_range_and_type() -> None:
+    valid = validate_change_batch(
+        "holder",
+        [{"type": "set_package_wait_hours", "params": {"package_wait_hours": 2}}],
+    )
+    assert valid[0].kind == "set_package_wait_hours"
+    assert valid[0].params == {"package_wait_hours": 2}
+    for bad_value in (0, 25, -1, True, "2", 2.5):
+        with pytest.raises(ChangeValidationError):
+            validate_change_batch(
+                "holder",
+                [{"type": "set_package_wait_hours", "params": {"package_wait_hours": bad_value}}],
+            )
 
 
 def test_only_holder_owned_settings_are_available_for_change_requests() -> None:

@@ -24,6 +24,7 @@ _CALLER_OWNED_CHANGE_TYPES = frozenset(
         "set_camera_checks",
         "set_camera_virtual_sensors",
         "set_alert_preferences",
+        "set_package_wait_hours",
         "set_watch",
         "set_nightly_sweep",
         "set_storm_check",

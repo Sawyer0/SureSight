@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import html
 import json
+import logging
+import re
 from datetime import UTC, date, datetime
-from typing import Protocol
+from typing import Protocol, cast
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import UUID
@@ -15,9 +17,14 @@ from pydantic import BaseModel, ConfigDict
 
 from suresight_core.channels.delivery_types import Notification, ProviderReceipt
 from suresight_core.channels.provider_settings import DeliveryProviderSettings
+from suresight_core.redaction import redact_sensitive_data
 
 _RESEND_EMAILS_URL = "https://api.resend.com/emails"
+_RESEND_USER_AGENT = "suresight/1.0 (+https://suresight.app)"
 _EMAIL_CAP = 100
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
+_RESEND_ERROR_READ_BYTES = 4096
+logger = logging.getLogger(__name__)
 
 
 class HttpTransport(Protocol):
@@ -114,6 +121,30 @@ class ResendEmailProvider:
         subject, text_body, html_body = render_account_deletion_confirmation()
         return self._send_email(target, subject, text_body, html_body)
 
+    def send_waitlist_confirmation(
+        self,
+        email: str,
+        unsubscribe_url: str,
+        connection: Connection[tuple[object, ...]],
+        daily_cap: int,
+        usage_day: date | None = None,
+    ) -> ProviderReceipt:
+        """Send a waitlist confirmation using an isolated cap enforced in all environments."""
+        target = email.strip().lower()
+        if not _valid_email(target):
+            raise ValueError("Waitlist email address is invalid")
+        if daily_cap <= 0:
+            raise ValueError("daily_cap must be positive")
+        if not unsubscribe_url.strip():
+            raise ValueError("unsubscribe_url is required")
+        if _is_suppressed(connection, target):
+            return ProviderReceipt("failed", error_code="email_suppressed")
+        day = usage_day if usage_day is not None else datetime.now(UTC).date()
+        if not _reserve_daily_cap_for_provider(connection, "resend_waitlist", day, daily_cap):
+            return ProviderReceipt("failed", error_code="resend_daily_cap")
+        subject, text_body, html_body = render_waitlist_confirmation(unsubscribe_url)
+        return self._send_email(target, subject, text_body, html_body)
+
     def _send_email(
         self, target: str, subject: str, text_body: str, html_body: str
     ) -> ProviderReceipt:
@@ -133,10 +164,18 @@ class ResendEmailProvider:
                 {
                     "Authorization": f"Bearer {self._api_key}",
                     "Content-Type": "application/json",
+                    "User-Agent": _RESEND_USER_AGENT,
                 },
                 payload,
             )
-        except (HTTPError, URLError, TimeoutError, RuntimeError):
+        except HTTPError as error:
+            logger.warning("resend_http_error", extra=_safe_resend_error_extra(error))
+            return ProviderReceipt("failed", error_code="email_provider_error")
+        except (URLError, TimeoutError, RuntimeError) as error:
+            logger.warning(
+                "resend_transport_error",
+                extra={"error_type": type(error).__name__},
+            )
             return ProviderReceipt("failed", error_code="email_provider_error")
         return _provider_receipt(response)
 
@@ -192,6 +231,43 @@ def render_account_deletion_confirmation() -> tuple[str, str, str]:
     )
 
 
+def render_waitlist_confirmation(unsubscribe_url: str) -> tuple[str, str, str]:
+    """Render the locked SureSight waitlist confirmation email with escaped links."""
+    subject = "Your SureSight spot is saved, plus a free week"
+    title = "You're on the SureSight waitlist"
+    opening = "Thanks for joining! When your spot opens, your first 7 days of SureSight are free."
+    checkup_heading = "A 2-minute check to keep your cameras in view"
+    checks = (
+        "Open the Ring app after dark and look at each camera. "
+        "If you can't make out your porch, a nearby light can help.",
+        "Make sure each camera still points where you want it. "
+        "A bumped doorbell can lose sight of your whole porch.",
+        "Look at the battery on any battery camera. "
+        "A camera with a dead battery can't see a thing.",
+    )
+    closing = (
+        "Once you're in, Pip runs these checks for you and lets you know when a camera loses its "
+        "view or a package has been waiting too long."
+    )
+    disclaimer = "SureSight helps keep your Ring cameras in view. It isn't an emergency service."
+    safe_url = html.escape(unsubscribe_url, quote=True)
+    text_checks = "\n".join(f"- {item}" for item in checks)
+    html_checks = "".join(f"<li>{html.escape(item)}</li>" for item in checks)
+    text_body = (
+        f"{title}\n\n{opening}\n\n{checkup_heading}\n{text_checks}\n\n{closing}\n\n"
+        f"Changed your mind? You can leave the waitlist here: {unsubscribe_url}\n\n{disclaimer}"
+    )
+    html_body = (
+        f"<main><h1>{html.escape(title)}</h1><p>{html.escape(opening)}</p>"
+        f"<h2>{html.escape(checkup_heading)}</h2><ul>{html_checks}</ul>"
+        f"<p>{html.escape(closing)}</p>"
+        f'<p>Changed your mind? You can leave the waitlist here: <a href="{safe_url}">'
+        f"{safe_url}</a></p>"
+        f"<p>{html.escape(disclaimer)}</p></main>"
+    )
+    return subject, text_body, html_body
+
+
 def _valid_email(address: str) -> bool:
     local_part, separator, domain = address.partition("@")
     return bool(separator and local_part and domain and "@" not in domain and " " not in address)
@@ -220,16 +296,50 @@ def _is_suppressed(connection: Connection[tuple[object, ...]], address: str) -> 
 
 
 def _reserve_daily_cap(connection: Connection[tuple[object, ...]], day: date) -> bool:
+    return _reserve_daily_cap_for_provider(connection, "resend", day, _EMAIL_CAP)
+
+
+def _reserve_daily_cap_for_provider(
+    connection: Connection[tuple[object, ...]], provider: str, day: date, cap: int
+) -> bool:
     row = connection.execute(
         """INSERT INTO app.email_provider_daily_caps (provider, usage_day, sent_count)
-           VALUES ('resend', %s, 1)
+           VALUES (%s, %s, 1)
            ON CONFLICT (provider, usage_day)
            DO UPDATE SET sent_count = app.email_provider_daily_caps.sent_count + 1
            WHERE app.email_provider_daily_caps.sent_count < %s
            RETURNING sent_count""",
-        (day, _EMAIL_CAP),
+        (provider, day, cap),
     ).fetchone()
     return row is not None
+
+
+def _safe_resend_error_extra(error: HTTPError) -> dict[str, object]:
+    """Extract safe Resend error metadata without echoing email addresses or newlines."""
+    try:
+        raw_text = error.read(_RESEND_ERROR_READ_BYTES).decode("utf-8", errors="replace")
+    except OSError:
+        raw_text = ""
+    finally:
+        error.close()
+    extra: dict[str, object] = {"status": error.code}
+    if not raw_text:
+        return extra
+    try:
+        parsed: object = json.loads(raw_text)
+    except ValueError:
+        cleaned = _CONTROL_CHARS.sub(" ", raw_text).strip()
+        extra["body"] = str(redact_sensitive_data(cleaned))[:300]
+        return extra
+    if isinstance(parsed, dict):
+        fields = cast(dict[str, object], parsed)
+        error_name = fields.get("name")
+        if isinstance(error_name, str) and error_name:
+            extra["error_name"] = _CONTROL_CHARS.sub(" ", error_name).strip()[:80]
+        status_code = fields.get("statusCode")
+        if isinstance(status_code, int) and not isinstance(status_code, bool):
+            extra["error_status_code"] = status_code
+    return extra
 
 
 def _provider_receipt(response: bytes) -> ProviderReceipt:
