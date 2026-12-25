@@ -334,6 +334,7 @@ def test_waitlist_rate_limits_turnstile_failure_and_email_failure(monkeypatch: A
     )
     assert rejected.status_code == 400
     assert fresh_store.rows_by_email == {}
+    assert not any(scope == "waitlist_email" for scope, _, _ in fresh_store.rate_limits)
 
 
 def test_waitlist_survey_token_validation_and_unsubscribe_400(monkeypatch: Any) -> None:

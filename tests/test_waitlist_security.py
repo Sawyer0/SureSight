@@ -151,6 +151,34 @@ def test_verify_turnstile_token_fails_closed_with_bounded_timeout() -> None:
 
     assert not verify_turnstile_token("tok", "sec", "198.51.100.1", post_fn=bad_json_post)
 
+    def hostname_action_post(
+        _url: str, _headers: dict[str, str], _body: bytes, _timeout: float
+    ) -> bytes:
+        return b'{"success": true, "hostname": "suresight.app", "action": "waitlist"}'
+
+    assert verify_turnstile_token(
+        "tok",
+        "sec",
+        "198.51.100.1",
+        post_fn=hostname_action_post,
+        expected_hostname="suresight.app",
+        expected_action="waitlist",
+    )
+    assert not verify_turnstile_token(
+        "tok",
+        "sec",
+        "198.51.100.1",
+        post_fn=hostname_action_post,
+        expected_hostname="evil.example",
+    )
+    assert not verify_turnstile_token(
+        "tok",
+        "sec",
+        "198.51.100.1",
+        post_fn=hostname_action_post,
+        expected_action="other",
+    )
+
 
 def test_noop_survey_tokens_and_purpose_digests() -> None:
     key = b"a" * 32

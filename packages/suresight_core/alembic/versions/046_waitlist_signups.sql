@@ -52,4 +52,7 @@ ALTER TABLE app.email_provider_daily_caps
 
 ALTER TABLE app.email_provider_daily_caps
     ADD CONSTRAINT email_provider_daily_caps_sent_count_check
-    CHECK (sent_count >= 0);
+    CHECK (
+        (provider = 'resend' AND sent_count BETWEEN 0 AND 100)
+        OR (provider = 'resend_waitlist' AND sent_count >= 0)
+    );

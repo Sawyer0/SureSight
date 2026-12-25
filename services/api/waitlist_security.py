@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Literal, cast
@@ -19,6 +20,7 @@ from fastapi import HTTPException, Request
 from services.api.login_challenges import private_digest
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+logger = logging.getLogger(__name__)
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 TurnstilePost = Callable[[str, dict[str, str], bytes, float], bytes]
 
@@ -30,7 +32,11 @@ _WAITLIST_ALLOW_HEADERS = "Accept, Content-Type"
 
 
 def waitlist_client_ip(request: Request, trusted_proxies: tuple[IPNetwork, ...]) -> str:
-    """Resolve client IP from forwarded headers strictly when the peer is a trusted proxy."""
+    """Resolve client IP from forwarded headers strictly when the peer is a trusted proxy.
+
+    Security assumption: every IP/CIDR configured in ``trusted_proxies`` must strip or
+    overwrite client-supplied ``CF-Connecting-IP`` headers before forwarding traffic.
+    """
     if request.client is None or not request.client.host:
         raise HTTPException(status_code=400, detail="Source IP is unavailable")
     direct_host = request.client.host
@@ -66,8 +72,10 @@ def verify_turnstile_token(
     remote_ip: str,
     timeout_seconds: float = 5.0,
     post_fn: TurnstilePost | None = None,
+    expected_hostname: str | None = None,
+    expected_action: str | None = None,
 ) -> bool:
-    """Verify a Cloudflare Turnstile token with a bounded timeout, failing closed."""
+    """Verify a Cloudflare Turnstile token with bounded timeout and optional claim checks."""
     if timeout_seconds <= 0:
         raise ValueError("timeout_seconds must be positive")
     if not token or not token.strip() or not secret_key:
@@ -84,10 +92,46 @@ def verify_turnstile_token(
     sender = post_fn or _post_form
     try:
         raw_response = sender(_TURNSTILE_VERIFY_URL, headers, body, bounded_timeout)
-        payload = json.loads(raw_response.decode("utf-8"))
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError, RuntimeError):
+    except (HTTPError, URLError, TimeoutError, OSError, RuntimeError) as error:
+        logger.warning(
+            "turnstile_verify_transport_error",
+            extra={"error_type": type(error).__name__},
+        )
         return False
-    return isinstance(payload, dict) and cast(dict[str, object], payload).get("success") is True
+    try:
+        payload = json.loads(raw_response.decode("utf-8"))
+    except ValueError:
+        logger.warning("turnstile_verify_invalid_json")
+        return False
+    if not isinstance(payload, dict):
+        logger.warning("turnstile_verify_invalid_payload")
+        return False
+    data = cast(dict[str, object], payload)
+    if data.get("success") is not True:
+        return False
+    return _turnstile_claims_match(data, expected_hostname, expected_action)
+
+
+def _turnstile_claims_match(
+    data: dict[str, object],
+    expected_hostname: str | None,
+    expected_action: str | None,
+) -> bool:
+    """Validate optional Turnstile hostname and action claims to stop token replay."""
+    if expected_hostname is not None:
+        actual_hostname = data.get("hostname")
+        if (
+            not isinstance(actual_hostname, str)
+            or actual_hostname.strip().lower() != expected_hostname.strip().lower()
+        ):
+            logger.warning("turnstile_verify_hostname_mismatch")
+            return False
+    if expected_action is not None:
+        actual_action = data.get("action")
+        if not isinstance(actual_action, str) or actual_action != expected_action:
+            logger.warning("turnstile_verify_action_mismatch")
+            return False
+    return True
 
 
 def waitlist_token_digest(
