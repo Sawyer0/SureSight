@@ -6,6 +6,7 @@ import { api, type AuthMe } from "@/lib/api";
 import { PushNotificationsPanel } from "@/components/PushNotificationsPanel";
 import { ConditionAlertSettings } from "@/components/ConditionAlertSettings";
 import { ThemeToggle } from "@/components/shell/ThemeToggle";
+import { SessionActions } from "@/components/SessionActions";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { InlineAlert } from "@/components/ui/InlineAlert";
@@ -268,6 +269,11 @@ export function SettingsView() {
           </div>
         </div>
       </section>
+
+      {/* Mobile sign out (desktop lives at bottom of left rail) */}
+      <div className="border-t border-line pt-5 md:hidden">
+        <SessionActions />
+      </div>
     </div>
   );
 }

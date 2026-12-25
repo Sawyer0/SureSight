@@ -38,12 +38,39 @@ function hidesBottomTabs(pathname: string): boolean {
   return pathname === "/login" || pathname.startsWith("/confirm/");
 }
 
+function BrandLockup() {
+  return (
+    <Link
+      className="inline-flex min-h-touch items-center gap-2.5 text-lg font-bold tracking-tight text-ink no-underline"
+      href="/"
+    >
+      <span
+        aria-hidden="true"
+        className="inline-block h-9 w-9 shrink-0 overflow-hidden rounded-control border border-line bg-[#FAF8F5] shadow-sm"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          alt=""
+          className="block h-[142%] w-[142%] max-w-none translate-y-[8%] object-cover object-[50%_24%]"
+          height={36}
+          src="/icons/icon-192.png"
+          width={36}
+        />
+      </span>
+      <span>
+        Sure<span className="text-accent">Sight</span>
+      </span>
+    </Link>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   const showMobileTabs = !hidesBottomTabs(pathname);
+  const showDesktopRail = !hidesBottomTabs(pathname);
 
   return (
-    <div className="min-h-dvh bg-bg text-ink">
+    <div className="min-h-dvh bg-bg text-ink md:flex">
       <a
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-accent focus:px-4 focus:py-3 focus:font-semibold focus:text-accentInk"
         href="#main-content"
@@ -51,89 +78,76 @@ export function AppShell({ children }: { children: ReactNode }) {
         {strings.skipToContent}
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-line/70 bg-bg/90 backdrop-blur-sm">
-        <div className="page-shell flex min-h-16 items-center justify-between gap-4">
-          <Link
-            className="inline-flex min-h-touch items-center gap-2.5 text-lg font-bold tracking-tight text-ink no-underline"
-            href="/"
-          >
-            <span
-              aria-hidden="true"
-              className="inline-block h-9 w-9 shrink-0 overflow-hidden rounded-control border border-line bg-[#FAF8F5] shadow-sm"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                alt=""
-                className="block h-[142%] w-[142%] max-w-none translate-y-[8%] object-cover object-[50%_24%]"
-                height={36}
-                src="/icons/icon-192.png"
-                width={36}
-              />
-            </span>
-            <span>
-              Sure<span className="text-accent">Sight</span>
-            </span>
-          </Link>
+      {/* Desktop: seamless open-canvas left rail (no bg box, no border line) */}
+      {showDesktopRail && (
+        <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col px-5 pb-6 pt-7 md:flex">
+          <div className="px-2">
+            <BrandLockup />
+          </div>
 
-          <nav
-            aria-label={strings.mainNavLabel}
-            className="hidden items-center gap-1 md:flex"
-          >
+          <nav aria-label={strings.mainNavLabel} className="mt-8 flex flex-col gap-1">
             {DESKTOP_NAV.map((item) => {
               const active = isRouteActive(pathname, item.href);
               return (
                 <Link
                   key={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex min-h-touch items-center gap-2 rounded-control px-3 text-sm font-semibold no-underline transition-colors pressable ${
+                  className={`inline-flex min-h-touch items-center gap-3 rounded-pill px-3.5 text-sm font-semibold no-underline transition-colors pressable ${
                     active
                       ? "bg-accentSoft text-accent"
                       : "text-inkMuted hover:bg-surfaceSubtle hover:text-ink"
                   }`}
                   href={item.href}
                 >
+                  <Icon name={item.icon} size={18} />
                   <span>{item.label}</span>
                 </Link>
               );
             })}
           </nav>
 
-          <div className="flex shrink-0 items-center">
+          <div className="mt-auto px-1 pt-6">
             <SessionActions />
           </div>
-        </div>
-      </header>
+        </aside>
+      )}
 
-      <div className={showMobileTabs ? "safe-main-pad" : "pb-10"} id="main-content">
-        {children}
+      <div className="min-w-0 flex-1">
+        {/* Mobile (and focus screens without rail): non-sticky centered brand mark */}
+        <header
+          className={`flex items-center justify-center px-4 pt-5 pb-1 ${
+            showDesktopRail ? "md:hidden" : "md:pt-8"
+          }`}
+        >
+          <BrandLockup />
+        </header>
+
+        <div className={showMobileTabs ? "safe-main-pad" : "pb-10"} id="main-content">
+          {children}
+        </div>
       </div>
 
+      {/* Mobile: floating bottom pill dock */}
       {showMobileTabs && (
         <nav
           aria-label={strings.mainNavLabel}
-          className="safe-bottom-nav fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface shadow-nav md:hidden"
+          className="safe-floating-dock fixed inset-x-4 z-30 mx-auto max-w-md rounded-pill border border-line bg-surface/90 p-1.5 shadow-nav backdrop-blur-md md:hidden"
         >
-          <ul className="mx-auto grid max-w-lg grid-cols-4 gap-1 px-1 pt-1">
+          <ul className="grid grid-cols-4 gap-1">
             {MOBILE_TABS.map((item) => {
               const active = isRouteActive(pathname, item.href);
               return (
                 <li key={item.href}>
                   <Link
                     aria-current={active ? "page" : undefined}
-                    className={`relative flex min-h-touch flex-col items-center justify-center gap-0.5 rounded-control px-2 py-1.5 text-xs font-semibold no-underline transition-colors ${
+                    className={`flex min-h-touch flex-col items-center justify-center gap-0.5 rounded-pill px-2 py-1.5 text-[11px] font-semibold no-underline transition-colors pressable ${
                       active
-                        ? "text-accent"
-                        : "text-inkMuted hover:bg-surfaceSubtle hover:text-ink"
+                        ? "bg-accentSoft text-accent"
+                        : "text-inkMuted hover:text-ink"
                     }`}
                     href={item.href}
                   >
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-x-3 top-0 h-0.5 rounded-pill bg-accent"
-                      />
-                    )}
-                    <Icon name={item.icon} size={20} />
+                    <Icon name={item.icon} size={19} />
                     <span>{item.mobileLabel}</span>
                   </Link>
                 </li>
