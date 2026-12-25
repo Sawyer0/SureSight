@@ -27,6 +27,10 @@ _RESEND_ERROR_READ_BYTES = 4096
 logger = logging.getLogger(__name__)
 
 
+class ResendInvalidResponseError(RuntimeError):
+    """A successful provider response could not be decoded as a receipt."""
+
+
 class HttpTransport(Protocol):
     """Synchronous HTTP boundary for provider calls and deterministic tests."""
 
@@ -168,6 +172,13 @@ class ResendEmailProvider:
                 },
                 payload,
             )
+            return _provider_receipt(response)
+        except ResendInvalidResponseError as error:
+            logger.warning(
+                "resend_invalid_response",
+                extra={"error_type": type(error).__name__},
+            )
+            return ProviderReceipt("failed", error_code="email_provider_error")
         except HTTPError as error:
             logger.warning("resend_http_error", extra=_safe_resend_error_extra(error))
             return ProviderReceipt("failed", error_code="email_provider_error")
@@ -177,7 +188,6 @@ class ResendEmailProvider:
                 extra={"error_type": type(error).__name__},
             )
             return ProviderReceipt("failed", error_code="email_provider_error")
-        return _provider_receipt(response)
 
     def status(self, provider_message_id: str) -> ProviderReceipt:
         """Avoid resending an email when provider outcome cannot be checked safely."""
@@ -346,7 +356,7 @@ def _provider_receipt(response: bytes) -> ProviderReceipt:
     try:
         payload = ResendSendResponse.model_validate_json(response)
     except ValueError as error:
-        raise RuntimeError("Resend returned invalid JSON") from error
+        raise ResendInvalidResponseError("Resend returned invalid JSON") from error
     return ProviderReceipt("sent", provider_message_id=payload.id)
 
 

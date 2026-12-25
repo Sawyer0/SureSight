@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -34,6 +35,7 @@ class RingApiState:
 
     statuses: list[int] = field(default_factory=list[int])
     headers: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
+    response_body: object = field(default_factory=lambda: {"ok": True})
 
 
 @pytest.fixture
@@ -45,7 +47,7 @@ def ring_api() -> Iterator[tuple[str, RingApiState]]:
         def do_GET(self) -> None:
             state.headers.append({key.lower(): value for key, value in self.headers.items()})
             status = state.statuses.pop(0) if state.statuses else 200
-            response = json.dumps({"ok": True}).encode("utf-8")
+            response = json.dumps(state.response_body).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(response)))
@@ -103,10 +105,13 @@ def _client(
 def test_ring_client_sends_required_headers_and_retries_transient_status(
     suresight_test_keys: SureSightTestKeys,
     ring_api: tuple[str, RingApiState],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Transient 5xx responses retry with bounded jitter and required headers."""
+    caplog.set_level(logging.INFO, logger="suresight_core.ring.client")
     endpoint, state = ring_api
     state.statuses = [503]
+    state.response_body = {"data": {"type": "devices"}}
     waits: list[float] = []
     link_id = uuid4()
     settings = _settings(suresight_test_keys, endpoint)
@@ -117,14 +122,26 @@ def test_ring_client_sends_required_headers_and_retries_transient_status(
         lambda requested_link: "ring-access" if requested_link == link_id else "",
         sleep=waits.append,
         jitter=lambda lower, upper: upper,
-    ).request_json("GET", "/v1/devices")
+    ).request_json("GET", "/v1/devices?access_token=must-not-log")
 
-    assert response == {"ok": True}
+    assert response == {"data": {"type": "devices"}}
     assert len(state.headers) == 2
     assert state.headers[0]["authorization"] == "Bearer ring-access"
     assert state.headers[0]["user-agent"] == "SureSight-Test/0.1.0"
     assert state.headers[0]["hardware_id"] == str(settings.hardware_id)
     assert waits == [0.01]
+    ring_records = [
+        record
+        for record in caplog.records
+        if record.getMessage() in {"ring_api_http_error", "ring_api_request"}
+    ]
+    assert len(ring_records) == 2
+    assert all(getattr(record, "path", None) == "/v1/devices" for record in ring_records)
+    assert {getattr(record, "status", None) for record in ring_records} == {200, 503}
+    successful_call = next(
+        record for record in ring_records if record.getMessage() == "ring_api_request"
+    )
+    assert getattr(successful_call, "item_count", None) == 1
 
 
 def test_ring_client_refreshes_request_headers_for_each_retry(
@@ -221,6 +238,8 @@ def test_oauth_authorization_code_exchange_uses_oauth_client_module(
     requests: list[Request] = []
 
     class Response:
+        status = 200
+
         def __enter__(self) -> Response:
             return self
 

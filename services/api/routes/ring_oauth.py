@@ -214,9 +214,9 @@ class RingOAuthRoutes:
                     device_id=camera.ring_device_id,
                     name=camera.name,
                     location_id=camera.location_id,
+                    subscription_covered=camera.ring_device_id in covered,
                 )
                 for camera in location_candidates
-                if camera.ring_device_id in covered
             ]
             logger.info(
                 "ring_candidates_filtered",
@@ -234,6 +234,11 @@ class RingOAuthRoutes:
         except HTTPException:
             raise
         except SureSightError as error:
+            if error.code == "RING_ACCOUNT_MISMATCH":
+                raise HTTPException(
+                    status_code=409,
+                    detail="This home is linked to a different Ring account.",
+                ) from error
             logger.warning(
                 "ring_candidates_upstream_failed",
                 extra={"error_code": error.code},
@@ -376,15 +381,18 @@ class RingOAuthRoutes:
             discovery_client = ring_client_with_access_token(
                 self.ring_settings, staged_access, context.link_id
             )
-            candidates, subscriptions = await run_in_threadpool(
-                _load_camera_candidates, discovery_client
-            )
-            covered = subscriptions.covered_camera_ids(candidates)
+            candidates, _ = await run_in_threadpool(_load_camera_candidates, discovery_client)
             available_ids = {camera.ring_device_id for camera in candidates}
-            if not camera_ids.issubset(covered) or not camera_ids.issubset(available_ids):
+            selected = tuple(camera for camera in candidates if camera.ring_device_id in camera_ids)
+            selected_locations = {camera.location_id for camera in selected}
+            if (
+                not camera_ids.issubset(available_ids)
+                or len(selected) != len(camera_ids)
+                or len(selected_locations) != 1
+            ):
                 raise HTTPException(
                     status_code=422,
-                    detail="Select cameras covered by an active Ring subscription",
+                    detail="Select cameras from one Ring location",
                 )
             cameras = await run_in_threadpool(
                 discover_cameras,
@@ -423,6 +431,13 @@ class RingOAuthRoutes:
                 raise RuntimeError("Ring integration completion job was not claimable")
         except HTTPException:
             raise
+        except SureSightError as error:
+            if error.code == "RING_ACCOUNT_MISMATCH":
+                raise HTTPException(
+                    status_code=409,
+                    detail="This home is linked to a different Ring account.",
+                ) from error
+            raise HTTPException(status_code=error.http_status, detail=error.safe_message) from error
         except ValueError as error:
             raise HTTPException(status_code=422, detail="Ring link selection is invalid") from error
         except UniqueViolation as error:
@@ -585,6 +600,17 @@ def _resolve_candidates_client(
         context.token.key_version,
         context.token.access_token_enc,
     )
+    logger.info(
+        "ring_candidates_token_context",
+        extra={
+            "token_source": "matched_nonce_exchange",
+            "location_scope": (
+                "nonce_token_location"
+                if context.token.ring_location_id is not None
+                else "account_locations"
+            ),
+        },
+    )
     return (
         ring_client_with_access_token(ring_settings, access, context.link_id),
         context.token.ring_location_id,
@@ -637,6 +663,10 @@ def _active_candidates_client(
     """Load the already-active Ring link client for idempotent candidate retries."""
     link_id, location_id, client = _active_ring_client(settings, ring_settings, home_id, user_id)
     del link_id
+    logger.info(
+        "ring_candidates_token_context",
+        extra={"token_source": "active_link_refreshed_token", "location_scope": "active_link"},
+    )
     return client, location_id
 
 

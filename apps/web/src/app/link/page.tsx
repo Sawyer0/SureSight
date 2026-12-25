@@ -10,10 +10,14 @@ import { Mascot } from "@/components/ui/Mascot";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { strings } from "@/strings";
 
-type CameraOption = { device_id: string; name: string; location_id: string };
+type CameraOption = {
+  device_id: string;
+  name: string;
+  location_id: string;
+  subscription_covered: boolean;
+};
 type ManagedCameraOption = CameraOption & {
   added_to_suresight: boolean;
-  subscription_covered: boolean;
 };
 
 export default function LinkPage() {
@@ -48,6 +52,7 @@ function LinkPageContent() {
   const canUseEmailFallback = time !== null && nonce !== null && nonce.length > 0;
   const [homeId, setHomeId] = useState<string | null>(null);
   const [cameras, setCameras] = useState<CameraOption[]>([]);
+  const [camerasLoaded, setCamerasLoaded] = useState(false);
   const [managedCameras, setManagedCameras] = useState<ManagedCameraOption[]>([]);
   const [notConnected, setNotConnected] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -89,12 +94,14 @@ function LinkPageContent() {
       setError(strings.ringSelectionMissing);
       return () => { active = false; };
     }
+    setCamerasLoaded(false);
     void api.ringPasswordlessSession(time, nonce).then(() => api.homeStatus()).then((status) => {
       if (!active) return;
       setHomeId(status.homeId);
       return api.ringCameraCandidates(status.homeId, time, nonce).then((result) => {
         if (!active) return;
         setCameras(result.cameras);
+        setCamerasLoaded(true);
         const firstLocation = result.cameras[0]?.location_id;
         setSelected(result.cameras
           .filter((camera) => camera.location_id === firstLocation)
@@ -207,8 +214,11 @@ function LinkPageContent() {
           <div className="mt-10 border-t border-line pt-7">
             <h2 className="text-xl font-bold text-ink">{strings.ringSelectionTitle}</h2>
             <p className="mt-1.5 text-sm text-inkMuted">{strings.ringSelectionOneLocation}</p>
-            {cameras.length === 0 && !error && (
+            {cameras.length === 0 && !error && !camerasLoaded && (
               <p className="mt-3 text-sm text-inkMuted">{strings.ringSelectionLoading}</p>
+            )}
+            {cameras.length === 0 && !error && camerasLoaded && (
+              <p className="mt-3 text-sm text-inkMuted">{strings.ringSelectionNoCameras}</p>
             )}
             <fieldset className="mt-4 divide-y divide-line" disabled={busy || complete}>
               <legend className="sr-only">{strings.ringSelectionTitle}</legend>
@@ -235,7 +245,14 @@ function LinkPageContent() {
                     }
                     type="checkbox"
                   />
-                  <span>{camera.name}</span>
+                  <span>
+                    {camera.name}
+                    {!camera.subscription_covered && (
+                      <span className="mt-1 block text-sm font-normal text-inkMuted">
+                        {strings.ringSelectionUncovered}
+                      </span>
+                    )}
+                  </span>
                 </label>
               ))}
             </fieldset>

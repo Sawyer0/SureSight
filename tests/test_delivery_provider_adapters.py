@@ -436,18 +436,27 @@ def test_resend_waitlist_rejects_non_positive_cap_and_invalid_email() -> None:
 def test_resend_provider_logs_http_error_status_and_truncated_body(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    error_body = b"cloudflare-block-\nperson@example.test-" + (b"x" * 350)
+    error_body = b"cloudflare-block-\nperson@example.test-" + (b"x" * 6000)
+    provider_errors: list[HTTPError] = []
+    requested_sizes: list[int] = []
+
+    class TrackingBody(BytesIO):
+        def read(self, size: int | None = -1) -> bytes:
+            requested_sizes.append(-1 if size is None else size)
+            return super().read(size)
 
     class FailingHttpTransport:
         def post(self, url: str, headers: dict[str, str], body: bytes) -> bytes:
             del url, headers, body
-            raise HTTPError(
+            error = HTTPError(
                 "https://api.resend.com/emails",
                 403,
                 "Forbidden",
                 Message(),
-                BytesIO(error_body),
+                TrackingBody(error_body),
             )
+            provider_errors.append(error)
+            raise error
 
     settings = DeliveryProviderSettings(
         environment="production",
@@ -471,6 +480,9 @@ def test_resend_provider_logs_http_error_status_and_truncated_body(
     assert len(logged_body) == 300
     assert "person@example.test" not in logged_body
     assert "test-key" not in logged_body
+    assert provider_errors[0].fp is not None
+    assert provider_errors[0].fp.closed
+    assert requested_sizes == [4096]
 
 
 def test_resend_provider_logs_safe_json_error_fields_without_message(
@@ -541,3 +553,30 @@ def test_resend_provider_logs_transport_error_type(
     assert receipt.error_code == "email_provider_error"
     record = next(item for item in caplog.records if item.getMessage() == "resend_transport_error")
     assert record.__dict__["error_type"] == "URLError"
+
+
+def test_resend_provider_logs_invalid_success_receipt_separately(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class InvalidReceiptTransport:
+        def post(self, url: str, headers: dict[str, str], body: bytes) -> bytes:
+            del url, headers, body
+            return b"not-json"
+
+    settings = DeliveryProviderSettings(
+        environment="production",
+        email_provider="resend",
+        resend_api_key=SecretStr("test-key"),
+        resend_from="SureSight <updates@example.test>",
+    )
+    provider = ResendEmailProvider(settings, InvalidReceiptTransport())
+    connection = cast(Connection[tuple[object, ...]], FakeConnection())
+
+    with caplog.at_level("WARNING", logger="suresight_core.channels.resend_provider"):
+        receipt = provider.send_code("person@example.test", "123456", connection)
+
+    assert receipt.state == "failed"
+    assert receipt.error_code == "email_provider_error"
+    record = next(item for item in caplog.records if item.getMessage() == "resend_invalid_response")
+    assert record.__dict__["error_type"] == "ResendInvalidResponseError"
+    assert not any(item.getMessage() == "resend_transport_error" for item in caplog.records)
