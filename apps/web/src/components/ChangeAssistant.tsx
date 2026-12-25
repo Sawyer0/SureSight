@@ -2,6 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import { api, type AgentCard } from "@/lib/api";
+import { Card } from "@/components/ui/Card";
+import { Button, buttonClasses } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { strings } from "@/strings";
 
 type ChangeAssistantProps = { homeId: string };
@@ -45,28 +49,77 @@ export function ChangeAssistant({ homeId }: ChangeAssistantProps) {
     }
   }
 
-  return <section className="card p-6 sm:col-span-2" aria-labelledby="change-assistant-title">
-    <h2 id="change-assistant-title" className="text-xl font-bold">{strings.changeAssistantTitle}</h2>
-    <p className="mt-2 text-slate-600">{strings.changeAssistantDescription}</p>
-    <form className="mt-4 grid gap-3" onSubmit={(event) => { void requestChange(event); }}>
-      <label className="grid gap-2 font-semibold" htmlFor="change-request">
-        {strings.changeAssistantInput}
-        <textarea id="change-request" className="min-h-24 rounded-xl border border-slate-300 p-3 font-normal"
-          maxLength={8000} required value={message} onChange={(event) => setMessage(event.target.value)} />
-      </label>
-      <button className="button button-primary justify-self-start" disabled={busy || message.trim() === ""} type="submit">
-        {busy ? strings.changeAssistantWorking : strings.changeAssistantSend}
-      </button>
-    </form>
-    {busy && <p className="mt-3" role="status" aria-live="polite">{strings.changeAssistantWorking}</p>}
-    {failed && <p className="mt-3 text-warning" role="status" aria-live="assertive">{strings.changeAssistantError}</p>}
-    {card !== null && <article className="mt-4 rounded-xl bg-paper p-4" aria-live="polite">
-      <p>{card.message}</p>
-      <p className="mt-2 text-sm text-slate-600">{card.status.replaceAll("_", " ")}</p>
-      {card.media_url !== null && <a className="mt-2 inline-block underline" href={card.media_url}>{strings.liveSnapshotAlt}</a>}
-    </article>}
-    {confirmationUrl !== null && <a className="button button-secondary mt-4" href={confirmationUrl}>
-      {strings.changeAssistantLink}
-    </a>}
-  </section>;
+  return (
+    <Card
+      aria-labelledby="change-assistant-title"
+      className="p-5 sm:col-span-2"
+      subtle
+    >
+      <div className="flex items-center gap-2.5">
+        <Icon className="text-accent" name="sparkles" size={20} />
+        <h2 className="text-lg font-bold text-ink" id="change-assistant-title">
+          {strings.changeAssistantTitle}
+        </h2>
+      </div>
+      <p className="mt-2 text-sm leading-6 text-inkMuted">{strings.changeAssistantDescription}</p>
+      <form
+        className="mt-4 grid gap-3"
+        onSubmit={(event) => {
+          void requestChange(event);
+        }}
+      >
+        <label className="grid gap-2 text-sm font-semibold text-ink" htmlFor="change-request">
+          {strings.changeAssistantInput}
+          <textarea
+            className="min-h-24 p-3.5 text-base font-normal"
+            id="change-request"
+            maxLength={8000}
+            onChange={(event) => setMessage(event.target.value)}
+            required
+            value={message}
+          />
+        </label>
+        <Button
+          className="justify-self-start"
+          disabled={busy || message.trim() === ""}
+          type="submit"
+          variant="primary"
+        >
+          {busy ? strings.changeAssistantWorking : strings.changeAssistantSend}
+        </Button>
+      </form>
+      {busy && (
+        <p aria-live="polite" className="mt-3 text-sm text-inkMuted" role="status">
+          {strings.changeAssistantWorking}
+        </p>
+      )}
+      {failed && (
+        <InlineAlert className="mt-3" live="assertive" role="status" tone="warn">
+          {strings.changeAssistantError}
+        </InlineAlert>
+      )}
+      {card !== null && (
+        <article
+          aria-live="polite"
+          className="mt-4 rounded-control border border-line bg-surface p-4"
+        >
+          <p className="text-ink">{card.message}</p>
+          <p className="mt-2 text-sm text-inkMuted">{card.status.replaceAll("_", " ")}</p>
+          {card.media_url !== null && (
+            <a
+              className="mt-2 inline-block text-sm font-semibold text-accent underline underline-offset-4"
+              href={card.media_url}
+            >
+              {strings.liveSnapshotAlt}
+            </a>
+          )}
+        </article>
+      )}
+      {confirmationUrl !== null && (
+        <a className={buttonClasses("secondary", "mt-4")} href={confirmationUrl}>
+          {strings.changeAssistantLink}
+        </a>
+      )}
+    </Card>
+  );
 }

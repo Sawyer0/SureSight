@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PackageWaitingClear } from "@/components/PackageWaitingClear";
 
 const apiMocks = vi.hoisted(() => ({ clearPackageWaiting: vi.fn() }));
-vi.mock("@/lib/package-waiting", () => apiMocks);
+vi.mock("@/lib/api", () => ({ api: apiMocks }));
 
 describe("PackageWaitingClear", () => {
   afterEach(() => { cleanup(); vi.clearAllMocks(); });

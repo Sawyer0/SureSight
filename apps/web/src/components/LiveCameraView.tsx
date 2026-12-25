@@ -172,10 +172,10 @@ export function LiveCameraView({ ticket, onOffline, onStateChange }: LiveCameraV
   }
 
   return <div className="mt-6">
-    {state === "connecting" && <p className="text-slate-600" role="status" aria-live="polite">{strings.liveConnecting}</p>}
-    {state === "live" && <p className="mb-3 text-sm font-semibold text-warning" role="status">{strings.liveTimeRemaining(secondsLeft ?? 0)}</p>}
+    {state === "connecting" && <p className="text-inkMuted" role="status" aria-live="polite">{strings.liveConnecting}</p>}
+    {state === "live" && <p className="mb-3 tabular-nums text-sm font-semibold text-statusWarn" role="status">{strings.liveTimeRemaining(secondsLeft ?? 0)}</p>}
     <div className="relative">
-      <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-xl bg-slate-950" aria-label={strings.liveVideoLabel} />
+      <video ref={videoRef} autoPlay playsInline className="aspect-video w-full rounded-control bg-ink" aria-label={strings.liveVideoLabel} />
     </div>
     {state === "live" && <button className="button button-secondary mt-4" onClick={() => { void stop(); }} type="button">{strings.liveStop}</button>}
     {(state === "failed" || state === "ended") && <div className="mt-5" role="status" aria-live="polite">
@@ -183,8 +183,8 @@ export function LiveCameraView({ ticket, onOffline, onStateChange }: LiveCameraV
         ? offline ? strings.liveOffline : strings.liveUnavailable
         : strings.liveEnded}</p>
       {snapshotUrl !== null
-        ? <Image className="mt-4 aspect-video w-full rounded-xl object-contain" src={snapshotUrl} alt={strings.liveSnapshotAlt} width={1280} height={720} unoptimized />
-        : <p className="mt-2 text-sm text-slate-600">{strings.liveSnapshotInCameraCheck}</p>}
+        ? <Image className="mt-4 aspect-video w-full rounded-control object-contain" src={snapshotUrl} alt={strings.liveSnapshotAlt} width={1280} height={720} unoptimized />
+        : <p className="mt-2 text-sm text-inkMuted">{strings.liveSnapshotInCameraCheck}</p>}
     </div>}
   </div>;
 }

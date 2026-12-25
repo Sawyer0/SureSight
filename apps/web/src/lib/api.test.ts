@@ -1,10 +1,10 @@
 /** Acceptance reference: pivot-ring-alexa-camera-health/specs/package-waiting/spec.md; holder clear decision is recorded in tasks.md. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearPackageWaiting } from "@/lib/package-waiting";
+import { api } from "@/lib/api";
 
 const HOME_ID = "4c0e73c9-d714-4cca-8179-d4df8c039338";
 
-describe("clearPackageWaiting", () => {
+describe("api.clearPackageWaiting", () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
   it("posts to the signed-in home's clear action and validates its response", async () => {
@@ -15,7 +15,7 @@ describe("clearPackageWaiting", () => {
     ));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(clearPackageWaiting(HOME_ID)).resolves.toEqual({
+    await expect(api.clearPackageWaiting(HOME_ID)).resolves.toEqual({
       status: "cleared",
       cameras_cleared: 2,
     });
@@ -32,6 +32,6 @@ describe("clearPackageWaiting", () => {
       { status: 200, headers: { "Content-Type": "application/json" } },
     )));
 
-    await expect(clearPackageWaiting(HOME_ID)).rejects.toThrow();
+    await expect(api.clearPackageWaiting(HOME_ID)).rejects.toThrow();
   });
 });

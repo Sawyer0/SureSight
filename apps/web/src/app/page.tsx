@@ -2,10 +2,15 @@ import { HomeView } from "@/components/HomeView";
 import { strings } from "@/strings";
 
 export default function HomePage() {
-  return <main className="page-shell py-10 sm:py-16">
-    <p className="mb-3 text-sm font-bold uppercase tracking-[0.14em] text-accent">{strings.brand}</p>
-    <h1 className="max-w-2xl text-3xl font-bold leading-tight sm:text-5xl">{strings.homeTitle}</h1>
-    <p className="mt-4 max-w-xl text-lg leading-7 text-slate-600">{strings.greeting}</p>
-    <HomeView />
-  </main>;
+  return (
+    <main className="page-shell py-6 sm:py-10">
+      <div className="max-w-2xl">
+        <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-4xl">
+          {strings.homeTitle}
+        </h1>
+        <p className="mt-2 text-base leading-6 text-inkMuted">{strings.greeting}</p>
+      </div>
+      <HomeView />
+    </main>
+  );
 }
