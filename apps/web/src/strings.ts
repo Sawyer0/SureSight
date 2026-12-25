@@ -98,6 +98,7 @@ export const strings = {
   ringSelectionConfirm: "Connect selected cameras",
   ringSelectionComplete: "Your selected Ring cameras are connected to SureSight.",
   ringManagedTitle: "Cameras available from Ring",
+  ringManagedNotConnected: "Connect your Ring account above to see your cameras here.",
   ringManagedLoadError: "We couldn’t refresh cameras for this connected Ring account.",
   ringManagedAdd: "Add camera to SureSight",
   ringManagedAdded: "Added to SureSight",

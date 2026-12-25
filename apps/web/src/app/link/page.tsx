@@ -49,6 +49,7 @@ function LinkPageContent() {
   const [homeId, setHomeId] = useState<string | null>(null);
   const [cameras, setCameras] = useState<CameraOption[]>([]);
   const [managedCameras, setManagedCameras] = useState<ManagedCameraOption[]>([]);
+  const [notConnected, setNotConnected] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -67,13 +68,21 @@ function LinkPageContent() {
   useEffect(() => {
     let active = true;
     if (time === null && nonce === null) {
+      setNotConnected(false);
       void api.homeStatus().then((status) => {
         if (!active) return;
         setHomeId(status.homeId);
         return api.ringManagedCameraCandidates(status.homeId).then((result) => {
           if (active) setManagedCameras(result.cameras);
         });
-      }).catch((loadError: unknown) => handleLoadError(loadError, strings.ringManagedLoadError, active, true));
+      }).catch((loadError: unknown) => {
+        if (!active) return;
+        if (api.httpStatus(loadError) === 404) {
+          setNotConnected(true);
+          return;
+        }
+        handleLoadError(loadError, strings.ringManagedLoadError, active, true);
+      });
       return () => { active = false; };
     }
     if (time === null || nonce === null || nonce.length === 0) {
@@ -144,12 +153,18 @@ function LinkPageContent() {
             <Icon name="link" size={18} />
             {strings.linkStart}
           </a>
+          <p className="mt-3 text-sm text-inkMuted">{strings.linkNotice}</p>
         </div>
 
         {time === null && nonce === null && (
           <div className="mt-10 border-t border-line pt-7">
             <h2 className="text-xl font-bold text-ink">{strings.ringManagedTitle}</h2>
-            {managedCameras.length === 0 && !error && (
+            {notConnected && (
+              <p className="mt-2.5 text-sm leading-6 text-inkMuted">
+                {strings.ringManagedNotConnected}
+              </p>
+            )}
+            {managedCameras.length === 0 && !error && !notConnected && (
               <p className="mt-3 text-sm text-inkMuted">{strings.ringSelectionLoading}</p>
             )}
             <ul className="mt-4 divide-y divide-line">
@@ -256,10 +271,6 @@ function LinkPageContent() {
             {strings.ringPasswordlessFallback}
           </a>
         )}
-
-        <InlineAlert className="mt-6" role="status" tone="accent">
-          {strings.linkNotice}
-        </InlineAlert>
       </div>
     </main>
   );

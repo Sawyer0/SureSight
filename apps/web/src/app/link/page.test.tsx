@@ -78,4 +78,14 @@ describe("Ring camera selection page", () => {
     ));
     expect(await screen.findByText("Added to SureSight")).toBeInTheDocument();
   });
+
+  it("shows calm guidance instead of an error alert when no Ring link is connected yet", async () => {
+    params = new URLSearchParams();
+    apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home" });
+    apiMocks.ringManagedCameraCandidates.mockRejectedValue(new Error("not found"));
+    apiMocks.httpStatus.mockReturnValue(404);
+    render(<LinkPage />);
+    expect(await screen.findByText("Connect your Ring account above to see your cameras here.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });
