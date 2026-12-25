@@ -572,7 +572,7 @@ def _resolve_candidates_client(
             settings, ring_settings, body.home_id, user_id, error
         )
     except SureSightError as error:
-        if error.code != "CONFLICT":
+        if error.code != "RING_LINK_ALREADY_ACTIVE":
             raise
         logger.info("ring_candidates_existing_active_link")
         return _fallback_active_candidates_client(

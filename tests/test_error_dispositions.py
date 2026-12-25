@@ -27,6 +27,7 @@ def test_canonical_dispositions_separate_client_and_upstream_failures() -> None:
         "RATE_LIMITED": (429, True),
         "NOTIFICATION_UNAVAILABLE": (503, True),
         "RING_INVALID_RESPONSE": (502, False),
+        "RING_LINK_ALREADY_ACTIVE": (409, False),
         "RING_UNAVAILABLE": (503, True),
     }
     for code, expected in cases.items():

@@ -1536,3 +1536,72 @@ def test_ring_candidates_validation_error_logs_only_safe_metadata(
     assert "untrusted-secret-value" not in str(record.__dict__)
     assert isinstance(record.__dict__["validation_errors"], list)
     assert record.__dict__["validation_errors"]
+
+
+def test_resolve_candidates_client_falls_back_only_on_ring_link_already_active(
+    suresight_test_keys: SureSightTestKeys,
+) -> None:
+    """Generic CONFLICT errors propagate instead of falling back to an active link."""
+    from services.api.routes.ring_oauth import _resolve_candidates_client  # pyright: ignore[reportPrivateUsage]
+    from services.api.routes.ring_oauth_contract import CameraCandidatesRequest
+
+    from suresight_core.domain.errors import SureSightError
+
+    now = datetime.now(UTC)
+    body = CameraCandidatesRequest(
+        time=int(now.timestamp() * 1000),
+        nonce="0" * 32,
+        home_id=uuid4(),
+    )
+    settings = ApiSettings(
+        database_url="postgresql://unused@127.0.0.1:5432/unused",
+        app_alembic_head="046_waitlist_signups",
+    )
+    ring_settings = RingSettings(
+        oauth_client_id=SecretStr("client-id"),
+        oauth_client_secret=SecretStr("client-secret"),
+        appstore_hmac_key=suresight_test_keys.secret("ring-appstore-hmac"),
+        webhook_signing_key=suresight_test_keys.secret("ring-webhook-signing"),
+        app_name="SureSight-Test",
+        app_version="0.1.0",
+        hardware_id=uuid4(),
+        token_encryption_keys={1: SecretStr(suresight_test_keys.base64("ring-token-encryption"))},
+        current_key_version=1,
+        token_endpoint_url="https://ring.example.test/oauth/token",
+        api_base_url="https://ring.example.test",
+    )
+    sentinel_client = object()
+
+    with (
+        patch(
+            "services.api.routes.ring_oauth._load_claim_context",
+            side_effect=SureSightError("CONFLICT", "The home owner needs a verified email address"),
+        ),
+        patch(
+            "services.api.routes.ring_oauth._active_candidates_client",
+            return_value=(sentinel_client, "loc-1"),
+        ) as active_lookup,
+    ):
+        with pytest.raises(SureSightError) as raised:
+            _resolve_candidates_client(settings, ring_settings, body, uuid4(), now)
+        assert raised.value.code == "CONFLICT"
+        active_lookup.assert_not_called()
+
+    with (
+        patch(
+            "services.api.routes.ring_oauth._load_claim_context",
+            side_effect=SureSightError(
+                "RING_LINK_ALREADY_ACTIVE", "This home already has an active Ring link"
+            ),
+        ),
+        patch(
+            "services.api.routes.ring_oauth._active_candidates_client",
+            return_value=(sentinel_client, "loc-1"),
+        ) as active_lookup,
+    ):
+        client, location_id = _resolve_candidates_client(
+            settings, ring_settings, body, uuid4(), now
+        )
+        assert client is sentinel_client
+        assert location_id == "loc-1"
+        active_lookup.assert_called_once()
