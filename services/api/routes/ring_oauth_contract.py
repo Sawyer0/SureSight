@@ -45,13 +45,14 @@ class RingPasswordlessSessionRequest(BaseModel):
 
 
 class CameraCandidate(BaseModel):
-    """One selectable, covered Ring camera."""
+    """One selectable Ring camera and its current subscription coverage."""
 
     model_config = ConfigDict(frozen=True)
 
     device_id: str
     name: str
     location_id: str
+    subscription_covered: bool
 
 
 class CameraCandidatesResponse(BaseModel):

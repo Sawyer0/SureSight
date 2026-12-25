@@ -44,8 +44,8 @@ describe("Ring camera selection page", () => {
     apiMocks.ringPasswordlessSession.mockResolvedValue({ user_id: "5c0e73c9-d714-4cca-8179-d4df8c039338" });
     apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home" });
     apiMocks.ringCameraCandidates.mockResolvedValue({ cameras: [
-      { device_id: "ring-camera-a", name: "Entry", location_id: "location-a" },
-      { device_id: "ring-camera-b", name: "Garage", location_id: "location-a" },
+      { device_id: "ring-camera-a", name: "Entry", location_id: "location-a", subscription_covered: true },
+      { device_id: "ring-camera-b", name: "Garage", location_id: "location-a", subscription_covered: true },
     ] });
     apiMocks.completeRingLink.mockResolvedValue({ status: "active" });
     render(<LinkPage />);
@@ -59,6 +59,33 @@ describe("Ring camera selection page", () => {
       "4c0e73c9-d714-4cca-8179-d4df8c039338", 1780000000000, "ring-nonce", ["ring-camera-a"],
     ));
     expect(await screen.findByText("Your selected cameras are connected to SureSight.")).toHaveAttribute("role", "status");
+  });
+
+  it("lets the holder connect an uncovered camera while explaining it will not be checked", async () => {
+    apiMocks.ringPasswordlessSession.mockResolvedValue({ user_id: "5c0e73c9-d714-4cca-8179-d4df8c039338" });
+    apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home" });
+    apiMocks.ringCameraCandidates.mockResolvedValue({ cameras: [
+      { device_id: "ring-camera-uncovered", name: "Indoor Cam", location_id: "location-a", subscription_covered: false },
+    ] });
+    apiMocks.completeRingLink.mockResolvedValue({ status: "active" });
+    render(<LinkPage />);
+
+    expect(await screen.findByText("No active Ring coverage. SureSight will not check this camera until coverage is active.")).toBeVisible();
+    expect(screen.getByLabelText(/Indoor Cam/)).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Connect selected cameras" }));
+
+    await waitFor(() => expect(apiMocks.completeRingLink).toHaveBeenCalledWith(
+      "4c0e73c9-d714-4cca-8179-d4df8c039338", 1780000000000, "ring-nonce", ["ring-camera-uncovered"],
+    ));
+  });
+
+  it("shows an empty state when Ring returns no cameras", async () => {
+    apiMocks.ringPasswordlessSession.mockResolvedValue({ user_id: "5c0e73c9-d714-4cca-8179-d4df8c039338" });
+    apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home" });
+    apiMocks.ringCameraCandidates.mockResolvedValue({ cameras: [] });
+    render(<LinkPage />);
+
+    expect(await screen.findByText("Ring did not return any cameras for this account.")).toBeVisible();
   });
 
   it("surfaces active-link cameras as uncovered until the holder adds each one", async () => {

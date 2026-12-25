@@ -17,8 +17,19 @@ from suresight_core.billing.subscriptions import (
     validate_subscription_payload,
 )
 from suresight_core.ring.client import RingClient
+from suresight_core.ring.device_discovery import RingCameraCandidate
 
 pytestmark = ring_behavior_suite(RingVerificationTag.ASSUMED)
+
+
+def test_planless_ring_emulator_camera_remains_uncovered() -> None:
+    """OpenSpec ring-device-coverage-and-billing: missing coverage denies camera actions."""
+    camera = RingCameraCandidate(
+        ring_device_id="stickup_cam_mini_v3", location_id="emulator-home", name="Indoor Cam"
+    )
+    subscriptions = RingSubscriptionsResponse(data=[])
+
+    assert subscriptions.covered_camera_ids((camera,)) == frozenset()
 
 
 def test_stage4_task_1_1_reads_location_scoped_paid_and_trial_subscriptions() -> None:

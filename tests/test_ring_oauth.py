@@ -876,7 +876,12 @@ def test_managed_camera_list_includes_uncovered_devices_without_enabling_add(
             json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
         )
         assert candidates.status_code == 200, candidates.text
-        assert [camera["device_id"] for camera in candidates.json()["cameras"]] == [_CAMERA_ID]
+        assert [camera["device_id"] for camera in candidates.json()["cameras"]] == [
+            _CAMERA_ID,
+            _UNCOVERED_CAMERA_ID,
+        ]
+        assert candidates.json()["cameras"][0]["subscription_covered"] is True
+        assert candidates.json()["cameras"][1]["subscription_covered"] is False
         response_status, response_text, _ = _claim_link(client, settings, home_id)
         assert response_status == 200, response_text
 
@@ -1366,7 +1371,7 @@ def test_ring_candidates_logs_counts_and_is_idempotent_after_link(
     ring_identity: tuple[UUID, UUID, UUID],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Candidates logs stage counts and retries return covered cameras after linking."""
+    """OpenSpec ring-device-coverage-and-billing: uncovered devices remain selectable but gated."""
     api_base_url, token_endpoint, _ = ring_server
     user_id, home_id, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
@@ -1390,7 +1395,15 @@ def test_ring_candidates_logs_counts_and_is_idempotent_after_link(
                 json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
             )
         assert first.status_code == 200, first.text
-        assert [camera["device_id"] for camera in first.json()["cameras"]] == [_CAMERA_ID]
+        assert [camera["device_id"] for camera in first.json()["cameras"]] == [
+            _CAMERA_ID,
+            _UNCOVERED_CAMERA_ID,
+        ]
+        candidate_coverage = {
+            camera["device_id"]: camera["subscription_covered"]
+            for camera in first.json()["cameras"]
+        }
+        assert candidate_coverage == {_CAMERA_ID: True, _UNCOVERED_CAMERA_ID: False}
         filtered = next(
             item for item in caplog.records if item.getMessage() == "ring_candidates_filtered"
         )
@@ -1399,11 +1412,20 @@ def test_ring_candidates_logs_counts_and_is_idempotent_after_link(
         assert filtered.__dict__["location_filtered_count"] == 2
         assert filtered.__dict__["subscription_count"] == 1
         assert filtered.__dict__["covered_count"] == 1
-        assert filtered.__dict__["final_count"] == 1
+        assert filtered.__dict__["final_count"] == 2
         assert filtered.__dict__["has_expected_location"] is False
 
-        claim_status, claim_text, _ = _claim_link(client, settings, home_id)
-        assert claim_status == 200, claim_text
+        claim = client.post(
+            "/link",
+            json={
+                "time": now_ms,
+                "nonce": nonce,
+                "home_id": str(home_id),
+                "camera_device_ids": [_UNCOVERED_CAMERA_ID],
+            },
+        )
+        assert claim.status_code == 200, claim.text
+        assert claim.json()["status"] == "active"
 
         bogus_retry = client.post(
             "/ring/candidates",
@@ -1418,7 +1440,10 @@ def test_ring_candidates_logs_counts_and_is_idempotent_after_link(
                 json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
             )
         assert claimed_retry.status_code == 200, claimed_retry.text
-        assert [camera["device_id"] for camera in claimed_retry.json()["cameras"]] == [_CAMERA_ID]
+        assert [camera["device_id"] for camera in claimed_retry.json()["cameras"]] == [
+            _CAMERA_ID,
+            _UNCOVERED_CAMERA_ID,
+        ]
         claimed_filtered = next(
             item for item in caplog.records if item.getMessage() == "ring_candidates_filtered"
         )
@@ -1436,7 +1461,10 @@ def test_ring_candidates_logs_counts_and_is_idempotent_after_link(
                 json={"time": retry_ms, "nonce": retry_nonce, "home_id": str(home_id)},
             )
         assert conflict_retry.status_code == 200, conflict_retry.text
-        assert [camera["device_id"] for camera in conflict_retry.json()["cameras"]] == [_CAMERA_ID]
+        assert [camera["device_id"] for camera in conflict_retry.json()["cameras"]] == [
+            _CAMERA_ID,
+            _UNCOVERED_CAMERA_ID,
+        ]
         conflict_filtered = next(
             item for item in caplog.records if item.getMessage() == "ring_candidates_filtered"
         )

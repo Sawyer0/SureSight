@@ -46,7 +46,7 @@ const DashboardCameraSchema = z.object({
 });
 const CameraDashboardSchema = z.object({ cameras: z.array(DashboardCameraSchema) });
 const LiveTicketSchema = z.object({ ticket: z.string().min(1) });
-const RingCandidatesSchema = z.object({ cameras: z.array(z.object({ device_id: z.string().min(1), name: z.string().min(1), location_id: z.string().min(1) })) });
+const RingCandidatesSchema = z.object({ cameras: z.array(z.object({ device_id: z.string().min(1), name: z.string().min(1), location_id: z.string().min(1), subscription_covered: z.boolean() })) });
 const RingLinkResultSchema = z.object({ status: z.literal("active"), link_id: z.string().uuid(), camera_ids: z.array(z.string().uuid()), integration_status: z.enum(["completed", "pending"]) });
 const ManagedRingCandidatesSchema = z.object({ cameras: z.array(z.object({ device_id: z.string().min(1), name: z.string().min(1), location_id: z.string().min(1), added_to_suresight: z.boolean(), subscription_covered: z.boolean() })) });
 const PushSubscriptionSchema = z.object({ subscription_id: z.string().uuid() });
