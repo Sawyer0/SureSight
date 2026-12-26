@@ -416,21 +416,23 @@ input {
 
 .trial-shimmer {
   display: inline-block;
+  background-color: var(--accent);
   background-image: linear-gradient(
     110deg,
     var(--accent) 0%,
-    var(--accent) 38%,
+    var(--accent) 42%,
     #E09342 50%,
-    var(--accent) 62%,
+    var(--accent) 58%,
     var(--accent) 100%
   );
-  background-size: 240% 100%;
+  background-size: 300% 100%;
   background-position: 100% 0;
+  background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
   color: transparent;
-  animation: trial-shimmer-sweep 3.2s ease-in-out infinite;
+  animation: trial-shimmer-sweep 6s ease-in-out infinite;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -438,9 +440,9 @@ input {
     background-image: linear-gradient(
       110deg,
       var(--accent) 0%,
-      var(--accent) 36%,
+      var(--accent) 42%,
       #F5E0C4 50%,
-      var(--accent) 64%,
+      var(--accent) 58%,
       var(--accent) 100%
     );
   }
@@ -450,16 +452,16 @@ input {
   background-image: linear-gradient(
     110deg,
     var(--accent) 0%,
-    var(--accent) 36%,
+    var(--accent) 42%,
     #F5E0C4 50%,
-    var(--accent) 64%,
+    var(--accent) 58%,
     var(--accent) 100%
   );
 }
 
 @keyframes trial-shimmer-sweep {
-  0% { background-position: 120% 0; }
-  65%, 100% { background-position: -120% 0; }
+  0% { background-position: 100% 0; }
+  45%, 100% { background-position: 0% 0; }
 }
 
 /* Waitlist Form (open canvas) */
@@ -889,33 +891,14 @@ input {
 }
 
 .assistant-quote {
-  display: block;
-  width: fit-content;
-  max-width: 100%;
-  margin: 8px auto 8px;
-  padding: 8px 14px;
-  border-radius: 12px;
-  background-color: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  display: inline;
   color: var(--accent);
   font-weight: 600;
-  line-height: 1.4;
-  text-wrap: balance;
 }
 
 .assistant-followup {
   display: block;
   margin-top: 4px;
-}
-
-@media (min-width: 720px) {
-  .assistant-quote {
-    display: inline-block;
-    margin: 0 2px;
-    padding: 3px 10px;
-    border-radius: 8px;
-    line-height: 1.5;
-  }
 }
 
 /* How It Works */
