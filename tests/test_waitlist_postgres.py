@@ -1,4 +1,4 @@
-"""PostgreSQL integration tests for migration 046_waitlist_signups and waitlist routes."""
+"""PostgreSQL integration tests for the waitlist schema and routes."""
 
 # openspec/changes/landing-waitlist/specs/landing-waitlist/spec.md
 
@@ -50,7 +50,7 @@ def test_waitlist_postgres_end_to_end_and_turnstile_ordering(
     key_bytes = signing_key.encode("utf-8")
     settings = Settings(
         database_url=db_url,
-        app_alembic_head="046_waitlist_signups",
+        app_alembic_head="048_ring_activation_lease",
         app_env="test",
         web_session_signing_key=SecretStr(signing_key),
         waitlist_origin="https://suresight.app",

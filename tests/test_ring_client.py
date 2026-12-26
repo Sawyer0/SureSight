@@ -44,7 +44,7 @@ def ring_api() -> Iterator[tuple[str, RingApiState]]:
     state = RingApiState()
 
     class RingApiHandler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
+        def _respond(self) -> None:
             state.headers.append({key.lower(): value for key, value in self.headers.items()})
             status = state.statuses.pop(0) if state.statuses else 200
             response = json.dumps(state.response_body).encode("utf-8")
@@ -53,6 +53,12 @@ def ring_api() -> Iterator[tuple[str, RingApiState]]:
             self.send_header("Content-Length", str(len(response)))
             self.end_headers()
             self.wfile.write(response)
+
+        def do_GET(self) -> None:
+            self._respond()
+
+        def do_POST(self) -> None:
+            self._respond()
 
         def log_message(self, format: str, *args: object) -> None:
             """Keep request data out of standard server logs."""
@@ -386,6 +392,32 @@ def test_ring_client_maps_permanent_status_without_retry(
         _client(suresight_test_keys, endpoint, uuid4(), waits).request_json("GET", "/v1/devices")
 
     assert raised.value.code == expected_code
+    assert len(state.headers) == 1
+    assert waits == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/v1/accounts/me/app-integrations"),
+        ("GET", "/v1/devices"),
+    ],
+)
+def test_ring_client_does_not_mask_http_409(
+    suresight_test_keys: SureSightTestKeys,
+    ring_api: tuple[str, RingApiState],
+    method: str,
+    path: str,
+) -> None:
+    """OpenSpec ring-account-linking / Reject undocumented Ring activation conflicts."""
+    endpoint, state = ring_api
+    state.statuses = [409]
+    waits: list[float] = []
+
+    with pytest.raises(SureSightError) as raised:
+        _client(suresight_test_keys, endpoint, uuid4(), waits).request_json(method, path)
+
+    assert raised.value.code == "RING_REQUEST_FAILED"
     assert len(state.headers) == 1
     assert waits == []
 

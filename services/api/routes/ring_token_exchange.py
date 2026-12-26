@@ -91,6 +91,9 @@ class RingTokenExchangeRoute:
                         key_version = EXCLUDED.key_version,
                         access_expires_at = EXCLUDED.access_expires_at,
                         expires_at = EXCLUDED.expires_at,
+                        ring_posted = FALSE,
+                        ring_post_lease_id = NULL,
+                        ring_post_lease_until = NULL,
                         claimed_at = NULL,
                         created_at = %s
                     """,

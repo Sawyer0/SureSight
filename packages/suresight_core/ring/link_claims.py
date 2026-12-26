@@ -149,9 +149,10 @@ def _claim_token(
         UPDATE app.unclaimed_ring_tokens
         SET claimed_at = %s, ring_location_id = %s
         WHERE id = %s AND claimed_at IS NULL AND expires_at > %s
+          AND (ring_post_lease_id IS NULL OR ring_post_lease_until <= %s)
         RETURNING ring_account_id, ring_posted
         """,
-        (now, location_id, context.token.id, now),
+        (now, location_id, context.token.id, now, now),
     ).fetchone()
     if row is None or row[0] != context.token.ring_account_id:
         raise SureSightError("CONFLICT", "Ring account was already claimed or expired")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID, uuid4
 
@@ -196,7 +196,7 @@ class RingOAuthRoutes:
         now = datetime.now(UTC)
         validate_link_timestamp(body.time, now)
         try:
-            client, expected_location = await run_in_threadpool(
+            client, expected_location, retry_empty_inventory = await run_in_threadpool(
                 _resolve_candidates_client,
                 self.settings,
                 self.ring_settings,
@@ -205,7 +205,9 @@ class RingOAuthRoutes:
                 now,
             )
             raw_count, candidates, subscriptions = await run_in_threadpool(
-                _load_camera_inventory_and_subscriptions, client
+                _load_camera_inventory_and_subscriptions,
+                client,
+                retry_empty_inventory=retry_empty_inventory,
             )
             location_candidates = (
                 tuple(c for c in candidates if c.location_id == expected_location)
@@ -242,6 +244,11 @@ class RingOAuthRoutes:
                 raise HTTPException(
                     status_code=409,
                     detail="This home is linked to a different Ring account.",
+                ) from error
+            if error.code == "CONFLICT":
+                raise HTTPException(
+                    status_code=error.http_status,
+                    detail="The Ring link changed while cameras were loading. Try again.",
                 ) from error
             logger.warning(
                 "ring_candidates_upstream_failed",
@@ -385,15 +392,18 @@ class RingOAuthRoutes:
             discovery_client = ring_client_with_access_token(
                 self.ring_settings, staged_access, context.link_id
             )
-            await run_in_threadpool(
+            activated_now = await run_in_threadpool(
                 _ensure_ring_app_integration_posted,
                 self.settings,
+                self.ring_settings,
                 context,
                 discovery_client,
                 body.nonce,
             )
             _, candidates, _ = await run_in_threadpool(
-                _load_camera_inventory_and_subscriptions, discovery_client
+                _load_camera_inventory_and_subscriptions,
+                discovery_client,
+                retry_empty_inventory=activated_now,
             )
             available_ids = {camera.ring_device_id for camera in candidates}
             selected = tuple(camera for camera in candidates if camera.ring_device_id in camera_ids)
@@ -573,13 +583,16 @@ def _load_camera_candidates(client: RingClient):
     return discover_camera_candidates(client), fetch_ring_subscriptions(client)
 
 
-def _load_camera_inventory_and_subscriptions(client: RingClient):
-    """Retry an empty Ring inventory briefly after Appstore activation."""
+def _load_camera_inventory_and_subscriptions(
+    client: RingClient, *, retry_empty_inventory: bool = False
+):
+    """Retry an empty inventory only after a fresh Appstore activation."""
     raw_count = 0
     candidates = ()
-    for attempt in range(_RING_DEVICE_DISCOVERY_ATTEMPTS):
+    attempts = _RING_DEVICE_DISCOVERY_ATTEMPTS if retry_empty_inventory else 1
+    for attempt in range(attempts):
         raw_count, candidates = discover_camera_inventory(client)
-        if raw_count > 0 or attempt + 1 == _RING_DEVICE_DISCOVERY_ATTEMPTS:
+        if raw_count > 0 or attempt + 1 == attempts:
             break
         time.sleep(_RING_DEVICE_DISCOVERY_RETRY_SECONDS)
     subscriptions = fetch_ring_subscriptions(client)
@@ -588,25 +601,46 @@ def _load_camera_inventory_and_subscriptions(client: RingClient):
 
 def _ensure_ring_app_integration_posted(
     settings: Settings,
+    ring_settings: RingSettings,
     context: RingLinkClaimContext,
     client: RingClient,
     nonce: str,
-) -> None:
-    """Post Ring nonce verification once while holding the staged token row lock."""
+) -> bool:
+    """Post Ring nonce verification outside the transaction under a fenced lease."""
+    now = datetime.now(UTC)
+    lease_id = uuid4()
+    lease_seconds = (
+        ring_settings.api_timeout_seconds * ring_settings.api_max_attempts
+        + ring_settings.api_retry_max_seconds * (ring_settings.api_max_attempts - 1)
+        + 5
+    )
     with (
         connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection,
         connection.transaction(),
     ):
         row = connection.execute(
-            """SELECT ring_posted FROM app.unclaimed_ring_tokens
-               WHERE id = %s AND claimed_at IS NULL FOR UPDATE""",
-            (context.token.id,),
+            """SELECT ring_posted
+               FROM app.unclaimed_ring_tokens
+               WHERE id = %s AND claimed_at IS NULL AND expires_at > %s
+               FOR UPDATE""",
+            (context.token.id, now),
         ).fetchone()
         if row is None:
             raise SureSightError("CONFLICT", "Ring link nonce was already claimed or expired")
         if row[0] is True:
-            return
-        response = client.request_json(
+            return False
+        leased = connection.execute(
+            """UPDATE app.unclaimed_ring_tokens
+               SET ring_post_lease_id = %s, ring_post_lease_until = %s
+               WHERE id = %s AND claimed_at IS NULL AND expires_at > %s
+                 AND (ring_post_lease_id IS NULL OR ring_post_lease_until <= %s)
+               RETURNING id""",
+            (lease_id, now + timedelta(seconds=lease_seconds), context.token.id, now, now),
+        ).fetchone()
+        if leased is None:
+            raise SureSightError("CONFLICT", "Ring link nonce activation is already in progress")
+    try:
+        client.request_json(
             "POST",
             "/v1/accounts/me/app-integrations",
             payload={
@@ -614,22 +648,41 @@ def _ensure_ring_app_integration_posted(
                 "nonce": nonce,
             },
         )
-        connection.execute(
-            "UPDATE app.unclaimed_ring_tokens SET ring_posted = TRUE WHERE id = %s",
-            (context.token.id,),
-        )
-    response_status = (
-        cast(Mapping[str, object], response).get("_ring_http_status")
-        if isinstance(response, Mapping)
-        else None
-    )
+    except Exception:
+        try:
+            with (
+                connect(
+                    settings.database_url, autocommit=True, prepare_threshold=None
+                ) as connection,
+                connection.transaction(),
+            ):
+                connection.execute(
+                    """UPDATE app.unclaimed_ring_tokens
+                       SET ring_post_lease_id = NULL, ring_post_lease_until = NULL
+                       WHERE id = %s AND ring_post_lease_id = %s""",
+                    (context.token.id, lease_id),
+                )
+        except Exception:
+            logger.exception("ring_app_integration_lease_release_failed")
+        raise
+    with (
+        connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection,
+        connection.transaction(),
+    ):
+        updated = connection.execute(
+            """UPDATE app.unclaimed_ring_tokens
+               SET ring_posted = TRUE, ring_post_lease_id = NULL, ring_post_lease_until = NULL
+               WHERE id = %s AND claimed_at IS NULL AND ring_post_lease_id = %s
+               RETURNING id""",
+            (context.token.id, lease_id),
+        ).fetchone()
+        if updated is None:
+            raise SureSightError("CONFLICT", "Ring link activation lease expired")
     logger.info(
         "ring_app_integration_posted",
-        extra={
-            "link_id": str(context.link_id),
-            "status_code": response_status if isinstance(response_status, int) else 200,
-        },
+        extra={"link_id": str(context.link_id)},
     )
+    return True
 
 
 def _resolve_candidates_client(
@@ -638,7 +691,7 @@ def _resolve_candidates_client(
     body: CameraCandidatesRequest,
     user_id: UUID,
     now: datetime,
-) -> tuple[RingClient, str | None]:
+) -> tuple[RingClient, str | None, bool]:
     """Use the matched nonce's token, or fall back to an active link for valid retries."""
     try:
         context = _load_claim_context(settings, ring_settings, body, user_id, now)
@@ -666,7 +719,9 @@ def _resolve_candidates_client(
         context.token.access_token_enc,
     )
     client = ring_client_with_access_token(ring_settings, access, context.link_id)
-    _ensure_ring_app_integration_posted(settings, context, client, body.nonce)
+    activated_now = _ensure_ring_app_integration_posted(
+        settings, ring_settings, context, client, body.nonce
+    )
     logger.info(
         "ring_candidates_token_context",
         extra={
@@ -681,6 +736,7 @@ def _resolve_candidates_client(
     return (
         client,
         context.token.ring_location_id,
+        activated_now,
     )
 
 
@@ -711,10 +767,11 @@ def _fallback_active_candidates_client(
     home_id: UUID,
     user_id: UUID,
     original_error: HTTPException | SureSightError,
-) -> tuple[RingClient, str]:
+) -> tuple[RingClient, str, bool]:
     """Return the active link client or preserve the original error when no link exists."""
     try:
-        return _active_candidates_client(settings, ring_settings, home_id, user_id)
+        client, location_id = _active_candidates_client(settings, ring_settings, home_id, user_id)
+        return client, location_id, False
     except HTTPException as fallback_error:
         if fallback_error.status_code == 404:
             raise original_error from None

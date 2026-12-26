@@ -68,6 +68,7 @@ venv = ".venv"
 [dependency-groups]
 dev = [
     "agentevals>=0.0.9",
+    "botocore[crt]>=1.35,<2",
     "openevals>=0.2.6",
     "pytest-xdist>=3.6,<4",
     "respx>=0.22,<1",

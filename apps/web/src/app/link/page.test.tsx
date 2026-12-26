@@ -82,13 +82,25 @@ describe("Ring camera selection page", () => {
     ));
   });
 
-  it("shows the ring-account-linking empty state after discovery returns no cameras", async () => {
+  it("OpenSpec ring-account-linking / Ring inventory remains empty after activation offers retry", async () => {
+    type RetryResult = { cameras: Array<{ device_id: string; name: string; location_id: string; subscription_covered: boolean }> };
+    const pendingRetry: { resolve?: (result: RetryResult) => void } = {};
     apiMocks.ringPasswordlessSession.mockResolvedValue({ user_id: "5c0e73c9-d714-4cca-8179-d4df8c039338" });
     apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home" });
-    apiMocks.ringCameraCandidates.mockResolvedValue({ cameras: [] });
+    apiMocks.ringCameraCandidates
+      .mockResolvedValueOnce({ cameras: [] })
+      .mockImplementationOnce(() => new Promise((resolve) => { pendingRetry.resolve = resolve; }));
     render(<LinkPage />);
 
     expect(await screen.findByText("No Ring devices are connected to SureSight yet. Check SureSight's connection and device access in the Ring app, then retry.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const retrying = await screen.findByRole("button", { name: "Loading cameras from Ring…" });
+    expect(retrying).toBeDisabled();
+    pendingRetry.resolve?.({ cameras: [
+      { device_id: "ring-camera-a", name: "Entry", location_id: "location-a", subscription_covered: true },
+    ] });
+    expect(await screen.findByLabelText("Entry")).toBeVisible();
+    expect(apiMocks.ringCameraCandidates).toHaveBeenCalledTimes(2);
   });
 
   it("surfaces active-link cameras as uncovered until the holder adds each one", async () => {

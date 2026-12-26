@@ -172,7 +172,7 @@ def _build_client(
     monkeypatch.setattr(waitlist_routes, "connect", store.connect)
     settings = Settings(
         database_url="postgresql://example:example@127.0.0.1:5432/test_db",
-        app_alembic_head="046_waitlist_signups",
+        app_alembic_head="048_ring_activation_lease",
         app_env="test",
         web_session_signing_key=SecretStr(_SIGNING_KEY),
         waitlist_origin="https://suresight.app",
