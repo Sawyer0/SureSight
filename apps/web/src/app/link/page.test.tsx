@@ -51,6 +51,7 @@ describe("Ring camera selection page", () => {
     render(<LinkPage />);
 
     expect(await screen.findByLabelText("Entry")).toBeChecked();
+    expect(screen.queryByRole("link", { name: "Open camera app store" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Garage")).toBeChecked();
     fireEvent.click(screen.getByLabelText("Garage"));
     fireEvent.click(screen.getByRole("button", { name: "Connect selected cameras" }));
@@ -98,6 +99,7 @@ describe("Ring camera selection page", () => {
     apiMocks.addRingCamera.mockResolvedValue({ status: "added" });
     render(<LinkPage />);
     expect(await screen.findAllByText("Not added to SureSight")).toHaveLength(2);
+    expect(screen.queryByRole("link", { name: "Open camera app store" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "See device access instructions" })).toHaveAttribute("href", "https://pa.ring.com/support/articles/e2sg9/Ring-appstore-third-party-integrations");
     fireEvent.click(await screen.findByRole("button", { name: "Add camera to SureSight" }));
     await waitFor(() => expect(apiMocks.addRingCamera).toHaveBeenCalledWith(
@@ -113,6 +115,7 @@ describe("Ring camera selection page", () => {
     apiMocks.httpStatus.mockReturnValue(404);
     render(<LinkPage />);
     expect(await screen.findByText("Connect your camera account above to see your cameras here.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open camera app store" })).toHaveAttribute("href", "https://ring.com/");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

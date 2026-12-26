@@ -148,15 +148,17 @@ function LinkPageContent() {
           <h1 className="mt-4 text-3xl font-bold tracking-tight text-ink sm:text-4xl" id="link-title">
             {strings.linkTitle}
           </h1>
-          <a
-            className={buttonClasses("primary", "mt-6 w-full rounded-pill px-7 sm:w-auto")}
-            href={strings.linkStartUrl}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            <Icon name="link" size={18} />
-            {strings.linkStart}
-          </a>
+          {notConnected && (
+            <a
+              className={buttonClasses("primary", "mt-6 w-full rounded-pill px-7 sm:w-auto")}
+              href={strings.linkStartUrl}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <Icon name="link" size={18} />
+              {strings.linkStart}
+            </a>
+          )}
         </div>
 
         {time === null && nonce === null && (
