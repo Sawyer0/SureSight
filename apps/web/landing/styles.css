@@ -880,13 +880,12 @@ input {
 .assistant-note {
   margin: 44px auto 0;
   padding-top: 24px;
-  max-width: 82ch;
+  max-width: 72ch;
   border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
   text-align: center;
   color: var(--ink-muted);
   font-size: 0.96875rem;
-  line-height: 2.05;
-  text-wrap: balance;
+  line-height: 1.9;
 }
 
 .assistant-quote {
@@ -900,6 +899,11 @@ input {
   font-weight: 600;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+}
+
+.assistant-followup {
+  display: block;
+  margin-top: 4px;
 }
 
 /* How It Works */
