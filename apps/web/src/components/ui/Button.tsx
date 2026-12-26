@@ -14,7 +14,7 @@ export function buttonClasses(variant: ButtonVariant = "primary", extra?: string
       : variant === "danger"
         ? "button button-danger"
         : variant === "ghost"
-          ? "inline-flex min-h-touch items-center justify-center gap-2 rounded-control px-3 font-semibold text-accent transition-colors hover:bg-accentSoft disabled:opacity-55 pressable"
+          ? "relative inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-pill px-2.5 text-sm font-semibold text-inkMuted transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-45 after:absolute after:inset-x-0 after:-inset-y-[3px] pressable"
           : "button button-secondary";
   return extra ? `${base} ${extra}` : base;
 }

@@ -3,6 +3,19 @@ import { palette } from "@/shared/design-tokens";
 
 const HEX_PATTERN = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/;
 
+const BUTTON_VARS = {
+  light: {
+    dangerBg: "#B42318",
+    disabledBg: "#ECEAE4",
+    disabledInk: "#8E939E",
+  },
+  dark: {
+    dangerBg: "#C92A2A",
+    disabledBg: "#22252E",
+    disabledInk: "#646978",
+  },
+} as const;
+
 const SHADOW_VARS = {
   light: {
     card: "0 1px 2px rgb(30 34 43 / 4%), 0 6px 20px rgb(30 34 43 / 5%)",
@@ -66,6 +79,7 @@ export function formatContrastRatio(ratio: number): string {
 export function buildThemeCssVars(theme: "light" | "dark"): CSSProperties {
   const colors = palette[theme];
   const shadows = SHADOW_VARS[theme];
+  const buttons = BUTTON_VARS[theme];
   return {
     colorScheme: theme,
     "--bg": colors.bg,
@@ -100,6 +114,9 @@ export function buildThemeCssVars(theme: "light" | "dark"): CSSProperties {
     "--status-danger-soft-rgb": hexToRgbTuple(colors.statusDangerSoft),
     "--focus-ring": colors.focusRing,
     "--focus-ring-rgb": hexToRgbTuple(colors.focusRing),
+    "--button-danger-bg": buttons.dangerBg,
+    "--button-disabled-bg": buttons.disabledBg,
+    "--button-disabled-ink": buttons.disabledInk,
     "--shadow-card": shadows.card,
     "--shadow-nav": shadows.nav,
   } as CSSProperties;

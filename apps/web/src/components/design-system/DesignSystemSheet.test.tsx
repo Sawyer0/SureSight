@@ -32,10 +32,10 @@ describe("DesignSystemSheet", () => {
 
   it("renders buttons, badges, alerts, form controls, loading/empty states, nav routes, and drift items", () => {
     render(<DesignSystemSheet />);
-    expect(screen.getAllByRole("button", { name: "Primary" }).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByRole("button", { name: "Secondary" }).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByRole("button", { name: "Danger" }).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByRole("button", { name: "Ghost" }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole("button", { name: "Save" }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole("button", { name: "Cancel" }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole("button", { name: "Delete" }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole("button", { name: "Skip" }).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole("group", { name: "Appearance" })).toBeInTheDocument();
     expect(screen.getAllByRole("checkbox", { name: /front door/i })).toHaveLength(2);
     expect(screen.getAllByText(/noindex, nofollow/i).length).toBeGreaterThanOrEqual(ROUTE_SEO_MATRIX.filter((r) => r.targetRobots === "noindex, nofollow").length);

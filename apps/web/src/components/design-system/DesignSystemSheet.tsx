@@ -82,22 +82,21 @@ function DualThemeRow({ render }: { render: (theme: "light" | "dark") => ReactNo
 
 function ButtonSpecimen() {
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-2.5">
-        <Button variant="primary">Primary</Button>
-        <Button variant="secondary">Secondary</Button>
-        <Button variant="danger">Danger</Button>
-        <Button variant="ghost">Ghost</Button>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Button variant="primary">Save</Button>
+        <Button variant="secondary">Cancel</Button>
+        <Button variant="danger">Delete</Button>
+        <Button variant="ghost">Skip</Button>
       </div>
-      <div className="flex flex-wrap gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5">
         <Button variant="primary">
-          <Icon name="link" size={18} />
-          <span>With icon</span>
+          <Icon name="link" size={15} strokeWidth={2.1} />
+          <span>Connect</span>
         </Button>
-        <Button disabled variant="primary">Disabled primary</Button>
-        <Button disabled variant="secondary">Disabled secondary</Button>
-        <a className={buttonClasses("primary", "rounded-pill px-6")} href="#buttons">
-          Pill link CTA
+        <Button disabled variant="primary">Disabled</Button>
+        <a className={buttonClasses("secondary")} href="#buttons">
+          Link
         </a>
       </div>
     </div>
@@ -395,7 +394,7 @@ export function DesignSystemSheet() {
       </SheetSection>
 
       <SheetSection
-        description="Real Button component and buttonClasses() helper across variants, icons, disabled, and pill link CTAs."
+        description="Unified monochrome pills (42px visual, 48px touch hit area) with solid crimson danger and clean neutral disabled state."
         id="buttons"
         title="Buttons & Links"
       >

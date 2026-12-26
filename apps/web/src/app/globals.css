@@ -21,6 +21,9 @@
   --status-danger-light: #AD3434;
   --status-danger-soft-light: #FBEAEA;
   --focus-ring-light: #3B4D7A;
+  --button-danger-bg-light: #B42318;
+  --button-disabled-bg-light: #ECEAE4;
+  --button-disabled-ink-light: #8E939E;
   --shadow-card-light: 0 1px 2px rgb(30 34 43 / 4%), 0 6px 20px rgb(30 34 43 / 5%);
   --shadow-nav-light: 0 -2px 16px rgb(30 34 43 / 6%);
 
@@ -40,6 +43,9 @@
   --status-danger-dark: #F27C7C;
   --status-danger-soft-dark: #361919;
   --focus-ring-dark: #B2C5F0;
+  --button-danger-bg-dark: #C92A2A;
+  --button-disabled-bg-dark: #22252E;
+  --button-disabled-ink-dark: #646978;
   --shadow-card-dark: 0 1px 2px rgb(0 0 0 / 28%), 0 8px 24px rgb(0 0 0 / 22%);
   --shadow-nav-dark: 0 -2px 18px rgb(0 0 0 / 32%);
 
@@ -76,6 +82,9 @@
   --status-danger: var(--status-danger-light);
   --status-danger-soft: var(--status-danger-soft-light);
   --focus-ring: var(--focus-ring-light);
+  --button-danger-bg: var(--button-danger-bg-light);
+  --button-disabled-bg: var(--button-disabled-bg-light);
+  --button-disabled-ink: var(--button-disabled-ink-light);
   --shadow-card: var(--shadow-card-light);
   --shadow-nav: var(--shadow-nav-light);
 
@@ -131,6 +140,9 @@
     --status-danger: var(--status-danger-dark);
     --status-danger-soft: var(--status-danger-soft-dark);
     --focus-ring: var(--focus-ring-dark);
+    --button-danger-bg: var(--button-danger-bg-dark);
+    --button-disabled-bg: var(--button-disabled-bg-dark);
+    --button-disabled-ink: var(--button-disabled-ink-dark);
     --shadow-card: var(--shadow-card-dark);
     --shadow-nav: var(--shadow-nav-dark);
     --scene-moon-glow: #4A5F94;
@@ -181,6 +193,9 @@
   --status-danger: var(--status-danger-light);
   --status-danger-soft: var(--status-danger-soft-light);
   --focus-ring: var(--focus-ring-light);
+  --button-danger-bg: var(--button-danger-bg-light);
+  --button-disabled-bg: var(--button-disabled-bg-light);
+  --button-disabled-ink: var(--button-disabled-ink-light);
   --shadow-card: var(--shadow-card-light);
   --shadow-nav: var(--shadow-nav-light);
   --scene-moon-glow: #DCE4F5;
@@ -230,6 +245,9 @@
   --status-danger: var(--status-danger-dark);
   --status-danger-soft: var(--status-danger-soft-dark);
   --focus-ring: var(--focus-ring-dark);
+  --button-danger-bg: var(--button-danger-bg-dark);
+  --button-disabled-bg: var(--button-disabled-bg-dark);
+  --button-disabled-ink: var(--button-disabled-ink-dark);
   --shadow-card: var(--shadow-card-dark);
   --shadow-nav: var(--shadow-nav-dark);
   --scene-moon-glow: #4A5F94;
@@ -346,21 +364,32 @@ a, button, summary {
   }
 
   .button {
+    position: relative;
     display: inline-flex;
-    min-height: 48px;
+    min-height: 42px;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    border-radius: 12px;
-    padding: 12px 18px;
+    gap: 7px;
+    border-radius: 9999px;
+    padding: 0 18px;
+    font-size: 0.875rem;
     font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
     text-decoration: none;
     cursor: pointer;
+    border: 0;
     transition:
       transform 120ms var(--ease-out),
       background-color 160ms var(--ease-out),
-      border-color 160ms var(--ease-out),
+      color 160ms var(--ease-out),
       opacity 160ms var(--ease-out);
+  }
+
+  .button::after {
+    content: "";
+    position: absolute;
+    inset: -3px 0;
   }
 
   .button:active:not(:disabled) {
@@ -369,37 +398,35 @@ a, button, summary {
 
   .button:disabled {
     cursor: not-allowed;
-    opacity: 0.55;
+    background: var(--button-disabled-bg);
+    color: var(--button-disabled-ink);
   }
 
   .button-primary {
-    background: var(--accent);
-    color: var(--accent-ink);
-    border: 1px solid transparent;
+    background: var(--ink);
+    color: var(--bg);
   }
 
   .button-primary:hover:not(:disabled) {
-    filter: brightness(1.06);
+    opacity: 0.88;
   }
 
   .button-secondary {
-    background: var(--surface);
+    background: var(--surface-subtle);
     color: var(--ink);
-    border: 1px solid var(--line);
   }
 
   .button-secondary:hover:not(:disabled) {
-    background: var(--surface-subtle);
+    filter: brightness(0.95);
   }
 
   .button-danger {
-    background: var(--status-danger-soft);
-    color: var(--status-danger);
-    border: 1px solid var(--status-danger);
+    background: var(--button-danger-bg);
+    color: #FFFFFF;
   }
 
   .button-danger:hover:not(:disabled) {
-    filter: brightness(0.97);
+    filter: brightness(0.93);
   }
 }
 
