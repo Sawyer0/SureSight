@@ -144,7 +144,7 @@ export function AmbientBackdrop() {
       {mounted && (
         <button
           aria-label={isDark ? strings.skyToggleToLight : strings.skyToggleToDark}
-          className="fixed right-4 top-4 z-20 flex h-14 w-14 items-center justify-center rounded-pill transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focusRing focus-visible:ring-offset-2 focus-visible:ring-offset-bg md:right-10 md:top-6 md:h-28 md:w-28"
+          className="absolute right-4 top-4 z-20 flex h-14 w-14 items-center justify-center rounded-pill transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focusRing focus-visible:ring-offset-2 focus-visible:ring-offset-bg motion-reduce:transition-none md:right-10 md:top-6 md:h-28 md:w-28"
           data-sky-toggle="true"
           onClick={handleToggle}
           title={isDark ? strings.skyToggleToLight : strings.skyToggleToDark}

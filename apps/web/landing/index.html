@@ -11,6 +11,33 @@
       name="description"
       content="Pip watches your Ring cameras and tells you when a view drops or a package sits too long."
     />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://suresight.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SureSight" />
+    <meta property="og:url" content="https://suresight.app/" />
+    <meta property="og:title" content="SureSight - Be sure your cameras can see." />
+    <meta
+      property="og:description"
+      content="Pip watches your Ring cameras and tells you when a view drops or a package sits too long."
+    />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="SureSight - Be sure your cameras can see." />
+    <meta
+      name="twitter:description"
+      content="Pip watches your Ring cameras and tells you when a view drops or a package sits too long."
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "SureSight",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Web",
+        "url": "https://suresight.app/",
+        "description": "Camera health alerts and package waiting reminders for home cameras."
+      }
+    </script>
     <link rel="icon" href="favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/favicon-192.png" />
@@ -24,7 +51,7 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header class="site-header">
+    <header class="site-header site-header--open">
       <div class="page-shell header-inner">
         <a class="brand-mark" href="index.html">
           <span class="brand-icon-wrap" aria-hidden="true">
@@ -114,7 +141,6 @@
                     autocomplete="off"
                   />
                 </div>
-                <div class="turnstile-slot" data-turnstile-slot></div>
                 <p class="reassurance">
                   Only emails about your spot and free week.
                 </p>
@@ -181,6 +207,7 @@
                 <p class="inline-status" data-survey-status role="status" aria-live="polite"></p>
               </div>
             </div>
+            <div class="turnstile-slot" data-turnstile-for="hero"></div>
           </div>
         </div>
       </section>
@@ -200,7 +227,7 @@
                     <img
                       class="shot-img"
                       src="assets/screens/feature-1-light.png"
-                      alt="Home cameras showing Online, Needs light, and Offline statuses in SureSight"
+                      alt="Dim twilight back porch camera snapshot flagged as Needs light in SureSight"
                       width="780"
                       height="780"
                       loading="lazy"
@@ -233,7 +260,7 @@
                     <img
                       class="shot-img"
                       src="assets/screens/feature-2-light.png"
-                      alt="Alert history showing a waiting package alert, a dark camera alert, and a recovery update in SureSight"
+                      alt="Front door camera snapshot showing a brown box waiting by the welcome mat in SureSight"
                       width="780"
                       height="720"
                       loading="lazy"
@@ -266,7 +293,7 @@
                     <img
                       class="shot-img"
                       src="assets/screens/feature-3-light.png"
-                      alt="Alexa setup with copyable voice phrases in SureSight"
+                      alt="Ask Pip conversation showing a quick package status answer for the front door"
                       width="780"
                       height="758"
                       loading="lazy"
@@ -282,9 +309,9 @@
                   height="68"
                 />
               </div>
-              <h3 class="item-title">Check in with Alexa</h3>
+              <h3 class="item-title">Check in with Pip for a quick look</h3>
               <p class="item-body">
-                Ask your Echo if views are clear or a box is waiting.
+                Ask if your cameras can see or if a box is waiting.
               </p>
             </article>
           </div>
@@ -318,7 +345,6 @@
                   />
                 </picture>
               </div>
-              <span class="step-number">1</span>
               <h3 class="item-title">Connect Ring</h3>
               <p class="item-body">
                 Connect in the Ring Appstore.
@@ -341,7 +367,6 @@
                   />
                 </picture>
               </div>
-              <span class="step-number">2</span>
               <h3 class="item-title">Pick your cameras</h3>
               <p class="item-body">
                 Choose the views Pip watches.
@@ -364,7 +389,6 @@
                   />
                 </picture>
               </div>
-              <span class="step-number">3</span>
               <h3 class="item-title">Let Pip keep watch</h3>
               <p class="item-body">
                 Get alerts only when needed.
@@ -394,7 +418,8 @@
             </p>
           </div>
 
-          <div class="waitlist-card" data-waitlist-surface="bottom">
+          <div class="waitlist-column">
+            <div class="waitlist-card" data-waitlist-surface="bottom">
             <form
               id="waitlist-form-bottom"
               class="waitlist-form"
@@ -429,7 +454,6 @@
                   autocomplete="off"
                 />
               </div>
-              <div class="turnstile-slot" data-turnstile-slot></div>
               <p class="reassurance">
                 Only emails about your spot and free week.
               </p>
@@ -495,6 +519,8 @@
               </div>
               <p class="inline-status" data-survey-status role="status" aria-live="polite"></p>
             </div>
+          </div>
+          <div class="turnstile-slot" data-turnstile-for="bottom"></div>
           </div>
         </div>
       </section>

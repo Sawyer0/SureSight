@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /404.html
+Disallow: /unsubscribe.html
+
+Sitemap: https://suresight.app/sitemap.xml

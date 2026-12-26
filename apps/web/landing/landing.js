@@ -15,7 +15,7 @@
     headerJoin: "Join the waitlist",
     networkError: "We couldn't save your spot just now. Please try again in a moment.",
     rateLimited: "That's a lot of tries in a row. Please wait a few minutes and try again.",
-    turnstileError: "Please finish the quick check above and try again.",
+    turnstileError: "Please finish the quick check below and try again.",
     turnstileBlocked:
       "The quick check couldn't load. Please turn off any blocker for this page and refresh.",
     invalidEmail: "That email doesn't look quite right. Please check it and try again.",
@@ -36,6 +36,7 @@
     turnstileLoadFailed: false,
     turnstileWidgets: new Map(),
     turnstileTokens: new Map(),
+    turnstilePending: new Map(),
   };
 
   function resolveSeason(date) {
@@ -123,6 +124,14 @@
 
       if (form) form.hidden = state.joined;
       if (panel) panel.hidden = !state.joined;
+      const surfaceKey = surface.getAttribute("data-waitlist-surface");
+      if (surfaceKey) {
+        const slot = findTurnstileSlot(surfaceKey);
+        if (slot) {
+          slot.hidden = state.joined;
+          if (state.joined) slot.classList.remove("is-visible");
+        }
+      }
       if (submitButton) {
         submitButton.disabled = state.submitting;
         submitButton.textContent = state.submitting ? COPY.busy : COPY.idle;
@@ -158,11 +167,58 @@
     });
   }
 
+  function resolveTurnstileTheme() {
+    const active = document.documentElement.getAttribute("data-theme");
+    if (active === "dark" || active === "light") return active;
+    return "auto";
+  }
+
+  function findTurnstileSlot(surfaceKey) {
+    return document.querySelector('[data-turnstile-for="' + surfaceKey + '"]');
+  }
+
+  function settlePendingTurnstile(surfaceKey, token) {
+    const pending = state.turnstilePending.get(surfaceKey);
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    state.turnstilePending.delete(surfaceKey);
+    pending.resolve(token || "");
+  }
+
   function resetTurnstileWidgets() {
     if (!window.turnstile || typeof window.turnstile.reset !== "function") return;
     state.turnstileWidgets.forEach((widgetId, surfaceKey) => {
       window.turnstile.reset(widgetId);
       state.turnstileTokens.set(surfaceKey, "");
+      const slot = findTurnstileSlot(surfaceKey);
+      if (slot) slot.classList.remove("is-visible");
+      settlePendingTurnstile(surfaceKey, "");
+    });
+  }
+
+  function requestTurnstileToken(surfaceKey) {
+    const cached = state.turnstileTokens.get(surfaceKey) || "";
+    if (cached) return Promise.resolve(cached);
+    const widgetId = state.turnstileWidgets.get(surfaceKey);
+    if (
+      widgetId === undefined ||
+      !window.turnstile ||
+      typeof window.turnstile.execute !== "function"
+    ) {
+      return Promise.resolve("");
+    }
+
+    settlePendingTurnstile(surfaceKey, "");
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        settlePendingTurnstile(surfaceKey, "");
+      }, REQUEST_TIMEOUT_MS);
+      state.turnstilePending.set(surfaceKey, { resolve, timer });
+      try {
+        window.turnstile.execute(widgetId);
+      } catch {
+        settlePendingTurnstile(surfaceKey, "");
+      }
     });
   }
 
@@ -172,18 +228,42 @@
       if (!window.turnstile || typeof window.turnstile.render !== "function") return;
       document.querySelectorAll("[data-waitlist-surface]").forEach((surface) => {
         const surfaceKey = surface.getAttribute("data-waitlist-surface");
-        const slot = surface.querySelector("[data-turnstile-slot]");
-        if (!surfaceKey || !slot || state.turnstileWidgets.has(surfaceKey)) return;
+        if (!surfaceKey || state.turnstileWidgets.has(surfaceKey)) return;
+        const slot = findTurnstileSlot(surfaceKey);
+        if (!slot) return;
         const widgetId = window.turnstile.render(slot, {
           sitekey: config.turnstileSiteKey,
+          execution: "execute",
+          appearance: "interaction-only",
+          theme: resolveTurnstileTheme(),
           callback: (token) => {
-            state.turnstileTokens.set(surfaceKey, token || "");
+            const value = token || "";
+            state.turnstileTokens.set(surfaceKey, value);
+            slot.classList.remove("is-visible");
+            settlePendingTurnstile(surfaceKey, value);
+          },
+          "before-interactive-callback": () => {
+            slot.classList.add("is-visible");
+            const pending = state.turnstilePending.get(surfaceKey);
+            if (pending) {
+              window.clearTimeout(pending.timer);
+              pending.timer = window.setTimeout(() => {
+                settlePendingTurnstile(surfaceKey, "");
+              }, 60000);
+            }
+          },
+          "after-interactive-callback": () => {
+            slot.classList.remove("is-visible");
           },
           "expired-callback": () => {
             state.turnstileTokens.set(surfaceKey, "");
+            slot.classList.remove("is-visible");
+            settlePendingTurnstile(surfaceKey, "");
           },
           "error-callback": () => {
             state.turnstileTokens.set(surfaceKey, "");
+            slot.classList.remove("is-visible");
+            settlePendingTurnstile(surfaceKey, "");
           },
         });
         state.turnstileWidgets.set(surfaceKey, widgetId);
@@ -240,10 +320,19 @@
       setStatus(statusEl, COPY.turnstileBlocked, "error");
       return;
     }
-    const turnstileToken = state.turnstileTokens.get(surfaceKey) || "";
-    if (config.turnstileSiteKey && !turnstileToken) {
-      setStatus(statusEl, COPY.turnstileError, "error");
-      return;
+    state.submitting = true;
+    setStatus(statusEl, "", "");
+    syncSurfaces();
+
+    let turnstileToken = "";
+    if (config.turnstileSiteKey) {
+      turnstileToken = await requestTurnstileToken(surfaceKey);
+      if (!turnstileToken) {
+        state.submitting = false;
+        setStatus(statusEl, COPY.turnstileError, "error");
+        syncSurfaces();
+        return;
+      }
     }
 
     const body = Object.assign(
@@ -254,10 +343,6 @@
       },
       attribution
     );
-
-    state.submitting = true;
-    setStatus(statusEl, "", "");
-    syncSurfaces();
 
     try {
       const response = await fetchWithTimeout(config.apiBaseUrl + "/waitlist", {

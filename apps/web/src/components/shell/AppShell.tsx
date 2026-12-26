@@ -8,13 +8,13 @@ import { AmbientBackdrop } from "@/components/shell/AmbientBackdrop";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { strings } from "@/strings";
 
-type NavItem = Readonly<{
+export type NavItem = Readonly<{
   href: string;
   label: string;
   icon: IconName;
 }>;
 
-const DESKTOP_NAV: ReadonlyArray<NavItem> = [
+export const DESKTOP_NAV: ReadonlyArray<NavItem> = [
   { href: "/", label: strings.homeLink, icon: "home" },
   { href: "/link", label: strings.linkTabLabel, icon: "link" },
   { href: "/activity", label: strings.activityTabLabel, icon: "activity" },
@@ -22,7 +22,7 @@ const DESKTOP_NAV: ReadonlyArray<NavItem> = [
   { href: "/settings", label: strings.settingsTabLabel, icon: "settings" },
 ];
 
-const MOBILE_TABS: ReadonlyArray<NavItem> = [
+export const MOBILE_TABS: ReadonlyArray<NavItem> = [
   { href: "/", label: strings.homeLink, icon: "home" },
   { href: "/activity", label: strings.activityTabLabel, icon: "activity" },
   { href: "/setup", label: strings.setupTabLabel, icon: "setup" },
@@ -38,7 +38,7 @@ function hidesBottomTabs(pathname: string): boolean {
   return pathname === "/login" || pathname.startsWith("/confirm/");
 }
 
-function BrandLockup() {
+export function BrandLockup() {
   return (
     <Link
       className="inline-flex min-h-touch items-center gap-2.5 text-lg font-bold tracking-tight text-ink no-underline"
