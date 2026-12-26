@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -14,6 +15,7 @@ from psycopg import Connection
 
 RING_NONCE_PATTERN = r"^[A-Za-z0-9_-]{43}$"
 _NONCE_PATTERN = re.compile(RING_NONCE_PATTERN)
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +29,7 @@ class UnclaimedRingToken:
     refresh_token_enc: bytes
     key_version: int
     access_expires_at: datetime
+    ring_posted: bool
 
 
 def ring_account_hash(ring_account_id: str) -> str:
@@ -58,7 +61,7 @@ def find_unclaimed_ring_token(
     rows = connection.execute(
         """
         SELECT id, ring_account_id, ring_location_id, access_token_enc,
-               refresh_token_enc, key_version, access_expires_at
+               refresh_token_enc, key_version, access_expires_at, ring_posted
         FROM app.unclaimed_ring_tokens
         WHERE claimed_at IS NULL AND expires_at > %s
         ORDER BY id
@@ -112,19 +115,26 @@ def delete_expired_unclaimed_ring_tokens(
     now: datetime,
 ) -> int:
     """Delete unclaimed Ring tokens at or past their explicit expiration time."""
-    result = connection.execute(
+    rows = connection.execute(
         """
         DELETE FROM app.unclaimed_ring_tokens
         WHERE claimed_at IS NULL AND expires_at <= %s
+        RETURNING ring_posted
         """,
         (now,),
-    )
-    return result.rowcount
+    ).fetchall()
+    abandoned = sum(row[0] is True for row in rows)
+    if abandoned:
+        logger.warning(
+            "ring_app_integration_abandoned",
+            extra={"posted_nonce_count": abandoned},
+        )
+    return len(rows)
 
 
 def _token_row(row: tuple[object, ...]) -> UnclaimedRingToken:
     """Validate values returned from PostgreSQL without exposing ciphertext."""
-    token_id, account_id, location_id, access_enc, refresh_enc, version, expiry = row
+    token_id, account_id, location_id, access_enc, refresh_enc, version, expiry, ring_posted = row
     if not isinstance(token_id, UUID):
         raise RuntimeError("Postgres returned an invalid unclaimed Ring token ID")
     if not isinstance(account_id, str) or not account_id:
@@ -135,6 +145,8 @@ def _token_row(row: tuple[object, ...]) -> UnclaimedRingToken:
         raise RuntimeError("Postgres returned invalid encrypted Ring tokens")
     if not isinstance(version, int) or not isinstance(expiry, datetime):
         raise RuntimeError("Postgres returned invalid Ring token metadata")
+    if not isinstance(ring_posted, bool):
+        raise RuntimeError("Postgres returned invalid Ring integration progress")
     return UnclaimedRingToken(
         id=token_id,
         ring_account_id=account_id,
@@ -143,4 +155,5 @@ def _token_row(row: tuple[object, ...]) -> UnclaimedRingToken:
         refresh_token_enc=refresh_enc,
         key_version=version,
         access_expires_at=expiry,
+        ring_posted=ring_posted,
     )

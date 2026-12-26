@@ -99,7 +99,7 @@ def persist_ring_link_claim(
     """Atomically claim tokens, sync cameras, and queue Ring completion."""
     with connection.transaction():
         _verify_owner(connection, claim.home_id, claim.user_id)
-        _claim_token(connection, claim.context, claim.location_id, claim.now)
+        ring_posted = _claim_token(connection, claim.context, claim.location_id, claim.now)
         _ensure_location_available(connection, claim.home_id, claim.location_id)
         _upsert_ring_link(connection, claim)
         synced = sync_devices(
@@ -117,7 +117,7 @@ def persist_ring_link_claim(
                 "ring_link_id": str(claim.context.link_id),
                 "account_identifier": mask_account_identifier(claim.context.owner_email),
                 "nonce": claim.nonce,
-                "ring_posted": False,
+                "ring_posted": ring_posted,
             },
             run_at=claim.now,
             home_id=claim.home_id,
@@ -142,19 +142,23 @@ def _claim_token(
     context: RingLinkClaimContext,
     location_id: str,
     now: datetime,
-) -> None:
+) -> bool:
     """Claim exactly one unexpired staged token row inside the outer transaction."""
     row = connection.execute(
         """
         UPDATE app.unclaimed_ring_tokens
         SET claimed_at = %s, ring_location_id = %s
         WHERE id = %s AND claimed_at IS NULL AND expires_at > %s
-        RETURNING ring_account_id
+          AND (ring_post_lease_id IS NULL OR ring_post_lease_until <= %s)
+        RETURNING ring_account_id, ring_posted
         """,
-        (now, location_id, context.token.id, now),
+        (now, location_id, context.token.id, now, now),
     ).fetchone()
     if row is None or row[0] != context.token.ring_account_id:
         raise SureSightError("CONFLICT", "Ring account was already claimed or expired")
+    if not isinstance(row[1], bool):
+        raise RuntimeError("Postgres returned invalid Ring integration progress")
+    return row[1]
 
 
 def _ensure_location_available(

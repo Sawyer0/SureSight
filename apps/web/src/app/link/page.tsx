@@ -59,6 +59,7 @@ function LinkPageContent() {
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cameraRetrying, setCameraRetrying] = useState(false);
   const [complete, setComplete] = useState(false);
 
   const handleLoadError = useCallback((loadError: unknown, fallback: string, isActive: boolean, redirectUnauthorized: boolean) => {
@@ -123,6 +124,25 @@ function LinkPageContent() {
       setError(strings.ringSelectionSubmitError);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function retryCameraDiscovery() {
+    if (homeId === null || time === null || nonce === null || cameraRetrying) return;
+    setCameraRetrying(true);
+    setError("");
+    try {
+      const result = await api.ringCameraCandidates(homeId, time, nonce);
+      setCameras(result.cameras);
+      setCamerasLoaded(true);
+      const firstLocation = result.cameras[0]?.location_id;
+      setSelected(result.cameras
+        .filter((camera) => camera.location_id === firstLocation)
+        .map((camera) => camera.device_id));
+    } catch {
+      setError(strings.ringSelectionLoadError);
+    } finally {
+      setCameraRetrying(false);
     }
   }
 
@@ -225,6 +245,16 @@ function LinkPageContent() {
             )}
             {cameras.length === 0 && !error && camerasLoaded && (
               <p className="mt-3 text-sm text-inkMuted">{strings.ringSelectionNoCameras}</p>
+            )}
+            {cameras.length === 0 && camerasLoaded && (
+              <Button
+                className="mt-4"
+                disabled={cameraRetrying}
+                onClick={() => void retryCameraDiscovery()}
+                variant="secondary"
+              >
+                {cameraRetrying ? strings.ringSelectionLoading : strings.retry}
+              </Button>
             )}
             <fieldset className="mt-4 divide-y divide-line" disabled={busy || complete}>
               <legend className="sr-only">{strings.ringSelectionTitle}</legend>

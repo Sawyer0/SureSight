@@ -25,7 +25,7 @@ from starlette.requests import Request
 def _settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
         "database_url": "postgresql://example:example@127.0.0.1:5432/test_db",
-        "app_alembic_head": "046_waitlist_signups",
+        "app_alembic_head": "048_ring_activation_lease",
         "app_env": "test",
     }
     values.update(overrides)

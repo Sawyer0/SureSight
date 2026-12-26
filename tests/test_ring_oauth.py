@@ -33,6 +33,7 @@ from starlette.responses import Response
 from database_settings import DatabaseSettings
 from ring_sandbox import RingVerificationTag, ring_behavior_suite
 from support_keys import SureSightTestKeys
+from suresight_core.ring.client import RingClient
 from suresight_core.ring.crypto import TokenKeyring, encrypt_token
 from suresight_core.ring.integration_completion import (
     process_ring_integration_completion,
@@ -62,10 +63,13 @@ class RingServerState:
 
     def __init__(self) -> None:
         self.integration_methods: list[str] = []
+        self.request_order: list[str] = []
         self.oauth_exchange_requests = 0
         self.profile_requests = 0
         self.integration_bodies: list[object] = []
         self.device_inventory_requests = 0
+        self.empty_device_responses_remaining = 0
+        self.integration_post_status = 200
         self.expired_code = False
         self.user_error_status: int | None = None
         self.user_email: str | None = None
@@ -92,11 +96,14 @@ class RingServerState:
             )
         if path == "/v1/accounts/me/app-integrations":
             with self.lock:
+                self.request_order.append("POST app-integrations")
                 self.integration_methods.append("POST")
                 self.integration_bodies.append(json.loads(body))
                 if self.link_persisted is not None:
                     self.integration_persistence_checks.append(self.link_persisted())
-            return 200, {"data": {"type": "app-integrations", "id": "integration"}}
+            return self.integration_post_status, {
+                "data": {"type": "app-integrations", "id": "integration"}
+            }
         return 404, {"error": "not_found"}
 
     def get(self, path: str) -> tuple[int, object]:
@@ -109,6 +116,10 @@ class RingServerState:
             return 200, {"data": {"type": "users", "id": _ACCOUNT_ID, "attributes": attributes}}
         if path.startswith("/v1/devices?include="):
             self.device_inventory_requests += 1
+            self.request_order.append("GET devices")
+            if self.empty_device_responses_remaining > 0:
+                self.empty_device_responses_remaining -= 1
+                return 200, {"data": []}
             return 200, cast(
                 object,
                 {
@@ -333,7 +344,7 @@ def _api_client(
     app = create_app(
         ApiSettings(
             database_url=database_url,
-            app_alembic_head="046_waitlist_signups",
+            app_alembic_head="048_ring_activation_lease",
             web_session_signing_key=web_session_signing_key,
         ),
         ring_settings=ring_settings,
@@ -829,12 +840,15 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     assert result.camera_ids
     assert result.integration_status == "completed"
     assert state.integration_methods == ["POST", "PATCH"]
-    assert state.integration_persistence_checks == [True, True]
+    assert state.integration_persistence_checks == [False, True]
     assert len(state.integration_bodies) == 1
     posted_body = cast(dict[str, object], state.integration_bodies[0])
     assert posted_body["account_identifier"] == "r***@example.invalid"
     assert isinstance(posted_body["nonce"], str)
     assert state.device_inventory_requests == 1
+    assert state.request_order.index("POST app-integrations") < state.request_order.index(
+        "GET devices"
+    )
     with connect(database_url) as connection:
         staged = connection.execute(
             """
@@ -859,6 +873,271 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     assert staged[1] is not None
     assert link == (_ACCOUNT_ID, _LOCATION_ID, "active")
     assert camera == (_CAMERA_ID, "wired")
+
+
+def test_ring_candidates_does_not_assume_409_means_activation_succeeded(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """OpenSpec ring-account-linking / Reject undocumented Ring activation conflicts."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    state.integration_post_status = 409
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    nonce = expected_ring_nonce(now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value())
+
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        payload = {"time": now_ms, "nonce": nonce, "home_id": str(home_id)}
+        first = client.post("/ring/candidates", json=payload)
+        second = client.post("/ring/candidates", json=payload)
+
+    assert first.status_code == 502, first.text
+    assert second.status_code == 502, second.text
+    assert state.integration_methods == ["POST", "POST"]
+    assert state.device_inventory_requests == 0
+    with connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT ring_posted, ring_post_lease_id, ring_post_lease_until "
+            "FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
+            (_ACCOUNT_ID,),
+        ).fetchone()
+    assert row == (False, None, None)
+
+
+def test_ring_token_reexchange_resets_nonce_activation_progress(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """OpenSpec ring-account-linking / Activate matched Ring nonces before camera discovery."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    first_time = int(datetime.now(UTC).timestamp() * 1000)
+    first_nonce = expected_ring_nonce(
+        first_time, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+    )
+    second_time = first_time + 1
+    second_nonce = expected_ring_nonce(
+        second_time, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+    )
+
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        first = client.post(
+            "/ring/candidates",
+            json={"time": first_time, "nonce": first_nonce, "home_id": str(home_id)},
+        )
+        _exchange(client)
+        second = client.post(
+            "/ring/candidates",
+            json={"time": second_time, "nonce": second_nonce, "home_id": str(home_id)},
+        )
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert state.integration_methods == ["POST", "POST"]
+    with connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT ring_posted, ring_post_lease_id, ring_post_lease_until "
+            "FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
+            (_ACCOUNT_ID,),
+        ).fetchone()
+    assert row == (True, None, None)
+
+
+def test_ring_candidates_preserves_staged_token_conflict_status(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """OpenSpec ring-account-linking / Fence Ring activation outside long database transactions."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    nonce = expected_ring_nonce(now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value())
+
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        with connect(database_url) as connection:
+            connection.execute(
+                """UPDATE app.unclaimed_ring_tokens
+                   SET ring_post_lease_id = %s, ring_post_lease_until = %s
+                   WHERE ring_account_id = %s""",
+                (uuid4(), datetime.now(UTC) + timedelta(minutes=1), _ACCOUNT_ID),
+            )
+        response = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+        )
+
+    assert response.status_code == 409, response.text
+    assert state.integration_methods == []
+    assert state.device_inventory_requests == 0
+
+
+def test_ring_activation_lease_does_not_hold_postgres_lock_during_http(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+) -> None:
+    """OpenSpec ring-account-linking / Fence Ring activation outside long database transactions."""
+    from services.api.routes.ring_oauth import (
+        _ensure_ring_app_integration_posted,  # pyright: ignore[reportPrivateUsage]
+        _load_claim_context,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    api_base_url, token_endpoint, _ = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    api_settings = ApiSettings(
+        database_url=database_url, app_alembic_head="048_ring_activation_lease"
+    )
+    now = datetime.now(UTC)
+    nonce = expected_ring_nonce(
+        int(now.timestamp() * 1000), _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value()
+    )
+    body = LinkRequest(
+        time=int(now.timestamp() * 1000),
+        nonce=nonce,
+        home_id=home_id,
+        camera_device_ids=[_CAMERA_ID],
+    )
+
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        context = _load_claim_context(api_settings, settings, body, user_id, now)
+
+    started = threading.Event()
+    release = threading.Event()
+    errors: list[Exception] = []
+
+    class BlockingClient:
+        def request_json(self, method: str, path: str, *, payload: object | None = None) -> object:
+            del method, path, payload
+            started.set()
+            if not release.wait(timeout=5):
+                raise TimeoutError("test did not release Ring request")
+            return {}
+
+    def post_activation() -> None:
+        try:
+            _ensure_ring_app_integration_posted(
+                api_settings,
+                settings,
+                context,
+                cast(RingClient, BlockingClient()),
+                nonce,
+            )
+        except Exception as error:
+            errors.append(error)
+
+    thread = threading.Thread(target=post_activation)
+    thread.start()
+    assert started.wait(timeout=5)
+    try:
+        with connect(database_url) as connection:
+            locked = connection.execute(
+                "SELECT id FROM app.unclaimed_ring_tokens WHERE id = %s FOR UPDATE NOWAIT",
+                (context.token.id,),
+            ).fetchone()
+        assert locked == (context.token.id,)
+    finally:
+        release.set()
+        thread.join(timeout=5)
+
+    assert not thread.is_alive()
+    assert errors == []
+    with connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT ring_posted, ring_post_lease_id FROM app.unclaimed_ring_tokens WHERE id = %s",
+            (context.token.id,),
+        ).fetchone()
+    assert row == (True, None)
+
+
+def test_ring_candidates_returns_empty_after_three_post_activation_attempts(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec ring-account-linking: empty post-activation inventory gets three tries."""
+    from services.api.routes import ring_oauth
+
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    state.empty_device_responses_remaining = 4
+
+    def skip_retry_delay(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(ring_oauth.time, "sleep", skip_retry_delay)
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    nonce = expected_ring_nonce(now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value())
+
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        response = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+        )
+        repeated = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"cameras": []}
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json() == {"cameras": []}
+    assert state.integration_methods == ["POST"]
+    assert state.device_inventory_requests == 4
+    assert state.request_order == [
+        "POST app-integrations",
+        "GET devices",
+        "GET devices",
+        "GET devices",
+        "GET devices",
+    ]
+
+
+def test_active_link_empty_inventory_does_not_wait_for_activation_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec ring-account-linking / Ring inventory remains empty after activation."""
+    from services.api.routes import ring_oauth
+
+    calls = 0
+    from suresight_core.billing.subscriptions import RingSubscriptionsResponse
+
+    def empty_inventory(_client: RingClient) -> tuple[int, tuple[object, ...]]:
+        nonlocal calls
+        calls += 1
+        return 0, ()
+
+    def empty_subscriptions(_client: RingClient) -> RingSubscriptionsResponse:
+        return RingSubscriptionsResponse.model_validate({"data": []})
+
+    monkeypatch.setattr(ring_oauth, "discover_camera_inventory", empty_inventory)
+    monkeypatch.setattr(ring_oauth, "fetch_ring_subscriptions", empty_subscriptions)
+
+    result = ring_oauth._load_camera_inventory_and_subscriptions(  # pyright: ignore[reportPrivateUsage]
+        cast(RingClient, object())
+    )
+
+    assert result[0] == 0
+    assert calls == 1
 
 
 def test_managed_camera_list_includes_uncovered_devices_without_enabling_add(
@@ -906,7 +1185,7 @@ def test_ring_integration_completion_retries_after_post_link_patch_failure(
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
-    """A failed completion PATCH remains durable and succeeds on worker retry."""
+    """OpenSpec ring-account-linking: durable PATCH retries never repost activation."""
     api_base_url, token_endpoint, state = ring_server
     user_id, home_id, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
@@ -922,11 +1201,12 @@ def test_ring_integration_completion_retries_after_post_link_patch_failure(
     result = LinkResponse.model_validate(response_body)
     assert result.integration_status == "pending"
     assert state.integration_methods == ["POST", "PATCH", "PATCH", "PATCH"]
-    assert state.integration_persistence_checks == [True, True, True, True]
+    assert state.integration_persistence_checks == [False, True, True, True]
     with connect(database_url) as connection:
         row = connection.execute(
             """
-            SELECT id, status, attempts, run_at FROM app.worker_jobs
+            SELECT id, status, attempts, run_at, payload->>'ring_posted'
+            FROM app.worker_jobs
             WHERE kind = 'ring_integration_completion'
               AND home_id = %s
             ORDER BY id DESC LIMIT 1
@@ -934,9 +1214,10 @@ def test_ring_integration_completion_retries_after_post_link_patch_failure(
             (home_id,),
         ).fetchone()
     assert row is not None
-    job_id, job_status, attempts, retry_at = row
+    job_id, job_status, attempts, retry_at, ring_posted = row
     assert job_status == "queued"
     assert attempts == 1
+    assert ring_posted == "true"
 
     retry_status = process_ring_integration_completion(
         database_url,
@@ -1298,8 +1579,9 @@ def test_ring_nonce_mismatch_does_not_claim_token_or_complete_integration(
 def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
     suresight_test_keys: SureSightTestKeys,
     ring_identity: tuple[UUID, UUID, UUID],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The worker's durable periodic sweep removes an expired unclaimed token."""
+    """OpenSpec ring-account-linking / Activation log redacts abandoned token data."""
     database_url = DatabaseSettings.load().database_url
     _, _, token_id = ring_identity
     keyring = TokenKeyring(
@@ -1313,8 +1595,8 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
             """
             INSERT INTO app.unclaimed_ring_tokens (
                 id, account_id_hash, ring_account_id, access_token_enc, refresh_token_enc,
-                key_version, access_expires_at, expires_at, created_at
-            ) VALUES (%s, %s, %s, %s, %s, 1, %s, %s, %s)
+                key_version, access_expires_at, expires_at, created_at, ring_posted
+            ) VALUES (%s, %s, %s, %s, %s, 1, %s, %s, %s, TRUE)
             """,
             (
                 token_id,
@@ -1333,9 +1615,19 @@ def test_expired_unclaimed_token_is_removed_by_periodic_worker_sweep(
         weather_user_agent="SureSight test/0.1 (test@example.invalid)",
     )
 
-    deleted = sweep_expired_ring_tokens(worker_settings, now)
+    with caplog.at_level("WARNING", logger="suresight_core.ring.oauth"):
+        deleted = sweep_expired_ring_tokens(worker_settings, now)
 
     assert deleted == 1
+    abandoned = next(
+        record
+        for record in caplog.records
+        if record.getMessage() == "ring_app_integration_abandoned"
+    )
+    assert abandoned.__dict__["posted_nonce_count"] == 1
+    assert "account_id" not in abandoned.__dict__
+    assert "nonce" not in abandoned.__dict__
+    assert f"expired-account-{token_id}" not in caplog.text
     with connect(database_url) as connection:
         row = connection.execute(
             "SELECT 1 FROM app.unclaimed_ring_tokens WHERE id = %s", (token_id,)
@@ -1532,7 +1824,8 @@ def test_ring_candidates_surfaces_upstream_error_as_502(
     database_url = DatabaseSettings.load().database_url
     settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
 
-    def fail_upstream(_client: object) -> object:
+    def fail_upstream(_client: object, *, retry_empty_inventory: bool) -> object:
+        del retry_empty_inventory
         raise SureSightError("RING_UNAVAILABLE", "Ring upstream down")
 
     with (
@@ -1576,7 +1869,8 @@ def test_ring_candidates_validation_error_logs_only_safe_metadata(
     database_url = DatabaseSettings.load().database_url
     settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
 
-    def fail_validation(_client: object) -> object:
+    def fail_validation(_client: object, *, retry_empty_inventory: bool) -> object:
+        del retry_empty_inventory
         try:
             RingSubscriptionsResponse.model_validate(
                 {"data": [{"type": "subscriptions", "secret_hint": "untrusted-secret-value"}]}
@@ -1630,7 +1924,7 @@ def test_resolve_candidates_client_falls_back_only_on_ring_link_already_active(
     )
     settings = ApiSettings(
         database_url="postgresql://unused@127.0.0.1:5432/unused",
-        app_alembic_head="046_waitlist_signups",
+        app_alembic_head="048_ring_activation_lease",
     )
     ring_settings = RingSettings(
         oauth_client_id=SecretStr("client-id"),
@@ -1674,9 +1968,10 @@ def test_resolve_candidates_client_falls_back_only_on_ring_link_already_active(
             return_value=(sentinel_client, "loc-1"),
         ) as active_lookup,
     ):
-        client, location_id = _resolve_candidates_client(
+        client, location_id, retry_empty_inventory = _resolve_candidates_client(
             settings, ring_settings, body, uuid4(), now
         )
         assert client is sentinel_client
         assert location_id == "loc-1"
+        assert retry_empty_inventory is False
         active_lookup.assert_called_once()
