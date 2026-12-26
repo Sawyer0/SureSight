@@ -187,27 +187,27 @@ export const SEO_PLAYBOOK: ReadonlyArray<SeoPlaybookEntry> = [
   {
     item: "Canonical URLs",
     target: "<link rel=\"canonical\" href=\"https://suresight.app/...\"> on every public landing page",
-    status: "Missing",
+    status: "Done",
   },
   {
     item: "Open Graph & social card",
-    target: "og:title, og:description, og:image (1200x630 PNG), og:url, twitter:card=summary_large_image",
-    status: "Missing",
+    target: "og:title, og:description, og:url, twitter:card set; 1200x630 og:image PNG still to add",
+    status: "Partial",
   },
   {
     item: "sitemap.xml",
     target: "List /, /privacy.html, /support.html, /terms.html with <lastmod>; exclude 404 & unsubscribe",
-    status: "Missing",
+    status: "Done",
   },
   {
     item: "robots.txt",
-    target: "Allow public landing pages + Sitemap URL; Disallow / on app.suresight.app",
-    status: "Missing",
+    target: "suresight.app/robots.txt done; app.suresight.app Disallow: / still to add",
+    status: "Partial",
   },
   {
     item: "Structured data (JSON-LD)",
-    target: "SoftwareApplication + FAQPage schema on index.html for rich search snippets",
-    status: "Missing",
+    target: "SoftwareApplication schema on index.html (FAQPage optional later)",
+    status: "Done",
   },
   {
     item: "Core Web Vitals & media",
@@ -240,12 +240,12 @@ export const ROUTE_SEO_MATRIX: ReadonlyArray<RouteSeoEntry> = [
   { surface: "app", route: "/confirm/[id]", navChrome: "Hidden", currentRobots: "Unset", targetRobots: "noindex, nofollow", descriptionStatus: "Root layout" },
   { surface: "app", route: "/live/[link_token]", navChrome: "Rail / Dock", currentRobots: "Unset", targetRobots: "noindex, nofollow", descriptionStatus: "Root layout" },
   { surface: "app", route: "/design-system", navChrome: "Dev only (404 in prod)", currentRobots: "noindex, nofollow", targetRobots: "noindex, nofollow", descriptionStatus: "Route metadata" },
-  { surface: "landing", route: "/ (index.html)", navChrome: "Sticky transparent", currentRobots: "Unset", targetRobots: "index, follow", descriptionStatus: "Present (no og/canonical)" },
-  { surface: "landing", route: "/privacy.html", navChrome: "Sticky transparent", currentRobots: "Unset", targetRobots: "index, follow", descriptionStatus: "Present (no og/canonical)" },
-  { surface: "landing", route: "/support.html", navChrome: "Sticky transparent", currentRobots: "Unset", targetRobots: "index, follow", descriptionStatus: "Present (no og/canonical)" },
-  { surface: "landing", route: "/terms.html", navChrome: "Sticky transparent", currentRobots: "Unset", targetRobots: "index, follow", descriptionStatus: "Present (no og/canonical)" },
-  { surface: "landing", route: "/unsubscribe.html", navChrome: "Minimal + no-referrer", currentRobots: "Unset", targetRobots: "noindex, nofollow", descriptionStatus: "Missing" },
-  { surface: "landing", route: "/404.html", navChrome: "Minimal", currentRobots: "Unset", targetRobots: "noindex, nofollow", descriptionStatus: "Missing" },
+  { surface: "landing", route: "/ (index.html)", navChrome: "Sticky transparent", currentRobots: "index, follow", targetRobots: "index, follow", descriptionStatus: "Present + canonical/og/JSON-LD" },
+  { surface: "landing", route: "/privacy.html", navChrome: "Sticky transparent", currentRobots: "index, follow", targetRobots: "index, follow", descriptionStatus: "Present + canonical/og" },
+  { surface: "landing", route: "/support.html", navChrome: "Sticky transparent", currentRobots: "index, follow", targetRobots: "index, follow", descriptionStatus: "Present + canonical/og" },
+  { surface: "landing", route: "/terms.html", navChrome: "Sticky transparent", currentRobots: "index, follow", targetRobots: "index, follow", descriptionStatus: "Present + canonical/og" },
+  { surface: "landing", route: "/unsubscribe.html", navChrome: "Minimal + no-referrer", currentRobots: "noindex, nofollow", targetRobots: "noindex, nofollow", descriptionStatus: "Present" },
+  { surface: "landing", route: "/404.html", navChrome: "Minimal", currentRobots: "noindex, nofollow", targetRobots: "noindex, nofollow", descriptionStatus: "Present" },
 ];
 
 export type DriftItem = Readonly<{
@@ -261,11 +261,6 @@ export const DRIFT_ITEMS: ReadonlyArray<DriftItem> = [
     detail: "design-tokens.ts uses durationMs: 180 / pressDurationMs: 120, while landing/styles.css uses --duration-fast: 160ms.",
   },
   {
-    title: "Card shadow mismatch",
-    area: "Elevation",
-    detail: "globals.css uses 0 6px 20px rgb(30 34 43 / 5%) (light) and 0 8px 24px rgb(0 0 0 / 22%) (dark); landing/styles.css uses 0 8px 24px / 0.04 and 0 10px 28px / 0.2.",
-  },
-  {
     title: "Mobile dock omits /link",
     area: "Navigation",
     detail: "DESKTOP_NAV has 5 items (includes Cameras /link), while MOBILE_TABS has 4 (Home, Alerts, Setup, Settings).",
@@ -276,9 +271,9 @@ export const DRIFT_ITEMS: ReadonlyArray<DriftItem> = [
     detail: "ringSelectionLoading, ringSelectionNoCameras, and ringSelectionUncovered still reference \"Ring\" in user-facing app copy.",
   },
   {
-    title: "Off-token BrandLockup background",
+    title: "Off-token BrandLockup background (web app)",
     area: "Color",
-    detail: "Both AppShell.tsx and landing/styles.css use literal #FAF8F5 for the icon frame instead of --bg (#F8F7F4) or --surface (#FFFFFF).",
+    detail: "AppShell.tsx still uses literal #FAF8F5 for the icon frame (landing/styles.css now uses var(--bg)).",
   },
   {
     title: "Mascot SSR season flash",
@@ -291,9 +286,9 @@ export const DRIFT_ITEMS: ReadonlyArray<DriftItem> = [
     detail: "InlineAlert supports ok, warn, danger, and accent; neutral is available on StatusBadge only. Field, TextInput, and Checkbox wrappers are now added (existing screens not migrated yet).",
   },
   {
-    title: "SEO meta gaps",
+    title: "Web app SEO & OG image gaps",
     area: "SEO",
-    detail: "apps/web/src/app/layout.tsx lacks global robots: noindex, nofollow. Landing pages lack og:*, canonical, and robots tags; 404.html and unsubscribe.html lack meta descriptions.",
+    detail: "apps/web/src/app/layout.tsx lacks global robots: noindex, nofollow and app.suresight.app lacks robots.txt; landing needs a 1200x630 og:image PNG.",
   },
   {
     title: "Duplicated CSS tokens",
