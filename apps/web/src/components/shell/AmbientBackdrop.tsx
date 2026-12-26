@@ -65,20 +65,9 @@ export function AmbientBackdrop() {
               />
               <stop offset="100%" style={{ stopColor: "var(--bg)", stopOpacity: 0 }} />
             </radialGradient>
-            <radialGradient cx="56%" cy="40%" id="ss-lantern-glow" r="28%">
-              <stop
-                offset="0%"
-                style={{
-                  stopColor: "var(--scene-lantern-glow)",
-                  stopOpacity: "var(--scene-lantern-opacity)",
-                }}
-              />
-              <stop offset="100%" style={{ stopColor: "var(--bg)", stopOpacity: 0 }} />
-            </radialGradient>
           </defs>
 
           <rect fill="url(#ss-moon-glow)" height="900" width="1440" />
-          <rect fill="url(#ss-lantern-glow)" height="900" width="1440" />
 
           {/* Subtle stars (visible in dark mode only) */}
           <g style={{ fill: "var(--scene-star)", opacity: "var(--scene-star-opacity)" }}>
