@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import cast
@@ -62,6 +63,7 @@ from suresight_core.ring.link_claims import (
     RingLinkClaimContext,
     RingLinkClaimPersistence,
     load_ring_link_claim_context,
+    mask_account_identifier,
     persist_ring_link_claim,
 )
 from suresight_core.ring.linking import SyncedCamera, sync_devices
@@ -75,6 +77,8 @@ from suresight_core.ring.tokens import get_ring_token
 logger = logging.getLogger(__name__)
 _RING_PASSWORDLESS_IP_LIMIT = 20
 _RING_PASSWORDLESS_NONCE_LIMIT = 5
+_RING_DEVICE_DISCOVERY_ATTEMPTS = 3
+_RING_DEVICE_DISCOVERY_RETRY_SECONDS = 1.0
 
 
 def register_ring_oauth_routes(
@@ -381,7 +385,16 @@ class RingOAuthRoutes:
             discovery_client = ring_client_with_access_token(
                 self.ring_settings, staged_access, context.link_id
             )
-            candidates, _ = await run_in_threadpool(_load_camera_candidates, discovery_client)
+            await run_in_threadpool(
+                _ensure_ring_app_integration_posted,
+                self.settings,
+                context,
+                discovery_client,
+                body.nonce,
+            )
+            _, candidates, _ = await run_in_threadpool(
+                _load_camera_inventory_and_subscriptions, discovery_client
+            )
             available_ids = {camera.ring_device_id for camera in candidates}
             selected = tuple(camera for camera in candidates if camera.ring_device_id in camera_ids)
             selected_locations = {camera.location_id for camera in selected}
@@ -561,10 +574,62 @@ def _load_camera_candidates(client: RingClient):
 
 
 def _load_camera_inventory_and_subscriptions(client: RingClient):
-    """Fetch raw device count, camera candidates, and Ring subscriptions."""
-    raw_count, candidates = discover_camera_inventory(client)
+    """Retry an empty Ring inventory briefly after Appstore activation."""
+    raw_count = 0
+    candidates = ()
+    for attempt in range(_RING_DEVICE_DISCOVERY_ATTEMPTS):
+        raw_count, candidates = discover_camera_inventory(client)
+        if raw_count > 0 or attempt + 1 == _RING_DEVICE_DISCOVERY_ATTEMPTS:
+            break
+        time.sleep(_RING_DEVICE_DISCOVERY_RETRY_SECONDS)
     subscriptions = fetch_ring_subscriptions(client)
     return raw_count, candidates, subscriptions
+
+
+def _ensure_ring_app_integration_posted(
+    settings: Settings,
+    context: RingLinkClaimContext,
+    client: RingClient,
+    nonce: str,
+) -> None:
+    """Post Ring nonce verification once while holding the staged token row lock."""
+    with (
+        connect(settings.database_url, autocommit=True, prepare_threshold=None) as connection,
+        connection.transaction(),
+    ):
+        row = connection.execute(
+            """SELECT ring_posted FROM app.unclaimed_ring_tokens
+               WHERE id = %s AND claimed_at IS NULL FOR UPDATE""",
+            (context.token.id,),
+        ).fetchone()
+        if row is None:
+            raise SureSightError("CONFLICT", "Ring link nonce was already claimed or expired")
+        if row[0] is True:
+            return
+        response = client.request_json(
+            "POST",
+            "/v1/accounts/me/app-integrations",
+            payload={
+                "account_identifier": mask_account_identifier(context.owner_email),
+                "nonce": nonce,
+            },
+        )
+        connection.execute(
+            "UPDATE app.unclaimed_ring_tokens SET ring_posted = TRUE WHERE id = %s",
+            (context.token.id,),
+        )
+    response_status = (
+        cast(Mapping[str, object], response).get("_ring_http_status")
+        if isinstance(response, Mapping)
+        else None
+    )
+    logger.info(
+        "ring_app_integration_posted",
+        extra={
+            "link_id": str(context.link_id),
+            "status_code": response_status if isinstance(response_status, int) else 200,
+        },
+    )
 
 
 def _resolve_candidates_client(
@@ -600,6 +665,8 @@ def _resolve_candidates_client(
         context.token.key_version,
         context.token.access_token_enc,
     )
+    client = ring_client_with_access_token(ring_settings, access, context.link_id)
+    _ensure_ring_app_integration_posted(settings, context, client, body.nonce)
     logger.info(
         "ring_candidates_token_context",
         extra={
@@ -612,7 +679,7 @@ def _resolve_candidates_client(
         },
     )
     return (
-        ring_client_with_access_token(ring_settings, access, context.link_id),
+        client,
         context.token.ring_location_id,
     )
 

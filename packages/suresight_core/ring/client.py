@@ -157,6 +157,12 @@ class RingClient:
                     },
                 )
                 try:
+                    if (
+                        upper_method == "POST"
+                        and safe_path == "/v1/accounts/me/app-integrations"
+                        and error.code == 409
+                    ):
+                        return {"_ring_http_status": 409}
                     self._raise_or_retry(error, attempt)
                 finally:
                     error.close()

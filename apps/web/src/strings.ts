@@ -90,7 +90,7 @@ export const strings = {
   ringSelectionTitle: "Choose cameras to connect",
   ringSelectionOneLocation: "Choose cameras from one home location.",
   ringSelectionLoading: "Loading cameras from Ring…",
-  ringSelectionNoCameras: "Ring did not return any cameras for this account.",
+  ringSelectionNoCameras: "No Ring devices are connected to SureSight yet. Check SureSight's connection and device access in the Ring app, then retry.",
   ringSelectionUncovered: "No active Ring coverage. SureSight will not check this camera until coverage is active.",
   ringSelectionMissing: "This page is missing the authorization details. Return to your camera app and try again.",
   ringSelectionLoadError: "We couldn’t load cameras for this account. Sign in as the home holder and try again.",

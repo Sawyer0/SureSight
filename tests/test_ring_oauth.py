@@ -62,10 +62,13 @@ class RingServerState:
 
     def __init__(self) -> None:
         self.integration_methods: list[str] = []
+        self.request_order: list[str] = []
         self.oauth_exchange_requests = 0
         self.profile_requests = 0
         self.integration_bodies: list[object] = []
         self.device_inventory_requests = 0
+        self.empty_device_responses_remaining = 0
+        self.integration_post_status = 200
         self.expired_code = False
         self.user_error_status: int | None = None
         self.user_email: str | None = None
@@ -92,11 +95,14 @@ class RingServerState:
             )
         if path == "/v1/accounts/me/app-integrations":
             with self.lock:
+                self.request_order.append("POST app-integrations")
                 self.integration_methods.append("POST")
                 self.integration_bodies.append(json.loads(body))
                 if self.link_persisted is not None:
                     self.integration_persistence_checks.append(self.link_persisted())
-            return 200, {"data": {"type": "app-integrations", "id": "integration"}}
+            return self.integration_post_status, {
+                "data": {"type": "app-integrations", "id": "integration"}
+            }
         return 404, {"error": "not_found"}
 
     def get(self, path: str) -> tuple[int, object]:
@@ -109,6 +115,10 @@ class RingServerState:
             return 200, {"data": {"type": "users", "id": _ACCOUNT_ID, "attributes": attributes}}
         if path.startswith("/v1/devices?include="):
             self.device_inventory_requests += 1
+            self.request_order.append("GET devices")
+            if self.empty_device_responses_remaining > 0:
+                self.empty_device_responses_remaining -= 1
+                return 200, {"data": []}
             return 200, cast(
                 object,
                 {
@@ -829,12 +839,15 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     assert result.camera_ids
     assert result.integration_status == "completed"
     assert state.integration_methods == ["POST", "PATCH"]
-    assert state.integration_persistence_checks == [True, True]
+    assert state.integration_persistence_checks == [False, True]
     assert len(state.integration_bodies) == 1
     posted_body = cast(dict[str, object], state.integration_bodies[0])
     assert posted_body["account_identifier"] == "r***@example.invalid"
     assert isinstance(posted_body["nonce"], str)
     assert state.device_inventory_requests == 1
+    assert state.request_order.index("POST app-integrations") < state.request_order.index(
+        "GET devices"
+    )
     with connect(database_url) as connection:
         staged = connection.execute(
             """
@@ -859,6 +872,92 @@ def test_ring_token_exchange_and_authenticated_link_complete_integration(
     assert staged[1] is not None
     assert link == (_ACCOUNT_ID, _LOCATION_ID, "active")
     assert camera == (_CAMERA_ID, "wired")
+
+
+def test_ring_candidates_posts_activation_once_before_discovery(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """OpenSpec ring-account-linking: repeated candidates reuse nonce activation."""
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    state.integration_post_status = 409
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    nonce = expected_ring_nonce(now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value())
+
+    with (
+        _api_client(database_url, settings, user_id) as client,
+        caplog.at_level("INFO", logger="services.api.routes.ring_oauth"),
+    ):
+        _exchange(client)
+        payload = {"time": now_ms, "nonce": nonce, "home_id": str(home_id)}
+        first = client.post("/ring/candidates", json=payload)
+        second = client.post("/ring/candidates", json=payload)
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert state.integration_methods == ["POST"]
+    posted = next(
+        record for record in caplog.records if record.getMessage() == "ring_app_integration_posted"
+    )
+    assert posted.__dict__["status_code"] == 409
+    assert state.device_inventory_requests == 2
+    assert state.request_order == [
+        "POST app-integrations",
+        "GET devices",
+        "GET devices",
+    ]
+    with connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT ring_posted FROM app.unclaimed_ring_tokens WHERE ring_account_id = %s",
+            (_ACCOUNT_ID,),
+        ).fetchone()
+    assert row == (True,)
+
+
+def test_ring_candidates_returns_empty_after_three_post_activation_attempts(
+    suresight_test_keys: SureSightTestKeys,
+    ring_server: tuple[str, str, RingServerState],
+    ring_identity: tuple[UUID, UUID, UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OpenSpec ring-account-linking: empty post-activation inventory gets three tries."""
+    from services.api.routes import ring_oauth
+
+    api_base_url, token_endpoint, state = ring_server
+    user_id, home_id, _ = ring_identity
+    database_url = DatabaseSettings.load().database_url
+    settings = _test_settings(suresight_test_keys, token_endpoint, api_base_url)
+    state.empty_device_responses_remaining = 3
+
+    def skip_retry_delay(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(ring_oauth.time, "sleep", skip_retry_delay)
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    nonce = expected_ring_nonce(now_ms, _ACCOUNT_ID, settings.appstore_hmac_key.get_secret_value())
+
+    with _api_client(database_url, settings, user_id) as client:
+        _exchange(client)
+        response = client.post(
+            "/ring/candidates",
+            json={"time": now_ms, "nonce": nonce, "home_id": str(home_id)},
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"cameras": []}
+    assert state.integration_methods == ["POST"]
+    assert state.device_inventory_requests == 3
+    assert state.request_order == [
+        "POST app-integrations",
+        "GET devices",
+        "GET devices",
+        "GET devices",
+    ]
 
 
 def test_managed_camera_list_includes_uncovered_devices_without_enabling_add(
@@ -906,7 +1005,7 @@ def test_ring_integration_completion_retries_after_post_link_patch_failure(
     ring_server: tuple[str, str, RingServerState],
     ring_identity: tuple[UUID, UUID, UUID],
 ) -> None:
-    """A failed completion PATCH remains durable and succeeds on worker retry."""
+    """OpenSpec ring-account-linking: durable PATCH retries never repost activation."""
     api_base_url, token_endpoint, state = ring_server
     user_id, home_id, _ = ring_identity
     database_url = DatabaseSettings.load().database_url
@@ -922,11 +1021,12 @@ def test_ring_integration_completion_retries_after_post_link_patch_failure(
     result = LinkResponse.model_validate(response_body)
     assert result.integration_status == "pending"
     assert state.integration_methods == ["POST", "PATCH", "PATCH", "PATCH"]
-    assert state.integration_persistence_checks == [True, True, True, True]
+    assert state.integration_persistence_checks == [False, True, True, True]
     with connect(database_url) as connection:
         row = connection.execute(
             """
-            SELECT id, status, attempts, run_at FROM app.worker_jobs
+            SELECT id, status, attempts, run_at, payload->>'ring_posted'
+            FROM app.worker_jobs
             WHERE kind = 'ring_integration_completion'
               AND home_id = %s
             ORDER BY id DESC LIMIT 1
@@ -934,9 +1034,10 @@ def test_ring_integration_completion_retries_after_post_link_patch_failure(
             (home_id,),
         ).fetchone()
     assert row is not None
-    job_id, job_status, attempts, retry_at = row
+    job_id, job_status, attempts, retry_at, ring_posted = row
     assert job_status == "queued"
     assert attempts == 1
+    assert ring_posted == "true"
 
     retry_status = process_ring_integration_completion(
         database_url,

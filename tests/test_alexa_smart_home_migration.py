@@ -39,8 +39,9 @@ _POST_PACKAGE_REVISIONS = {
     "044_ring_passwordless_limits",
     "045_ring_passwordless_ip_scope",
     "046_waitlist_signups",
+    "047_ring_posted_before_discovery",
 }
-_HEAD_REVISION = "046_waitlist_signups"
+_HEAD_REVISION = "047_ring_posted_before_discovery"
 
 
 def _alembic_config() -> Config:

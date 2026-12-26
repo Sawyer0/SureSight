@@ -82,13 +82,13 @@ describe("Ring camera selection page", () => {
     ));
   });
 
-  it("shows an empty state when Ring returns no cameras", async () => {
+  it("shows the ring-account-linking empty state after discovery returns no cameras", async () => {
     apiMocks.ringPasswordlessSession.mockResolvedValue({ user_id: "5c0e73c9-d714-4cca-8179-d4df8c039338" });
     apiMocks.homeStatus.mockResolvedValue({ homeId: "4c0e73c9-d714-4cca-8179-d4df8c039338", name: "Ring Home" });
     apiMocks.ringCameraCandidates.mockResolvedValue({ cameras: [] });
     render(<LinkPage />);
 
-    expect(await screen.findByText("Ring did not return any cameras for this account.")).toBeVisible();
+    expect(await screen.findByText("No Ring devices are connected to SureSight yet. Check SureSight's connection and device access in the Ring app, then retry.")).toBeVisible();
   });
 
   it("surfaces active-link cameras as uncovered until the holder adds each one", async () => {
