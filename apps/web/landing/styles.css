@@ -889,21 +889,33 @@ input {
 }
 
 .assistant-quote {
-  display: inline;
-  padding: 3px 9px;
-  margin: 0 2px;
-  border-radius: 8px;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px auto 8px;
+  padding: 8px 14px;
+  border-radius: 12px;
   background-color: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
   color: var(--accent);
   font-weight: 600;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
+  line-height: 1.4;
+  text-wrap: balance;
 }
 
 .assistant-followup {
   display: block;
   margin-top: 4px;
+}
+
+@media (min-width: 720px) {
+  .assistant-quote {
+    display: inline-block;
+    margin: 0 2px;
+    padding: 3px 10px;
+    border-radius: 8px;
+    line-height: 1.5;
+  }
 }
 
 /* How It Works */
