@@ -73,7 +73,6 @@ export function SettingsView() {
           <h2 className="text-lg font-bold text-ink" id="appearance-guest-title">
             {strings.appearanceTitle}
           </h2>
-          <p className="mt-1.5 text-sm text-inkMuted">{strings.appearanceDescription}</p>
           <div className="mt-4">
             <ThemeToggle />
           </div>
@@ -131,7 +130,6 @@ export function SettingsView() {
         <h2 className="text-lg font-bold tracking-tight text-ink" id="appearance-title">
           {strings.appearanceTitle}
         </h2>
-        <p className="mt-1.5 text-sm text-inkMuted">{strings.appearanceDescription}</p>
         <div className="mt-4">
           <ThemeToggle />
         </div>

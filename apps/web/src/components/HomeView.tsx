@@ -47,7 +47,6 @@ export function HomeView() {
               {strings.retry}
             </Button>
           }
-          description={strings.loadError}
           pose="lost"
           title={strings.loadErrorTitle}
         />

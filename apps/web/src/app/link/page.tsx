@@ -148,7 +148,6 @@ function LinkPageContent() {
           <h1 className="mt-4 text-3xl font-bold tracking-tight text-ink sm:text-4xl" id="link-title">
             {strings.linkTitle}
           </h1>
-          <p className="mt-3 max-w-md text-base leading-7 text-inkMuted">{strings.linkDescription}</p>
           <a
             className={buttonClasses("primary", "mt-6 w-full rounded-pill px-7 sm:w-auto")}
             href={strings.linkStartUrl}
@@ -158,7 +157,6 @@ function LinkPageContent() {
             <Icon name="link" size={18} />
             {strings.linkStart}
           </a>
-          <p className="mt-3 text-sm text-inkMuted">{strings.linkNotice}</p>
         </div>
 
         {time === null && nonce === null && (

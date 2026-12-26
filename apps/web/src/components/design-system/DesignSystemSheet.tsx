@@ -512,7 +512,6 @@ export function DesignSystemSheet() {
         </div>
         <Card as="div" className="mt-4 p-5">
           <h3 className="text-lg font-bold text-ink">{strings.appearanceTitle}</h3>
-          <p className="mt-1 text-sm text-inkMuted">{strings.appearanceDescription}</p>
           <div className="mt-4 max-w-md">
             <ThemeToggle />
           </div>
