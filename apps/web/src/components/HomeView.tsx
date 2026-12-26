@@ -40,7 +40,7 @@ export function HomeView() {
 
   if (data.failed) {
     return (
-      <div className="mt-6">
+      <div className="flex min-h-[60vh] items-center justify-center">
         <EmptyState
           action={
             <Button onClick={data.retryHomeLoad} type="button" variant="primary">
