@@ -135,19 +135,74 @@ function CardSpecimen() {
 
 function BadgesAndAlertsSpecimen() {
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap gap-2">
-        <StatusBadge icon="check" label="Online" tone="ok" />
-        <StatusBadge icon="lightbulb" label="Needs light" tone="warn" />
-        <StatusBadge icon="alert" label="Offline" tone="danger" />
-        <StatusBadge icon="sparkles" label="Accent" tone="accent" />
-        <StatusBadge label="Neutral dot" tone="neutral" />
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-[0.09em] text-inkMuted">
+          Bare status labels (no boxes, no icons)
+        </span>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          <StatusBadge label="Online" tone="ok" />
+          <StatusBadge label="Needs light" tone="warn" />
+          <StatusBadge label="Offline" tone="danger" />
+          <StatusBadge label="Checking" tone="accent" />
+          <StatusBadge label="Paused" tone="neutral" />
+        </div>
       </div>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-[0.09em] text-inkMuted">
+          Transient confirmation (inverted toast)
+        </span>
+        <div>
+          <InlineAlert
+            action={
+              <button
+                className="text-xs font-semibold opacity-75 transition-opacity hover:opacity-100"
+                type="button"
+              >
+                Undo
+              </button>
+            }
+            tone="ok"
+          >
+            Home name saved
+          </InlineAlert>
+        </div>
+      </div>
+
       <div className="flex flex-col gap-2.5">
-        <InlineAlert tone="ok">role=&quot;status&quot; — Home name saved.</InlineAlert>
-        <InlineAlert tone="warn">role=&quot;alert&quot; — Back porch is too dark to confirm a clear view.</InlineAlert>
-        <InlineAlert tone="danger">role=&quot;alert&quot; — Couldn&apos;t save settings. Try again.</InlineAlert>
-        <InlineAlert tone="accent">role=&quot;status&quot; — Frames are analyzed in memory unless delivered.</InlineAlert>
+        <span className="text-[11px] font-bold uppercase tracking-[0.09em] text-inkMuted">
+          Persistent notices (actionable rows, no pastel wash)
+        </span>
+        <InlineAlert
+          action={
+            <button
+              className="rounded-pill border border-line bg-surfaceSubtle px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-accent"
+              type="button"
+            >
+              Check
+            </button>
+          }
+          tone="warn"
+        >
+          Back porch is too dark to confirm a clear view.
+        </InlineAlert>
+        <InlineAlert
+          action={
+            <button
+              className="rounded-pill border border-line bg-surfaceSubtle px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-accent"
+              type="button"
+            >
+              Retry
+            </button>
+          }
+          tone="danger"
+        >
+          Couldn&apos;t save settings. Check your connection and try again.
+        </InlineAlert>
+        <InlineAlert tone="accent">
+          Frames are analyzed in memory unless delivered.
+        </InlineAlert>
       </div>
     </div>
   );
@@ -206,7 +261,7 @@ export function DesignSystemSheet() {
           <h1 className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">
             SureSight Design System
           </h1>
-          <StatusBadge icon="shield" label="Local dev only" tone="accent" />
+          <StatusBadge label="Local dev only" tone="accent" />
         </div>
         <p className="max-w-3xl text-base leading-7 text-inkMuted">
           Living contact sheet rendered from SureSight&apos;s real UI primitives, tokens, and copy strings.
@@ -356,9 +411,9 @@ export function DesignSystemSheet() {
       </SheetSection>
 
       <SheetSection
-        description="StatusBadge tones (icon or dot) and InlineAlert tones with semantic roles."
+        description="Text-first status labels (no pastel bubbles or icons), inverted confirmation toasts, and neutral actionable notice rows."
         id="badges"
-        title="Status Badges & Inline Alerts"
+        title="Statuses, Toasts & Notices"
       >
         <DualThemeRow render={() => <BadgesAndAlertsSpecimen />} />
       </SheetSection>

@@ -1,44 +1,43 @@
 import type { ReactNode } from "react";
 import type { StatusTone } from "@/shared/design-tokens";
-import { Icon, type IconName } from "@/components/ui/Icon";
 
 type InlineAlertProps = {
   tone?: Extract<StatusTone, "ok" | "warn" | "danger" | "accent">;
   role?: "status" | "alert";
   live?: "polite" | "assertive";
+  action?: ReactNode;
   children: ReactNode;
   className?: string;
 };
 
-const ALERT_CLASSES: Record<NonNullable<InlineAlertProps["tone"]>, string> = {
-  ok: "border-statusOk/25 bg-statusOkSoft text-statusOk",
-  warn: "border-statusWarn/25 bg-statusWarnSoft text-statusWarn",
-  danger: "border-statusDanger/25 bg-statusDangerSoft text-statusDanger",
-  accent: "border-accent/25 bg-accentSoft text-ink",
+const CONTAINER_CLASSES: Record<NonNullable<InlineAlertProps["tone"]>, string> = {
+  ok: "inline-flex max-w-full items-center gap-3 rounded-pill bg-ink px-4 py-2.5 text-sm font-semibold text-bg shadow-card",
+  warn: "flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm leading-6 text-ink",
+  danger: "flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm leading-6 text-ink",
+  accent: "flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm leading-6 text-ink",
 };
 
-const ALERT_ICONS: Record<NonNullable<InlineAlertProps["tone"]>, IconName> = {
-  ok: "check",
-  warn: "alert",
-  danger: "alert",
-  accent: "shield",
+const TEXT_CLASSES: Record<NonNullable<InlineAlertProps["tone"]>, string> = {
+  ok: "min-w-0",
+  warn: "min-w-0 flex-1 font-medium text-statusWarn",
+  danger: "min-w-0 flex-1 font-medium text-statusDanger",
+  accent: "min-w-0 flex-1 font-medium text-ink",
 };
 
 export function InlineAlert({
   tone = "warn",
   role = tone === "danger" || tone === "warn" ? "alert" : "status",
   live,
+  action,
   children,
   className,
 }: InlineAlertProps) {
   return (
-    <div
-      className={`flex items-start gap-2.5 rounded-control border px-4 py-3 text-sm font-medium ${ALERT_CLASSES[tone]}${className ? ` ${className}` : ""}`}
-    >
-      <Icon className="mt-0.5 shrink-0" name={ALERT_ICONS[tone]} size={18} />
-      <div aria-live={live} className="min-w-0 flex-1" role={role}>
+    <div className={`${CONTAINER_CLASSES[tone]}${className ? ` ${className}` : ""}`}>
+      <div aria-live={live} className={TEXT_CLASSES[tone]} role={role}>
         {children}
       </div>
+      {action !== undefined && <div className="shrink-0">{action}</div>}
     </div>
   );
 }
