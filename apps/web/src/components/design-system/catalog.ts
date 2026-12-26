@@ -167,6 +167,60 @@ export const TYPE_SCALE: ReadonlyArray<{
   { name: "Micro / Nav Tab", className: "text-[11px] font-semibold", spec: "11px, 600 (mobile bottom dock only)", sample: "Alerts · Setup · Settings" },
 ];
 
+export type SeoPlaybookEntry = Readonly<{
+  item: string;
+  target: string;
+  status: "Missing" | "Partial" | "Done";
+}>;
+
+export const SEO_PLAYBOOK: ReadonlyArray<SeoPlaybookEntry> = [
+  {
+    item: "Target search intent",
+    target: "Camera health alerts, offline camera monitor, package waiting alert, doorbell camera watchdog",
+    status: "Partial",
+  },
+  {
+    item: "Title & meta formula",
+    target: "50-60 char title (<Primary benefit> - SureSight), 140-155 char description with one concrete CTA",
+    status: "Partial",
+  },
+  {
+    item: "Canonical URLs",
+    target: "<link rel=\"canonical\" href=\"https://suresight.app/...\"> on every public landing page",
+    status: "Missing",
+  },
+  {
+    item: "Open Graph & social card",
+    target: "og:title, og:description, og:image (1200x630 PNG), og:url, twitter:card=summary_large_image",
+    status: "Missing",
+  },
+  {
+    item: "sitemap.xml",
+    target: "List /, /privacy.html, /support.html, /terms.html with <lastmod>; exclude 404 & unsubscribe",
+    status: "Missing",
+  },
+  {
+    item: "robots.txt",
+    target: "Allow public landing pages + Sitemap URL; Disallow / on app.suresight.app",
+    status: "Missing",
+  },
+  {
+    item: "Structured data (JSON-LD)",
+    target: "SoftwareApplication + FAQPage schema on index.html for rich search snippets",
+    status: "Missing",
+  },
+  {
+    item: "Core Web Vitals & media",
+    target: "LCP < 2.5s, CLS < 0.1, INP < 200ms; self-hosted .woff2, lazy below-fold images, explicit width/height",
+    status: "Partial",
+  },
+  {
+    item: "Internal links & headings",
+    target: "One <h1> per page, descriptive alt text, footer links to Support, Privacy, and Terms",
+    status: "Done",
+  },
+];
+
 export type RouteSeoEntry = Readonly<{
   surface: "app" | "landing";
   route: string;

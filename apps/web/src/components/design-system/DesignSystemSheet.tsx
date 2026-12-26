@@ -24,6 +24,7 @@ import {
   MASCOT_POSES,
   ROUTE_SEO_MATRIX,
   SCENE_SWATCHES,
+  SEO_PLAYBOOK,
   TYPE_SCALE,
 } from "./catalog";
 import { contrastRatio, formatContrastRatio } from "./contrast";
@@ -562,10 +563,36 @@ export function DesignSystemSheet() {
       </SheetSection>
 
       <SheetSection
-        description="Target policy: noindex, nofollow across the entire app.suresight.app web app plus landing unsubscribe and 404 pages; index, follow on public landing pages."
+        description="Public acquisition SEO lives on suresight.app; app.suresight.app stays noindex, nofollow."
         id="seo"
         title="SEO & Route Matrix"
       >
+        <div className="mb-6 overflow-x-auto rounded-card border border-line bg-surface">
+          <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-line text-xs uppercase tracking-wider text-inkMuted">
+                <th className="px-4 py-3 font-semibold">Requirement</th>
+                <th className="px-4 py-3 font-semibold">Target</th>
+                <th className="px-4 py-3 font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {SEO_PLAYBOOK.map((entry) => (
+                <tr key={entry.item}>
+                  <td className="px-4 py-3 font-semibold text-ink">{entry.item}</td>
+                  <td className="px-4 py-3 text-xs leading-5 text-inkMuted">{entry.target}</td>
+                  <td className="px-4 py-3">
+                    <StatusBadge
+                      label={entry.status}
+                      tone={entry.status === "Done" ? "ok" : entry.status === "Partial" ? "warn" : "danger"}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
         <div className="overflow-x-auto rounded-card border border-line bg-surface">
           <table className="w-full min-w-[680px] border-collapse text-left text-sm">
             <thead>
